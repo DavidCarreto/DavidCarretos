@@ -13,6 +13,13 @@ Fontes (documentação oficial da Meta, lida a 27/11/2026): "Business Verificati
 > na app (ver o prompt "Teste Live" na conversa de 28/11). Os vídeos e textos ficam guardados para o caso de se
 > retomar a revisão.
 
+> **SUBMETIDA (29/11/2026)** · submission_id 1161160653510119 · Fornecedor de Tecnologia aceite · 15 itens (14 com
+> vídeo; public_profile sem vídeo) · estado "Análise em andamento" (até ~20 dias).
+> Durante a revisão: não alterar a app da Meta; não mexer no utilizador meta-review (Aprovar só na Carreto Clips IG e
+> FB); manter o Studio online e o interruptor "Facebook e Instagram" LIGADO (os revisores testam).
+> Depois da aprovação: retestar os Directs do Instagram e o nome do autor (Messenger/BAUPA) com uma conta sem função
+> na app; tirar o aviso dos Directs em Mensagens.
+
 ## Estado (28/11/2026)
 - ✓ Definições básicas na app: política de privacidade, termos, URL de instruções de eliminação de dados, ícone
   1024×1024, categoria, email de contacto e encarregado da proteção de dados (feito pelo Claude no Chrome, autorizado).
