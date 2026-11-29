@@ -58,6 +58,18 @@ class User:
     must_change: bool = False
     email: str = ""
     replies: dict = field(default_factory=dict)  # account_id -> responder a comentários/mensagens (True/False/None)
+    manages_team: bool = False                   # «Gerir a equipa» (sem acesso total)
+
+    @property
+    def can_manage_team(self) -> bool:
+        return self.is_admin or self.manages_team
+
+    def may_edit(self, target: "User | None") -> bool:
+        """Quem gere a equipa (sem acesso total) só mexe em pessoas sem acesso total nem «Gerir a equipa»."""
+        if self.is_admin:
+            return True
+        return bool(self.manages_team and target and not target.is_admin and not target.manages_team
+                    and target.id != self.id)
 
     def level(self, account_id: str) -> str:
         return "aprovar" if self.is_admin else self.levels.get(account_id, "nenhum")
@@ -110,7 +122,8 @@ def load(user_id: int) -> User | None:
         replies = {p["account_id"]: (None if p["can_reply"] is None else bool(p["can_reply"])) for p in rows
                    if "can_reply" in p.keys()}
     return User(r["id"], r["username"], r["name"] or r["username"], bool(r["is_admin"]), levels,
-                bool(r["must_change"]), r["email"] or "", replies)
+                bool(r["must_change"]), r["email"] or "", replies,
+                bool(r["can_manage_team"]) if "can_manage_team" in r.keys() and r["can_manage_team"] else False)
 
 
 def authenticate(username: str, password: str) -> User | None:
@@ -303,10 +316,21 @@ def set_account_perms(user_id: int, perms: dict[str, set[str]]) -> None:
                              "VALUES (?,?,?,?,?,?)", (user_id, acc, int(_rank(lvl) >= 2), int(lvl == "aprovar"), lvl, reply))
 
 
+def set_manage_team(user_id: int, on: bool) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE users SET can_manage_team=? WHERE id=?", (int(on), user_id))
+
+
 def summary(u: User) -> str:
     """Resumo curto para a lista da Equipa (ex.: «Aprovar em 3 contas · Responder em 2»)."""
     if u.is_admin:
         return "Acesso total"
+    if u.manages_team:
+        return "Gere a equipa · " + _summary_accounts(u)
+    return _summary_accounts(u)
+
+
+def _summary_accounts(u: User) -> str:
     accs = list(accounts())
     n = {k: sum(1 for a in accs if k in u.perms_of(a)) for k in ("ver", "criar", "aprovar", "responder")}
     def c(k):

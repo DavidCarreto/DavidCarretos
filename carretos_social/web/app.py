@@ -1836,7 +1836,7 @@ def _invite(request: Request, uid: int, email: str, name: str, temp: str, novo: 
 @app.get("/equipa", response_class=HTMLResponse)
 def team_page(request: Request, msg: str = "", senha: str = "", quem: str = ""):
     me = request.state.user
-    if not me.is_admin:
+    if not me.can_manage_team:
         return _forbidden()
     with connect() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM users ORDER BY is_admin DESC, active DESC, name")]
@@ -1853,7 +1853,7 @@ def team_page(request: Request, msg: str = "", senha: str = "", quem: str = ""):
 
 @app.post("/equipa/novo")
 def team_new(request: Request, username: str = Form(...), name: str = Form(...), email: str = Form(...)):
-    if not request.state.user.is_admin:
+    if not request.state.user.can_manage_team:
         return _forbidden()
     if not users.valid_email(email):
         return RedirectResponse("/equipa?msg=email_invalido", 303)
@@ -1889,8 +1889,10 @@ async def team_levels(request: Request, grupo: str):
 @app.get("/equipa/{uid}/acessos", response_class=HTMLResponse)
 def team_person(request: Request, uid: int, msg: str = ""):
     me = request.state.user
-    if not me.is_admin:
+    if not me.can_manage_team:
         return _forbidden()
+    if not me.may_edit(users.load(uid)) and uid != me.id:
+        return _forbidden("Quem gere a equipa sem acesso total só altera pessoas sem acesso total nem «Gerir a equipa».")
     with connect() as conn:
         r = conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
     if not r:
@@ -1904,13 +1906,17 @@ def team_person(request: Request, uid: int, msg: str = ""):
 @app.post("/equipa/{uid}/acessos")
 async def team_person_save(request: Request, uid: int):
     me = request.state.user
-    if not me.is_admin:
-        return _forbidden()
     target = users.load(uid)
+    if not me.can_manage_team or not me.may_edit(target):
+        return _forbidden()
     if not target or target.is_admin:
         return RedirectResponse(f"/equipa/{uid}/acessos", 303)       # acesso total: não há o que escolher
     form = await request.form()
     perms = {acc: {k for k, _, _ in users.PERMS if form.get(f"p_{acc}_{k}")} for acc in accounts()}
+    if not me.is_admin:
+        # só pode dar (ou tirar) as permissões que ele próprio tem; as outras ficam como estavam
+        perms = {acc: (chosen & me.perms_of(acc)) | (target.perms_of(acc) - me.perms_of(acc))
+                 for acc, chosen in perms.items()}
     users.set_account_perms(uid, perms)
     return RedirectResponse(f"/equipa/{uid}/acessos?msg=guardado", 303)
 
@@ -1918,11 +1924,23 @@ async def team_person_save(request: Request, uid: int):
 @app.post("/equipa/{uid}")
 async def team_update(request: Request, uid: int):
     me = request.state.user
-    if not me.is_admin:
+    if not me.can_manage_team:
         return _forbidden()
     form = await request.form()
     action = form.get("action", "")
     target = users.load(uid)
+    if not me.is_admin:
+        if action in ("total_on", "total_off", "equipa_on", "equipa_off"):
+            return _forbidden("Só quem tem acesso total dá o acesso total ou a permissão «Gerir a equipa».")
+        with connect() as conn:
+            raw = conn.execute("SELECT is_admin, can_manage_team FROM users WHERE id=?", (uid,)).fetchone()
+        if not raw or raw["is_admin"] or raw["can_manage_team"] or uid == me.id:
+            return _forbidden("Quem gere a equipa sem acesso total só altera pessoas sem acesso total nem «Gerir a equipa».")
+    if action in ("equipa_on", "equipa_off"):
+        if uid == users.owner_id() or (target and target.is_admin):
+            return RedirectResponse(f"/equipa/{uid}/acessos", 303)
+        users.set_manage_team(uid, action == "equipa_on")
+        return RedirectResponse(f"/equipa/{uid}/acessos?msg={action}", 303)
     if action == "apagar":
         if uid == me.id:
             return _forbidden("Não se pode apagar a si próprio.")

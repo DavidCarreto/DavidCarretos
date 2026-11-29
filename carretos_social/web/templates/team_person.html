@@ -2,6 +2,7 @@
 <p><a class="muted" href="/equipa">‹ Equipa</a></p>
 <h1>{{ p.name }} <span class="muted" style="font-size:15px">({{ p.username }})</span></h1>
 {% set avisos = {'guardado': '✓ Permissões guardadas.', 'total_on': '✓ Passou a ter acesso total.',
+                 'equipa_on': '✓ Passou a poder gerir a equipa.', 'equipa_off': '✓ Deixou de gerir a equipa.',
                  'total_off': '✓ Deixou de ter acesso total: escolha abaixo o que pode fazer.'} %}
 {% if msg in avisos %}<div class="card" style="border-color:#3fb950;margin-bottom:12px">{{ avisos[msg] }}</div>{% endif %}
 {% set is_owner = p.id == owner %}{% set locked = is_owner and me.id != owner %}
@@ -17,13 +18,21 @@
   <input type="email" name="email" value="{{ p.email or '' }}" placeholder="email" style="flex:1;min-width:200px" autocomplete="off">
   <button class="btn" name="action" value="email">Guardar email</button>
  </form>
- {% if p.active and p.id != me.id %}
+ {% if p.active and p.id != me.id %}{% if me.is_admin %}
  <div class="kb-form" style="margin-top:10px"><b>Acesso total</b>
   <p class="muted" style="font-size:13px;margin:4px 0">Vê e faz tudo em todas as contas e gere a Equipa, as Contas, o ⚙ e o modo das respostas automáticas.</p>
   <form method="post" action="/equipa/{{ p.id }}" style="margin:0">{% if p.is_admin %}
    <button class="btn" name="action" value="total_off" onclick="return confirm('Tirar o acesso total? Fica só com as permissões escolhidas abaixo.')">Tirar acesso total</button>
   {% else %}<button class="btn gold" name="action" value="total_on" onclick="return confirm('Dar acesso total? Passa a ver e fazer tudo, como o David.')">Dar acesso total</button>{% endif %}</form>
+ </div>
+ {% if not p.is_admin %}<div class="kb-form" style="margin-top:10px"><b>👥 Gerir a equipa</b>
+  <p class="muted" style="font-size:13px;margin:4px 0">Pode convidar pessoas, mudar-lhes as permissões (só as que ele próprio tem), repor palavras-passe,
+  desativar e apagar, sem acesso total. Não dá acesso total nem «Gerir a equipa» a ninguém e não mexe em quem tem acesso total.</p>
+  <form method="post" action="/equipa/{{ p.id }}" style="margin:0">{% if p.can_manage_team %}
+   <button class="btn" name="action" value="equipa_off">Tirar «Gerir a equipa»</button>
+  {% else %}<button class="btn gold" name="action" value="equipa_on">Dar «Gerir a equipa»</button>{% endif %}</form>
  </div>{% endif %}
+ {% endif %}{% endif %}
  {% endif %}
 </div>
 
@@ -33,7 +42,8 @@
 <form method="post" action="/equipa/{{ p.id }}/acessos" class="card" id="perms">
  <b>Permissões por conta</b>
  <p class="muted" style="font-size:12px;margin:4px 0 10px">{% for k, label, desc in PERMS %}<b>{{ label }}</b>: {{ desc }}{{ ' · ' if not loop.last }}{% endfor %}.<br>
- Aprovar inclui Criar e Ver; Criar inclui Ver; Responder inclui Ver (para ver os comentários dessa conta).</p>
+ Aprovar inclui Criar e Ver; Criar inclui Ver; Responder inclui Ver (para ver os comentários dessa conta).
+ {% if not me.is_admin %}<br>As opções a cinzento são permissões que você não tem: não as pode dar nem tirar.{% endif %}</p>
  {% for g, accs in grupos %}
  <div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px" data-grupo="{{ g.id }}">
   <div class="row" style="justify-content:space-between;align-items:center"><b>{{ g.name }}</b>
@@ -42,7 +52,7 @@
   <div class="row" style="justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)">
    <span>{{ ICON.get(a.platform,'') }} {{ a.name }}{% if not a.connected %} <span class="muted" style="font-size:11px">por ligar</span>{% endif %}</span>
    <span style="font-size:13px">{% for k, label, desc in PERMS %}
-    <label style="margin-left:10px;white-space:nowrap"><input type="checkbox" name="p_{{ a.id }}_{{ k }}" value="1" data-k="{{ k }}" data-acc="{{ a.id }}" class="pk" {{ 'checked' if k in have }} style="width:auto"> {{ label }}</label>{% endfor %}</span>
+    <label style="margin-left:10px;white-space:nowrap"><input type="checkbox" name="p_{{ a.id }}_{{ k }}" value="1" data-k="{{ k }}" data-acc="{{ a.id }}" class="pk" {{ 'checked' if k in have }} {{ 'disabled' if not me.is_admin and k not in me.perms_of(a.id) }} style="width:auto"> {{ label }}</label>{% endfor %}</span>
   </div>{% endfor %}
  </div>{% endfor %}
  <p style="margin-top:12px"><button class="btn gold">Guardar permissões</button></p>

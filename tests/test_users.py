@@ -2778,3 +2778,33 @@ def test_delete_user(client):
     _login(client, "rui", "senha-rui-12")
     assert client.post(f"/equipa/{david}", data={"action": "apagar"}).status_code == 403   # o dono nunca
     assert "Apagar utilizador" not in client.get(f"/equipa/{david}/acessos").text
+
+
+def test_manage_team_permission(client):
+    from carretos_social.web import users
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    mk = users.create("marta", "Marta", "senha-marta-1")
+    users.set_account_perms(mk, {"ig_carretoclips": {"ver", "criar", "aprovar", "responder"}})
+    page = client.get(f"/equipa/{mk}/acessos").text
+    assert "Dar «Gerir a equipa»" in page
+    client.post(f"/equipa/{mk}", data={"action": "equipa_on"})
+    assert users.load(mk).can_manage_team and not users.load(mk).is_admin
+    other = users.create("joao", "João", "senha-joao-1")
+    users.set_account_perms(other, {"fb_carretosgroup": {"responder"}})
+    david = users.authenticate("david", "segredo123").id
+    _login(client, "marta", "senha-marta-1")
+    assert client.get("/equipa").status_code == 200 and "Convidar" in client.get("/equipa").text
+    assert client.get("/contas").status_code == 403 and client.get("/configurar", follow_redirects=False).status_code == 303
+    # só dá o que tem: Carreto Clips sim; a permissão que o João já tinha na Carretos Group fica intacta
+    client.post(f"/equipa/{other}/acessos", data={"p_ig_carretoclips_criar": "1", "p_ig_carretosgroup_aprovar": "1"})
+    j = users.load(other)
+    assert j.level("ig_carretoclips") == "criar" and j.level("ig_carretosgroup") == "nenhum" and j.can_reply("fb_carretosgroup")
+    # não dá acesso total nem «Gerir a equipa», e não mexe em quem tem acesso total
+    assert client.post(f"/equipa/{other}", data={"action": "total_on"}).status_code == 403
+    assert client.post(f"/equipa/{other}", data={"action": "equipa_on"}).status_code == 403
+    assert client.post(f"/equipa/{david}", data={"action": "desativar"}).status_code == 403
+    assert client.get(f"/equipa/{david}/acessos").status_code == 403
+    # pode convidar e apagar quem não tem acesso total
+    assert client.post(f"/equipa/{other}", data={"action": "apagar"}, follow_redirects=False).status_code == 303
+    assert users.load(other) is None
