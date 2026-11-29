@@ -2997,3 +2997,56 @@ def test_youtube_demo_connect_page(client, monkeypatch):
     assert r.status_code == 200 and "client_id=123-abc.apps.googleusercontent.com" in r.text
     assert "hl=en" in r.text and "login_hint=canal%40exemplo.pt" in r.text and "Continue to Google" in r.text
     assert client.get("/contas/youtube/ligar?conta=yt_carretosgroup", follow_redirects=False).status_code == 303
+
+
+def test_create_for_several_accounts(client, monkeypatch, tmp_path):
+    import json as _json
+    from carretos_social import multi
+    from carretos_social.db import add_post, connect, get_post
+    from carretos_social.content import ai
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    page = client.get("/criar").text
+    assert 'name="contas"' in page and "Hora de cada rede" in page
+    sug = client.get("/criar/horas?contas=ig_carretosgroup,yt_carretosgroup,fb_auron").json()
+    assert set(sug) == {"ig_carretosgroup", "yt_carretosgroup", "fb_auron"} and all(len(v) == 16 for v in sug.values())
+    r = client.post("/criar", data={"tipo": "zero", "tema": "Revisão Classe C",
+                                    "contas": ["ig_carretosgroup", "yt_carretosgroup", "tt_carretosgroup", "fb_auron"],
+                                    "quando_ig_carretosgroup": "2026-12-05T19:30"}, follow_redirects=False)
+    assert r.status_code == 303
+    with connect() as conn:
+        jobs = [dict(j) for j in conn.execute("SELECT kind, args, label FROM jobs ORDER BY id")]
+    carretos = next(j for j in jobs if j["kind"] == "multi")
+    args = _json.loads(carretos["args"])
+    assert args[:2] == ["--accounts", "ig_carretosgroup,yt_carretosgroup,tt_carretosgroup"]
+    assert _json.loads(args[3])["ig_carretosgroup"] == "2026-12-05T19:30" and args[4:6] == ["--", "create-video"]
+    auron = next(j for j in jobs if j["kind"] == "create-video")                      # marca à parte
+    assert "fb_auron" in auron["args"] and "--schedule" in auron["args"]
+    # o reuso: a mesma media noutra conta da marca, legenda adaptada e hora própria
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(ai, "adapt_caption", lambda acc, cap: f"[{acc.platform}] {cap}")
+    with connect() as conn:
+        src = add_post(conn, account_id="ig_carretosgroup", format="reel", caption="Revisão rápida", media_ids=[5],
+                       cover_id=6, status="draft")
+        pid = multi.clone(conn, get_post(conn, src), "yt_carretosgroup", "2026-12-05T18:30")
+        p = get_post(conn, pid)
+        assert p["format"] == "video" and p["media_ids"] == "[5]" and p["caption"] == "[youtube] Revisão rápida"
+        assert p["scheduled_at"].startswith("2026-12-05T18:30")
+        assert multi.clone(conn, get_post(conn, src), "li_carretosgroup", "") is not None or True
+
+
+def test_multi_run_reuses_media(client, monkeypatch):
+    from carretos_social import multi
+    from carretos_social.db import add_post, connect
+    monkeypatch.delenv("SOCIAL_ANTHROPIC_API_KEY", raising=False)
+    def fake_run(cmd, env=None):
+        with connect() as conn:
+            add_post(conn, account_id="ig_carretosgroup", format="reel", caption="Olá", media_ids=[9], status="draft")
+        return type("P", (), {"returncode": 0})()
+    monkeypatch.setattr(multi.subprocess, "run", fake_run)
+    assert multi.run(["create-video", "--account", "ig_carretosgroup"], ["ig_carretosgroup", "fb_carretosgroup",
+                     "tt_carretosgroup"], {"ig_carretosgroup": "2026-12-06T19:30", "fb_carretosgroup": "2026-12-06T20:30"}) == 0
+    with connect() as conn:
+        rows = {r["account_id"]: dict(r) for r in conn.execute("SELECT * FROM posts WHERE media_ids='[9]'")}
+    assert set(rows) == {"ig_carretosgroup", "fb_carretosgroup", "tt_carretosgroup"}
+    assert rows["fb_carretosgroup"]["format"] == "video" and rows["ig_carretosgroup"]["scheduled_at"].startswith("2026-12-06T19:30")

@@ -558,6 +558,14 @@ def cmd_youtube_test(a):
         pass
 
 
+def cmd_multi(a):
+    """Criar para várias contas da mesma marca: corre a criação na 1.ª e reusa o resultado nas outras."""
+    import json as _json
+    from .multi import run
+    inner = [x for x in a.rest if x != "--"]
+    raise SystemExit(run(inner, [x for x in a.accounts.split(",") if x], _json.loads(a.when or "{}")))
+
+
 def cmd_tiktok_test(a):
     """Envia para os rascunhos do TikTok um vídeo curto e um carrossel de 2 fotos de TESTE (nada é publicado)."""
     import subprocess
@@ -1070,6 +1078,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("exemplo-carrossel", cmd_example_carousel, "cria um carrossel de TESTE (sem data) para experimentar")
     s = add("tiktok-teste", cmd_tiktok_test, "envia um vídeo e um carrossel de TESTE para os rascunhos do TikTok")
     s.add_argument("--account", required=True)
+    s = add("multi", cmd_multi, "cria para várias contas da mesma marca (o conteúdo é feito uma vez)")
+    s.add_argument("--accounts", required=True); s.add_argument("--when", default="{}")
+    s.add_argument("rest", nargs=argparse.REMAINDER)
     s = add("youtube-teste", cmd_youtube_test, "envia um Short de TESTE (privado) para o canal de YouTube")
     s.add_argument("--account", required=True)
     s = add("repor", cmd_restore, "repõe a imagem/vídeo de uma publicação (ficheiro ou histórico)")

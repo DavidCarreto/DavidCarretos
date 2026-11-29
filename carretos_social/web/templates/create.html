@@ -9,11 +9,19 @@
   <label><input type="radio" name="tipo" value="carrossel" {{ 'checked' if form.tipo == 'carrossel' }}><span>❐ Carrossel de frases</span></label>
   <label><input type="radio" name="tipo" value="texto" {{ 'checked' if form.tipo == 'texto' }}><span>✏️ Só texto</span></label>
  </div>
- <label>Conta</label><select name="conta">{% for g, cs in contas_grupos %}<optgroup label="{{ g.name }}">{% for a in cs %}<option value="{{ a.id }}" {{ 'selected' if form.conta == a.id }}>{{ a.label }}</option>{% endfor %}</optgroup>{% endfor %}</select>
+ <label>Contas <span class="muted" style="font-size:12px">(pode escolher várias: o conteúdo é feito uma vez por marca e cada rede fica com a sua publicação, legenda e hora)</span></label>
+ {% set sel = form.contas or ([form.conta] if form.conta else []) %}
+ <div id="contas" class="kb-form" style="margin:4px 0 8px">
+ {% for g, cs in contas_grupos %}<div data-grupo="{{ g.id }}" style="margin-bottom:6px">
+  <b style="font-size:14px">{{ g.name }}</b> <label style="font-size:12px;margin-left:8px"><input type="checkbox" class="allg" style="width:auto"> todas</label><br>
+  {% for a in cs %}<label style="display:inline-block;margin:3px 12px 3px 0;font-size:14px"><input type="checkbox" name="contas" value="{{ a.id }}" {{ 'checked' if a.id in sel }} style="width:auto"> {{ a.label }}</label>{% endfor %}
+ </div>{% endfor %}</div>
  <label id="lt">Tema ou mensagem</label><textarea name="tema" rows="3" placeholder="Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala" data-mic>{{ form.tema or '' }}</textarea>
  <div id="up" style="display:none"><label>Vídeo(s)</label><input type="file" name="ficheiros" accept="video/*" multiple></div>
- <div class="row"><div style="flex:1"><label>Duração (s)</label><input type="number" name="segundos" value="35" min="10" max="90"></div>
- <div style="flex:2"><label>Agendar para (opcional)</label><input type="datetime-local" name="quando" value="{{ form.quando or '' }}"></div></div>
+ <div class="row"><div style="flex:1"><label>Duração (s)</label><input type="number" name="segundos" value="{{ form.segundos or 35 }}" min="10" max="90"></div>
+ <div style="flex:2"><label>A partir do dia (opcional)</label><input type="date" id="dia"></div></div>
+ <div id="horas" class="kb-form" style="display:none;margin-top:8px"><b>Hora de cada rede</b>
+  <span class="muted" style="font-size:12px">· sugerida pela melhor hora de cada conta (pode mudar)</span><div id="horas-list"></div></div>
  <p><button class="btn gold" style="width:100%">Criar</button></p>
  <p class="muted" style="font-size:13px">A criação corre em segundo plano (alguns minutos). Depois aparece em "Aprovar".</p>
 </form>
@@ -23,4 +31,18 @@ document.getElementById('lt').textContent=t=='imagem'?'Frase':t=='texto'?'Texto 
 const ta=f.tema;ta.rows=(t=='carrossel'||t=='texto')?7:3;ta.placeholder=t=='carrossel'?'Uma frase por linha. Ex.:\nA consistência vence o talento.\nNão vendemos peças. Vendemos confiança.':'Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala';
 document.querySelector('input[name=segundos]').closest('div').style.display=(t=='imagem'||t=='carrossel'||t=='texto')?'none':'';}
 f.querySelectorAll('input[name=tipo]').forEach(r=>r.onchange=upd);upd();
+const names={};f.querySelectorAll('input[name=contas]').forEach(c=>names[c.value]=c.parentElement.textContent.trim());
+async function horas(){
+  const sel=[...f.querySelectorAll('input[name=contas]:checked')].map(c=>c.value);
+  const box=document.getElementById('horas'), list=document.getElementById('horas-list');
+  if(!sel.length){box.style.display='none';list.innerHTML='';return;}
+  const keep={};list.querySelectorAll('input').forEach(i=>keep[i.name]=i.dataset.manual?i.value:'');
+  let sug={};try{sug=await (await fetch('/criar/horas?contas='+sel.join(',')+'&dia='+document.getElementById('dia').value)).json();}catch(e){}
+  list.innerHTML=sel.map(a=>`<div class="row" style="align-items:center;margin-top:4px"><span style="flex:2;font-size:14px">${names[a]}</span>
+    <input style="flex:1" type="datetime-local" name="quando_${a}" value="${keep['quando_'+a]||sug[a]||''}"></div>`).join('');
+  list.querySelectorAll('input').forEach(i=>i.onchange=()=>i.dataset.manual='1');box.style.display='block';
+}
+f.querySelectorAll('input[name=contas]').forEach(c=>c.onchange=horas);
+f.querySelectorAll('input.allg').forEach(g=>g.onchange=()=>{g.closest('[data-grupo]').querySelectorAll('input[name=contas]').forEach(c=>c.checked=g.checked);horas();});
+document.getElementById('dia').onchange=horas;horas();
 </script><script src="/static/mic.js"></script>{% endblock %}

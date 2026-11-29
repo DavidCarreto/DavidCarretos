@@ -443,3 +443,22 @@ Não comeces com saudação nem com o nome/@ da pessoa: o sistema acrescenta-os.
 private_reply: vazio. alert: true se for reclamação, problema sério, urgência ou algo que o David deva ver."""
     return _ask(prompt, schema, max_tokens=2000, effort="low")
 
+
+
+
+def adapt_caption(acc: Account, caption: str) -> str:
+    """Legenda de uma publicação adaptada a outra rede/conta da MESMA marca (Criar → várias contas)."""
+    rules = {"instagram": "curta e direta, primeira frase forte, até 5 hashtags no fim",
+             "facebook_page": "um pouco mais completa, tom próximo, 2 a 3 hashtags",
+             "tiktok": "muito curta (1 a 2 frases), 3 a 5 hashtags",
+             "linkedin_org": "profissional, 2 a 4 parágrafos curtos, 3 hashtags",
+             "youtube": "1.ª linha serve de título (até 90 carateres); descrição curta; 3 hashtags",
+             }.get(acc.platform, "adequada à rede")
+    schema = _obj({"caption": STR})
+    prompt = f"""{_account_line(acc)}
+Adapta esta legenda a esta conta e rede ({rules}), mantendo a mensagem e a voz da conta. Não acrescentes factos,
+preços nem promessas que não estejam na legenda original ou nos FACTOS CONFIRMADOS. Língua: português de Portugal.
+Legenda original:
+\"\"\"{caption[:3000]}\"\"\"
+caption: a legenda adaptada."""
+    return (_ask(prompt, schema, max_tokens=1500, effort="low") or {}).get("caption", "").strip()

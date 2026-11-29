@@ -1864,56 +1864,87 @@ def _save_uploads(files: list[UploadFile]) -> list[str]:
     return paths
 
 
-@app.post("/criar")
-def create(request: Request, tipo: str = Form(...), conta: str = Form(...), tema: str = Form(""),
-           segundos: int = Form(35), quando: str = Form(""), texto: str = Form(""),
-           ficheiros: list[UploadFile] = File(default=[])):
+@app.get("/criar/horas")
+def create_best_times(request: Request, contas: str = "", dia: str = ""):
+    """Melhor hora de cada conta escolhida (para preencher o formulário de Criar)."""
+    from .. import multi
     me = request.state.user
-    if not me.can_create(conta):
-        return _forbidden("Não tens permissão para criar nesta conta.")
-    sched = ["--schedule", quando] if quando else []
+    ids = [c for c in contas.split(",") if c in accounts() and me.can_create(c)]
+    return JSONResponse(multi.suggest(ids, dia))
+
+
+def _inner_args(tipo: str, conta: str, tema: str, segundos: int, texto: str, paths: list[str]) -> tuple[str, list[str], str]:
+    """(comando, argumentos, nome da tarefa) para criar numa conta."""
     if tipo == "zero":
-        jobs.enqueue("create-video", ["--account", conta, "--topic", tema, "--seconds", str(segundos), *sched],
-                     f"Vídeo do zero: {tema[:50]}", user_id=me.id)
-    elif tipo in ("editar", "montagem"):
-        paths = _save_uploads(ficheiros)
-        if not paths:
-            return create_page(request, "Escolhe pelo menos um vídeo.",
-                               {"tipo": tipo, "conta": conta, "tema": tema, "quando": quando, "segundos": segundos})
-        if tipo == "editar" and len(paths) == 1:
-            jobs.enqueue("edit-video", [paths[0], "--account", conta, "--seconds", str(segundos), "--fill", "crop",
-                                        *(["--goal", tema] if tema else []), *sched],
-                         f"Editar vídeo: {Path(paths[0]).name}", user_id=me.id)
-        else:
-            jobs.enqueue("montage", [*paths, "--account", conta, "--seconds", str(segundos),
-                                     *(["--goal", tema] if tema else []), *sched],
-                         f"Montagem de {len(paths)} vídeos", user_id=me.id)
-    elif tipo == "carrossel":
+        return "create-video", ["--account", conta, "--topic", tema, "--seconds", str(segundos)], f"Vídeo do zero: {tema[:50]}"
+    if tipo == "editar" and len(paths) == 1:
+        return ("edit-video", [paths[0], "--account", conta, "--seconds", str(segundos), "--fill", "crop",
+                               *(["--goal", tema] if tema else [])], f"Editar vídeo: {Path(paths[0]).name}")
+    if tipo in ("editar", "montagem"):
+        return ("montage", [*paths, "--account", conta, "--seconds", str(segundos), *(["--goal", tema] if tema else [])],
+                f"Montagem de {len(paths)} vídeos")
+    if tipo == "carrossel":
         frases = [x.strip() for x in (texto or tema).splitlines() if x.strip()]
-        if not 2 <= len(frases) <= 10:
-            return create_page(request, f"Um carrossel de frases leva 2 a 10 frases, uma por linha "
-                                        f"(escreveste {len(frases)}).",
-                               {"tipo": tipo, "conta": conta, "tema": texto or tema, "quando": quando})
-        args = ["--account", conta, *sum((["--frase", x] for x in frases), []), *sched]
-        jobs.enqueue("carrossel-frases", args, f"Carrossel de {len(frases)} frases", user_id=me.id)
-    elif tipo == "texto":
-        # rascunho só com texto (LinkedIn e Facebook): fica logo pronto para rever, sem IA
-        from ..media.formats import kinds_for
-        acc = accounts().get(conta)
-        txt = (texto or tema).strip()
-        if not acc or "text" not in kinds_for(acc.platform):
-            return create_page(request, "Esta conta não aceita publicações só de texto (use LinkedIn ou Facebook).",
-                               {"tipo": tipo, "conta": conta, "tema": txt, "quando": quando})
-        if not txt:
-            return create_page(request, "Escreva o texto da publicação.", {"tipo": tipo, "conta": conta, "quando": quando})
+        return "carrossel-frases", ["--account", conta, *sum((["--frase", x] for x in frases), [])], f"Carrossel de {len(frases)} frases"
+    return "image", ["quote", "--account", conta, "--text", texto or tema], "Imagem com frase"
+
+
+@app.post("/criar")
+async def create(request: Request):
+    import json as _json
+    from .. import multi
+    me = request.state.user
+    form = await request.form()
+    tipo = str(form.get("tipo", "zero"))
+    tema, texto = str(form.get("tema", "")), str(form.get("texto", ""))
+    try:
+        segundos = int(form.get("segundos") or 35)
+    except ValueError:
+        segundos = 35
+    contas = [str(c) for c in form.getlist("contas")] or ([str(form.get("conta"))] if form.get("conta") else [])
+    contas = [c for c in dict.fromkeys(contas) if c in accounts()]
+    keep = {"tipo": tipo, "contas": contas, "tema": texto or tema, "segundos": segundos}
+    if not contas:
+        return create_page(request, "Escolha pelo menos uma conta.", keep)
+    bad = [accounts()[c].name for c in contas if not me.can_create(c)]
+    if bad:
+        return _forbidden("Não tem permissão para criar em: " + ", ".join(bad))
+    when = {c: str(form.get(f"quando_{c}") or "").strip() for c in contas}
+    when.update({c: v for c, v in multi.suggest([c for c in contas if not when[c]]).items()})   # sem hora → a melhor
+    if tipo == "texto":
         from ..db import add_post
+        from ..media.formats import kinds_for
+        from ..scheduler import parse_dt
+        txt = (texto or tema).strip()
+        ok = [c for c in contas if "text" in kinds_for(accounts()[c].platform)]
+        if not txt:
+            return create_page(request, "Escreva o texto da publicação.", keep)
+        if not ok:
+            return create_page(request, ("Esta conta não aceita" if len(contas) == 1 else "Nenhuma das contas escolhidas "
+                                        "aceita") + " publicações só de texto (use LinkedIn ou Facebook).", keep)
         with connect() as conn:
-            pid = add_post(conn, account_id=conta, format="text", caption=txt[:3000], status="draft",
-                           title=txt.splitlines()[0][:60])
-        return RedirectResponse(f"/post/{pid}", 303)
-    elif tipo == "imagem":
-        jobs.enqueue("image", ["quote", "--account", conta, "--text", texto or tema], "Imagem com frase",
-                     user_id=me.id)
+            ids = [add_post(conn, account_id=c, format="text", caption=txt[:3000], status="draft",
+                            title=txt.splitlines()[0][:60], scheduled_at=parse_dt(when[c]).isoformat() if when[c] else None)
+                   for c in ok]
+        return RedirectResponse(f"/post/{ids[0]}" if len(ids) == 1 else "/aprovar", 303)
+    paths = []
+    if tipo in ("editar", "montagem"):
+        paths = _save_uploads(form.getlist("ficheiros"))
+        if not paths:
+            return create_page(request, "Escolha pelo menos um vídeo.", keep)
+    if tipo == "carrossel":
+        n = len([x for x in (texto or tema).splitlines() if x.strip()])
+        if not 2 <= n <= 10:
+            return create_page(request, f"Um carrossel de frases leva 2 a 10 frases, uma por linha (escreveu {n}).", keep)
+    for grupo in multi.groups_of(contas):                    # cada marca à parte (nunca mistura factos)
+        kind, args, label = _inner_args(tipo, grupo[0], tema, segundos, texto, paths)
+        if len(grupo) == 1 and tipo != "imagem":
+            jobs.enqueue(kind, [*args, "--schedule", when[grupo[0]]] if when.get(grupo[0]) else args, label, user_id=me.id)
+        else:
+            names = ", ".join(accounts()[c].name.split("(")[-1].rstrip(")") for c in grupo)
+            jobs.enqueue("multi", ["--accounts", ",".join(grupo), "--when",
+                                   _json.dumps({c: when[c] for c in grupo}), "--", kind, *args],
+                         f"{label} · {len(grupo)} conta(s): {names}", user_id=me.id)
     return RedirectResponse("/tarefas", 303)
 
 
