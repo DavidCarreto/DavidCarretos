@@ -2466,3 +2466,29 @@ def test_team_full_access_toggle(client):
     _login(client, "david", "segredo123")
     client.post(f"/equipa/{uid}", data={"action": "total_off"})
     assert not users.load(uid).is_admin and not users.load(uid).can_view("ig_carretosgroup")
+
+
+def test_sender_name_profile_then_participants(client, monkeypatch, tmp_path):
+    from carretos_social import inbox
+    import carretos_social.config as cfg
+    import carretos_social.http as http
+    from carretos_social.config import accounts
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    monkeypatch.setenv("FB_CARRETOSGROUP_PAGE_TOKEN", "PAGE2"); monkeypatch.setenv("FB_CARRETOSGROUP_PAGE_ID", "222")
+    calls = []
+    class R:
+        def __init__(self, d): self.d = d
+        def json(self): return self.d
+    def fake(m, u, **k):
+        calls.append(u)
+        if u.endswith("/conversations"):
+            return R({"data": [{"participants": {"data": [{"id": "222", "name": "Página"},
+                                                          {"id": "psid9", "name": "Flávia M."}]}}]})
+        return R({})                                                     # perfil vazio (sem a funcionalidade)
+    monkeypatch.setattr(http, "request", fake)
+    acc = accounts()["fb_carretosgroup"]
+    assert inbox.sender_name(acc, "psid9") == "Flávia M."
+    n = len(calls)
+    assert inbox.sender_name(acc, "psid9") == "Flávia M." and len(calls) == n      # cache
+    monkeypatch.setattr(http, "request", lambda m, u, **k: R({"name": "Rui Costa"}))
+    assert inbox.sender_name(acc, "psid10") == "Rui Costa"

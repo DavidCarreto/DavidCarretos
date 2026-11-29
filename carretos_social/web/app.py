@@ -1507,6 +1507,12 @@ def inbox_item(request: Request, iid: int, acao: str = ""):
     if not me.can_see(row["account_id"] or ""):
         return _forbidden()
     from .. import inbox
+    if row["kind"] == "message" and not row["author"] and row["network"] in inbox.META_NETWORKS:
+        name = inbox.sender_name(accounts().get(row["account_id"]), row["author_id"] or "")   # mensagens antigas
+        if name:
+            with connect() as conn:
+                conn.execute("UPDATE inbox SET author=? WHERE id=?", (name, iid))
+                row = conn.execute("SELECT * FROM inbox WHERE id=?", (iid,)).fetchone()
     approver = ""
     if row["approved_by"]:
         u = users.load(row["approved_by"])

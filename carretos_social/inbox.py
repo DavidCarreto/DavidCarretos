@@ -478,6 +478,54 @@ def _recent_auto_dm(conn, acc_id: str, author_id: str) -> bool:
         "AND replied_at >= ?", (acc_id, author_id, limit)).fetchone())
 
 
+def _names_path():
+    return _cfg.DATA_DIR / "nomes_mensagens.json"
+
+
+def sender_name(acc: Account, sender_id: str) -> str:
+    """Nome de quem enviou uma mensagem privada (a Meta não o manda no aviso). 1.º o perfil (User Profile API);
+    se vier vazio, os participantes da conversa. Guardado em cache. "" se a Meta não o der."""
+    if not sender_id or not acc or acc.platform not in ("facebook_page", "instagram"):
+        return ""
+    try:
+        cache = json.loads(_names_path().read_text(encoding="utf-8")) if _names_path().exists() else {}
+    except (OSError, ValueError):
+        cache = {}
+    if cache.get(sender_id):
+        return cache[sender_id]
+    from .http import request
+    from .meta_connect import graph
+    token = acc.secret("access_token_env")
+    if not token:
+        return ""
+    ig = acc.platform == "instagram"
+    name = ""
+    try:
+        d = request("GET", f"{graph()}/{sender_id}", retries=0, params={
+            "fields": "name,username" if ig else "name,first_name,last_name", "access_token": token}).json()
+        name = (("@" + d["username"]) if ig and d.get("username") else d.get("name")
+                or " ".join(x for x in (d.get("first_name"), d.get("last_name")) if x))
+    except Exception:  # noqa: BLE001
+        pass
+    if not name:
+        try:
+            owner = acc.secret("user_id_env") if ig else page_id_for(acc)
+            data = request("GET", f"{graph()}/{owner}/conversations", retries=0, params={
+                "platform": "instagram" if ig else "messenger", "user_id": sender_id,
+                "fields": "participants", "access_token": token}).json().get("data", [])
+            for conv in data:
+                for prt in (conv.get("participants") or {}).get("data", []):
+                    if str(prt.get("id")) == sender_id:
+                        name = ("@" + prt["username"]) if ig and prt.get("username") else prt.get("name", "")
+        except Exception:  # noqa: BLE001
+            pass
+    if name:
+        cache[sender_id] = name
+        _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        _names_path().write_text(json.dumps(dict(list(cache.items())[-2000:]), ensure_ascii=False), encoding="utf-8")
+    return name
+
+
 def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
     if wait:
         import time
@@ -487,6 +535,11 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
         if not row or row["status"] != "novo":
             return row["status"] if row else "?"
         acc = accounts().get(row["account_id"])
+        if acc and row["kind"] == "message" and not row["author"] and row["network"] in META_NETWORKS:
+            name = sender_name(acc, row["author_id"] or "")
+            if name:
+                conn.execute("UPDATE inbox SET author=? WHERE id=?", (name, item_id))
+                row = conn.execute("SELECT * FROM inbox WHERE id=?", (item_id,)).fetchone()
         if not acc or (not account_settings(acc.id)["enabled"] and not force_propose):
             conn.execute("UPDATE inbox SET status='desligado', note=? WHERE id=?",
                          ("respostas automáticas desligadas nesta conta", item_id))
