@@ -2391,7 +2391,7 @@ def test_instagram_comments_polled_greeting_language_and_no_private_on_approve(c
     monkeypatch.setattr(inbox, "answered_elsewhere", lambda acc, row: None)
     with connect() as conn:
         iid = conn.execute("INSERT INTO inbox(account_id, network, kind, external_id, author, text, context, status, reply, "
-                           "private_reply, created_at) VALUES ('fb_carretoclips','facebook','comment','pv1','Joana','Q','p',"
+                           "private_reply, created_at) VALUES ('fb_carretoclips','facebook','comment','pv1','Joana','Q','900_p',"
                            "'proposta','Hi Joana!','Olá Joana! texto não revisto','2026-11-28')").lastrowid
     inbox.approve(iid, "Hi Joana! Yes, we do.")
     assert sent == [{"reply": "Hi Joana! Yes, we do.", "private_reply": ""}]
@@ -2500,3 +2500,30 @@ def test_privacy_lists_service_providers(client):
         assert page.count(name) >= 2                                     # PT e EN
     assert "id='prestadores'" in page and "id='service-providers'" in page
     assert "não os partilhamos com terceiros" not in page and "share it with third parties" not in page
+
+
+def test_fb_group_comment_is_notice_only(client, monkeypatch, tmp_path):
+    from carretos_social import inbox, notify
+    import carretos_social.config as cfg
+    import carretos_social.http as http
+    from carretos_social.db import connect
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    _setup_admin(client)
+    monkeypatch.setenv("FB_CARRETOSGROUP_PAGE_TOKEN", "PAGE2"); monkeypatch.setenv("FB_CARRETOSGROUP_PAGE_ID", "222")
+    monkeypatch.delenv("SOCIAL_ANTHROPIC_API_KEY", raising=False)
+    alerts, sent = [], []
+    monkeypatch.setattr(notify, "send", lambda t, buttons=None: alerts.append(t))
+    monkeypatch.setattr(http, "request", lambda m, u, **k: sent.append(u) or type("R", (), {"json": lambda s: {}})())
+    items = [{"account_id": "fb_carretosgroup", "network": "facebook", "kind": "comment", "external_id": "2968_g1",
+              "author_id": "u1", "author": "Pedro Gil", "text": "Diesel não, obrigado", "context": "29373473222277918",
+              "own": "222"}]
+    [iid] = inbox.receive_items(items, background=False)
+    with connect() as conn:
+        row = conn.execute("SELECT status, note FROM inbox WHERE id=?", (iid,)).fetchone()
+    assert row[0] == "aviso" and "Grupo do Facebook" in row[1]
+    assert "Grupo do Facebook" in alerts[-1] and "Pedro Gil" in alerts[-1]
+    assert not [u for u in sent if u.endswith("/comments")]                # nada é publicado
+    with connect() as conn:                                                # um antigo, ainda «proposta»
+        conn.execute("UPDATE inbox SET status='proposta', reply='Olá' WHERE id=?", (iid,))
+    with pytest.raises(ValueError, match="Grupo do Facebook"):
+        inbox.approve(iid)

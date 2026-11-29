@@ -482,6 +482,20 @@ def _names_path():
     return _cfg.DATA_DIR / "nomes_mensagens.json"
 
 
+GROUP_NOTE = ("comentário num Grupo do Facebook (não numa publicação da Página): a Meta não deixa as apps responderem "
+              "em grupos; responda no próprio Facebook")
+
+
+def in_fb_group(acc: Account | None, row) -> bool:
+    """Comentário do Facebook numa publicação que NÃO é da Página (ex.: um Grupo gerido pela Página). As publicações
+    da Página têm o id «<id da Página>_<id>»; as dos grupos não. A Meta não deixa responder a estes pela API."""
+    if not acc or acc.platform != "facebook_page" or row["kind"] != "comment" or row["network"] != "facebook":
+        return False
+    post = str(row["context"] or "")
+    pid = str(acc.secret("page_id_env") or "")
+    return bool(post and pid and not post.startswith(pid + "_"))
+
+
 def _names_cache() -> dict:
     try:
         return json.loads(_names_path().read_text(encoding="utf-8")) if _names_path().exists() else {}
@@ -574,6 +588,11 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
             conn.execute("UPDATE inbox SET status='ignorado', note=? WHERE id=?",
                          ("já respondeu a esta pessoa nas últimas 24 h (a conversa segue no WhatsApp)", item_id))
             return "ignorado"
+    if in_fb_group(acc, row):
+        with connect() as conn:
+            conn.execute("UPDATE inbox SET status='aviso', note=? WHERE id=?", (GROUP_NOTE, item_id))
+        _notify_group(acc, row, item_id)
+        return "aviso"
     if row["kind"] == "message" and getattr(acc, "voice", "") == "pessoal":
         # conta pessoal do David: mensagens privadas só com aviso no Telegram, sem proposta de resposta
         with connect() as conn:
@@ -626,6 +645,11 @@ def approve(item_id: int, text: str | None = None, user_id: int | None = None, v
         raise ValueError("O Facebook/Instagram está desligado no Carretos Studio (Mensagens → interruptor da Meta): "
                          "não enviei nada.")
     acc = accounts().get(row["account_id"])
+    if in_fb_group(acc, row):
+        with connect() as conn:
+            conn.execute("UPDATE inbox SET status='aviso', note=? WHERE id=?", (GROUP_NOTE, item_id))
+        raise ValueError("Este comentário é num Grupo do Facebook: a Meta não deixa a app responder em grupos. "
+                         "Não enviei nada; se quiser, responda no próprio Facebook.")
     reply = (text if text is not None else row["reply"] or "").strip()
     if not reply:
         raise ValueError("A resposta está vazia.")
@@ -808,6 +832,18 @@ def _notify_dm(acc: Account, row, item_id: int) -> None:
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)
     _log_aviso(item_id, acc.name, rede, "mensagem privada (só aviso)", ok, err)
+
+
+def _notify_group(acc: Account, row, item_id: int) -> None:
+    from . import notify
+    ok, err = True, ""
+    try:
+        notify.send(f"👥 Comentário num Grupo do Facebook · {acc.name}\nQuem: {_who(row)}\n«{(row['text'] or '')[:500]}»\n"
+                    f"Publicação: https://www.facebook.com/{row['context']}\n"
+                    "(A Meta não deixa a app responder em grupos: sem proposta; responda no Facebook se quiser.)")
+    except Exception as exc:  # noqa: BLE001
+        ok, err = False, str(exc)
+    _log_aviso(item_id, acc.name, "Facebook", "comentário em grupo (só aviso)", ok, err)
 
 
 def _log_aviso(item_id: int, conta: str, rede: str, cat: str, ok: bool, err: str = "") -> None:
