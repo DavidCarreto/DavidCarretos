@@ -42,6 +42,7 @@ Instagram e o Messenger chegam normalmente. Para os Directs: responder na app do
   <label style="font-size:13px" title="Máximo de respostas automáticas por dia nesta conta; ao atingir, tudo passa a aprovação e avisa no Telegram.">limite/dia <input type="number" name="limite" min="0" max="500" value="{{ s.limit or 50 }}" style="width:70px"></label>
   <button class="btn">Guardar</button>
   {% if a.platform == 'linkedin_org' %}<button class="btn" formaction="/mensagens/linkedin/existentes" onclick="return confirm('Trazer os comentários já existentes (últimos 30 dias) para aprovar? Nada é enviado sem a sua aprovação.')">Trazer os comentários já existentes para aprovar</button>
+  {% elif a.platform == 'youtube' %}<button class="btn" formaction="/contas/{{ a.id }}/youtube-comentarios">💬 Ler os comentários do YouTube agora</button>
   {% elif me.is_admin %}<button class="btn" formaction="/mensagens/subscrever/{{ a.id }}">Ativar na Meta</button>{% endif %}
  </form></div>{% else %}<p class="muted">Nenhuma conta do Instagram, Página de Facebook ou página LinkedIn ligada.</p>{% endfor %}
 <p class="muted" style="font-size:12px;border-top:1px solid var(--line);padding-top:8px;margin-top:8px">in <b>LinkedIn pessoal (David Carreto)</b>: fica de fora. O LinkedIn só dá a leitura de comentários de perfis pessoais (r_member_social) a parceiros aprovados.

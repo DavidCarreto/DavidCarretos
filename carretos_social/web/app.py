@@ -1243,6 +1243,21 @@ def youtube_test_upload(request: Request, acc_id: str):
     return RedirectResponse("/tarefas", 303)
 
 
+@app.post("/contas/{acc_id}/youtube-comentarios")
+def youtube_comments_now(request: Request, acc_id: str):
+    from urllib.parse import quote
+    from .. import youtube_inbox
+    me = request.state.user
+    if not me.can_reply(acc_id) or acc_id not in accounts() or accounts()[acc_id].platform != "youtube":
+        return _forbidden()
+    try:
+        lines = youtube_inbox.poll(force=True)
+    except Exception as exc:  # noqa: BLE001
+        from ..redact import redact
+        return RedirectResponse("/mensagens?erro=" + quote("YouTube: " + redact(str(exc))[:300]), 303)
+    return RedirectResponse("/mensagens?ok=" + quote(lines[0] if lines else "YouTube: nada novo."), 303)
+
+
 @app.post("/contas/{acc_id}/youtube-teste-apagar")
 def youtube_test_delete(request: Request, acc_id: str):
     from urllib.parse import quote
