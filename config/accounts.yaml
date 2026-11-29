@@ -69,6 +69,21 @@ accounts:
       access_token_env: FB_CARRETOCLIPS_PAGE_TOKEN
       page_id_env: FB_CARRETOCLIPS_PAGE_ID
 
+  - id: fb_davidpagina
+    group: david
+    platform: facebook_page
+    name: "David Carreto Especialista Mercedes (Página de Facebook)"
+    handle: "David Carreto Especialista Mercedes"
+    status: por_ligar         # liga-se em Contas → escolher a Página «David Carreto Especialista Mercedes»
+    voice: pessoal            # comentários na voz do David; mensagens privadas só com aviso no Telegram
+    theme: pessoal
+    narrator: generica
+    publish_mode: auto
+    auto_approve: false
+    credentials:
+      access_token_env: FB_DAVIDPAGINA_PAGE_TOKEN
+      page_id_env: FB_DAVIDPAGINA_PAGE_ID
+
   - id: fb_davidcarreto
     group: david
     platform: facebook_profile

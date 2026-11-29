@@ -65,6 +65,9 @@ fichas:
      texto: "As oficinas usam peças originais Mercedes-Benz."}
   - {chave: g-parcerias, marca: geral, secao: contactos, funcao: info, auto: true,
      texto: "Propostas de parceria: davidcarreto@carretos.pt."}
+  # decisão do David a 29/11/2026 (política de aceitação de viaturas; só se diz quando perguntam)
+  - {chave: g-politica-aceitacao, marca: geral, secao: servicos, auto: true,
+     texto: "A Carretos só trabalha em Mercedes-Benz e aceita viaturas com até 15 anos (desde a 1.ª matrícula) e até 400.000 km."}
   - {chave: g-contas, marca: geral, secao: contactos, funcao: info,
      texto: "Contas: Instagram @davidcarretos e @carretoclips; TikTok David Carreto e Carreto Clips; LinkedIn David Carreto e Carretos Group."}
 

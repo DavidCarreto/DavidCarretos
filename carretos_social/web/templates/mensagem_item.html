@@ -11,7 +11,7 @@
  {% if r.note %}<p class="muted" style="font-size:12px">{{ r.note }}</p>{% endif %}
 </div>
 {% if r.status not in ('proposta', 'erro') %}<div class="card" style="margin-top:12px;border-color:#e3b341">
- ℹ {% if r.status == 'ignorado' %}<b>Já ignorado</b>: não há nada a decidir.{% elif r.status == 'respondido' %}<b>Já respondido</b>{% if r.replied_at %} em {{ r.replied_at[:16].replace('T',' ') }}{% endif %}{% if approver %}, aprovado por <b>{{ approver }}</b> ({{ 'botão do Telegram' if r.approved_via == 'telegram' else 'dashboard' }}){% elif r.note %} ({{ r.note }}){% endif %}.{% elif r.status == 'apagado' %}<b>Apagado pelo autor</b>: já não é possível responder.{% elif r.status == 'aviso' %}<b>Só aviso</b> ({{ r.note or 'mensagem privada na conta pessoal' }}): responda na app.{% else %}Estado: {{ r.status }}.{% endif %}
+ ℹ {% if r.status == 'ignorado' %}<b>Já ignorado</b>: não há nada a decidir.{% elif r.status == 'respondido' %}<b>Já respondido</b>{% if r.replied_at %} em {{ r.replied_at[:16].replace('T',' ') }}{% endif %}{% if approver %}, aprovado por <b>{{ approver }}</b> ({{ 'botão do Telegram' if r.approved_via == 'telegram' else 'dashboard' }}){% elif r.note %} ({{ r.note }}){% endif %}.{% elif r.status == 'apagado' %}<b>Apagado pelo autor</b>: já não é possível responder.{% elif r.status == 'retirado' %}<b>Resposta apagada</b> ({{ r.note }}).{% elif r.status == 'aviso' %}<b>Só aviso</b> ({{ r.note or 'mensagem privada na conta pessoal' }}): responda na app.{% else %}Estado: {{ r.status }}.{% endif %}
 </div>{% endif %}
 {% if r.status in ('proposta', 'erro') and can_approve %}
 <form method="post" class="card" style="margin-top:12px">
@@ -25,5 +25,10 @@
   <button class="btn" name="acao" value="ignorar" onclick="return confirm('Ignorar este comentário (não responde)?')">✕ Ignorar</button>
  </div>
 </form>
-{% elif r.reply %}<div class="card" style="margin-top:12px"><b>Resposta</b><p>{{ r.reply }}</p></div>{% endif %}
+{% elif r.reply %}<div class="card" style="margin-top:12px"><b>Resposta{{ ' (enviada sozinha)' if r.approved_via == 'auto' }}</b><p>{{ r.reply }}</p>
+ {% if r.status == 'respondido' and r.reply_id and r.kind == 'comment' and r.network in ('facebook', 'instagram') and can_approve %}
+ <form method="post"><button class="btn red" name="acao" value="apagar" {{ 'autofocus' if acao == 'apagar' }} onclick="return confirm('Apagar esta resposta da rede social? O comentário da pessoa fica; só a nossa resposta é apagada.')">🗑 Apagar a resposta</button></form>
+ {% elif r.status == 'respondido' and r.approved_via == 'auto' %}<p class="muted" style="font-size:12px">As mensagens privadas e as respostas no LinkedIn não se apagam pelo Studio: apague na própria rede, se for preciso.</p>{% endif %}
+</div>{% endif %}
+{% if r.category %}<p class="muted" style="font-size:12px;margin-top:8px">Categoria: {{ r.category }}</p>{% endif %}
 {% endblock %}

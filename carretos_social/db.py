@@ -205,7 +205,9 @@ MIGRATIONS = [  # colunas acrescentadas depois (ALTER TABLE é ignorado se já e
     "ALTER TABLE users ADD COLUMN email TEXT",
     "ALTER TABLE post_history ADD COLUMN note TEXT",
     "ALTER TABLE inbox ADD COLUMN approved_by INTEGER",   # quem aprovou a resposta (utilizador do dashboard)
-    "ALTER TABLE inbox ADD COLUMN approved_via TEXT",     # por onde: dashboard | telegram
+    "ALTER TABLE inbox ADD COLUMN approved_via TEXT",     # por onde: dashboard | telegram | auto (respondido sozinho)
+    "ALTER TABLE inbox ADD COLUMN category TEXT",         # categoria das respostas automáticas (autoreply.CATEGORIES)
+    "ALTER TABLE inbox ADD COLUMN reply_id TEXT",         # id da resposta publicada (para a poder apagar)
 ]
 
 

@@ -366,39 +366,72 @@ Escreve:
 INTENTS = ["pergunta", "preco", "marcacao", "elogio", "candidatura", "parceria", "reclamacao", "spam", "outro"]
 
 
-def inbox_reply(acc: Account, kind: str, text: str, author: str, whatsapp: str) -> dict:
-    """Resposta proposta a um comentário ou mensagem (nada é enviado sem aprovação do David)."""
-    schema = _obj({"intent": {"type": "string", "enum": INTENTS}, "reply": STR, "private_reply": STR,
-                   "alert": {"type": "boolean"}, "lang": STR})
+def inbox_reply(acc: Account, kind: str, text: str, author: str, whatsapp: str, post_text: str = "",
+                avoid: list[str] | None = None, team: list[str] | None = None) -> dict:
+    """Classificação (categorias a–q) e resposta a um comentário ou mensagem. Não envia nada: quem decide o que sai
+    sozinho é carretos_social.autoreply.decide (na dúvida, aprovação)."""
+    from ..autoreply import CATEGORIES
+    schema = _obj({"intent": {"type": "string", "enum": INTENTS},
+                   "categoria": {"type": "string", "enum": list(CATEGORIES)},
+                   "confianca": {"type": "string", "enum": ["alta", "baixa"]},
+                   "post_leve": {"type": "boolean"}, "elogiado": STR,
+                   "reply": STR, "private_reply": STR, "alert": {"type": "boolean"}, "lang": STR})
     where = "comentário público numa publicação" if kind == "comment" else "mensagem privada (DM)"
     personal = (getattr(acc, "voice", "") == "pessoal")
-    personal_rules = ("""
-ATENÇÃO: esta é a conta PESSOAL do David Carreto (não é a da empresa). A resposta é curta e neutra (agradecer,
-reagir com simpatia). NUNCA assumas compromissos em nome do David (encontros, cafés, agenda, "já lhe digo",
-preços, prazos, favores) e NÃO incluas o WhatsApp da empresa, a não ser que seja claramente um assunto de oficina
-(preço, revisão, avaria, marcação do carro).""" if personal else "")
+    voice = ("""
+VOZ: esta é uma conta PESSOAL do David Carreto. Escreve na VOZ DO DAVID: primeira pessoa, trata por "tu", curto,
+autêntico, sem tom comercial (ex.: "Obrigado! Abraço"). Perguntas de oficina (preço, avaria, marcação): "a minha
+equipa ajuda-te já no WhatsApp: {wa}". Assunto pessoal, convite, parceria, media/entrevista → categoria
+contacto_pessoal e resposta "Envia-me mensagem por Direct" (ou "por mensagem privada"). NUNCA assumas compromissos
+em nome do David (encontros, agenda, preços, prazos, favores) nem dês o número pessoal dele.""" if personal else """
+VOZ: conta da marca: curto, simpático, profissional, trata por "você".""").replace("{wa}", whatsapp)
+    team_line = (f"Nomes da equipa conhecidos: {', '.join(team)}." if team else
+                 "Não há lista de nomes da equipa: num elogio a alguém pelo nome, agradece de forma genérica "
+                 "(\"A equipa agradece 🙌\"), sem repetir o nome desse funcionário.")
     prompt = f"""{_account_line(acc)}
 Recebemos este {where} de "{author or 'alguém'}":
 \"\"\"{text[:1500]}\"\"\"
-{personal_rules}
-LÍNGUA: responde SEMPRE na língua do texto recebido (português de Portugal se for português; inglês se for inglês,
-etc.). lang: o código da língua do texto recebido (pt, en, es, fr, …).
-FACTOS: se a pergunta tiver resposta nos FACTOS CONFIRMADOS (ex.: que peças usamos), responde com esse facto em
-poucas palavras e só depois, se ajudar, o WhatsApp. Nunca fales de "peças equivalentes".
+Publicação onde foi feito (pode estar vazio): \"\"\"{(post_text or '')[:600]}\"\"\"
+{voice}
+LÍNGUA: responde SEMPRE na língua do texto recebido (português de Portugal se for português). lang: o código (pt, en…).
+FACTOS: só afirmas factos que estejam nos FACTOS CONFIRMADOS. Nunca dês preços, prazos, disponibilidade nem
+diagnósticos. As oficinas são as dos FACTOS CONFIRMADOS.
 
-O WhatsApp {whatsapp} tem um assistente disponível 24 horas que dá o preço da revisão na hora, explica o
-orçamento e os serviços e faz a marcação. Escreve a resposta automática:
-- intent: pergunta | preco | marcacao | elogio | candidatura (quer trabalhar connosco, pergunta por vagas, envia
-  CV) | parceria (empresa, fornecedor, colaboração, patrocínio, proposta comercial) | reclamacao | spam (inclui
-  ofensas e insultos) | outro. (Candidatura e parceria têm respostas fixas do sistema: escreve só uma proposta curta.)
-- reply: resposta curta (máximo 2 frases e cerca de 250 carateres, no tom da conta, tratar por "você"), que encaminha SEMPRE para o
-  WhatsApp {whatsapp} quando há uma pergunta, pedido de preço, marcação, dúvida ou reclamação. Nunca dês preços,
-  prazos, disponibilidade nem factos que não estejam nos FACTOS CONFIRMADOS: o WhatsApp responde a isso.
-  Elogio: agradece de forma curta e calorosa (o WhatsApp é opcional). Spam, ofensas ou mensagens sem sentido:
-  reply vazio. Nunca uses [PREENCHER] aqui: se faltar informação, encaminha para o WhatsApp.
-  Não comeces com saudação nem com o nome/@ da pessoa: o sistema acrescenta-os.
-- private_reply: (só para comentários) mensagem privada curta a enviar à pessoa, com o link {whatsapp};
-  vazio se for elogio simples ou spam.
-- alert: true se for reclamação, problema sério, urgência ou algo que o David deva ver pessoalmente."""
+categoria (escolhe UMA; na dúvida usa "incerto"):
+- elogio: elogio, agradecimento, "top", "boa" · neutro: marcar amigos, comentário neutro
+- emoji_positivo / humor (😂🤣) / emoji_ambiguo (🤔👀) / emoji_negativo (👎🤮🤡💩😡, troça): comentários só com emojis
+- pergunta_simples: preço, orçamento, horário, localização, como marcar
+- duvida_tecnica: problema no carro, avaria, erro, manutenção, se fazem uma reparação
+- politica_pergunta: pergunta DIRETA se aceitam um carro (idade, quilómetros, modelo antigo)
+- elogio_equipa: elogio a um funcionário (pelo nome) e/ou a uma oficina
+- reclamacao: cliente insatisfeito · polemica: debate/opinião sobre combustíveis, críticas à marca, comparações
+  entre oficinas · garantia_legal: garantia, avaria depois de reparação, acidente, questões legais
+- politica_critica: reclamação/crítica por recusarem um carro ou à política · critica_equipa: crítica a funcionário
+  ou oficina · spam: ofensas, insultos, spam, burlas · candidatura: quer trabalhar connosco · parceria: proposta
+  comercial, fornecedor, patrocínio, colaboração{' · contacto_pessoal: assunto pessoal/convite/media (conta pessoal)' if personal else ''}
+confianca: "alta" só se tiveres a certeza da categoria; senão "baixa".
+post_leve: true se a publicação for leve/divertida; false se for sobre avaria, reclamação, tema sério ou se não a conheces.
+elogiado: em elogio_equipa, o primeiro nome do funcionário e/ou a oficina tal como o cliente escreveu; senão vazio.
+{team_line}
+
+reply (máximo 2 frases, ~250 carateres; nunca repitas a mesma frase; varia o texto):
+- elogio / neutro: agradece curto e natural, SEM WhatsApp.
+- emoji_positivo: resposta muito curta ou só emoji, sem WhatsApp (ex.: "Obrigado! 🔥", "É uma máquina! 😎", "🙌").
+- humor: "Ainda bem que gostou! 😂" (curto). emoji_ambiguo: convida a perguntar ("Ficou curioso? Pergunte à vontade 😉").
+- pergunta_simples: resposta curta + encaminha para o WhatsApp {whatsapp}.
+- duvida_tecnica: SEM diagnóstico ("depende do motor e do historial") + o assistente do WhatsApp {whatsapp}, que responde já.
+- politica_pergunta: pela positiva, sem "recusamos/não aceitamos": somos especializados em Mercedes-Benz até 15 anos
+  (desde a 1.ª matrícula) e 400.000 km, para garantir o nível de serviço e as peças originais; se o carro estiver
+  dentro disso, fale com o assistente no WhatsApp {whatsapp}. NUNCA digas se um carro concreto é aceite.
+- elogio_equipa: agradece em nome da equipa e diz que a mensagem vai ser passada (usa só o primeiro nome que o
+  cliente escreveu, nunca apelidos, cargos ou outros dados), sem WhatsApp.
+- reclamacao / garantia_legal: lamenta, sem admitir culpa nem prometer nada, e convida a falar no WhatsApp {whatsapp}.
+- polemica / politica_critica / critica_equipa / emoji_negativo / incerto: proposta calma e curta, SEM link comercial.
+- spam: reply vazio. candidatura/parceria: proposta curta (o sistema usa respostas fixas).
+- Mensagem privada (DM): agradece e encaminha para o WhatsApp {whatsapp} (orçamento, dúvidas técnicas, marcação,
+  24h). Nunca expliques a política de aceitação em privado.
+Não comeces com saudação nem com o nome/@ da pessoa: o sistema acrescenta-os.
+{('Não repitas nem parafraseies estas respostas já dadas nesta publicação: ' + ' | '.join(avoid)) if avoid else ''}
+private_reply: vazio. alert: true se for reclamação, problema sério, urgência ou algo que o David deva ver."""
     return _ask(prompt, schema, max_tokens=2000, effort="low")
 

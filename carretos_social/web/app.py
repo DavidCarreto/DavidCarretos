@@ -1428,9 +1428,10 @@ def inbox_page(request: Request, ok: str = "", erro: str = ""):
         conta, desde = request.query_params.get("conta", ""), request.query_params.get("desde", "")
         if conta:
             ids = [i for i in ids if i == conta]
+        only_auto = " AND approved_via='auto'" if request.query_params.get("auto") else ""
         rows = [dict(r) for r in conn.execute(
-            f"SELECT * FROM inbox WHERE account_id IN ({','.join('?' * len(ids)) or 'NULL'}) AND created_at >= ? "
-            "ORDER BY id DESC LIMIT 100", [*ids, desde or "0"])] if ids else []
+            f"SELECT * FROM inbox WHERE account_id IN ({','.join('?' * len(ids)) or 'NULL'}) AND created_at >= ?"
+            f"{only_auto} ORDER BY id DESC LIMIT 100", [*ids, desde or "0"])] if ids else []
     names = {a.id: a.name for a in accounts().values()}
     return _render(request, "mensagens.html", {
         "accs": [(a, inbox.account_settings(a.id)) for a in accs], "rows": rows, "names": names, "ok": ok,
@@ -1467,7 +1468,7 @@ def inbox_meta_switch(request: Request, ligar: str = Form("")):
 
 @app.post("/mensagens/conta/{acc_id}")
 def inbox_toggle(request: Request, acc_id: str, enabled: str = Form(""), private: str = Form(""),
-                 modo: str = Form("")):
+                 modo: str = Form(""), limite: str = Form("")):
     from urllib.parse import quote
     from .. import inbox
     from ..db import now as _now
@@ -1476,13 +1477,15 @@ def inbox_toggle(request: Request, acc_id: str, enabled: str = Form(""), private
         return _forbidden("Ligar respostas automáticas é para quem aprova nesta conta.")
     before = inbox.account_settings(acc_id)
     fields = {"enabled": bool(enabled), "private": bool(private)}
-    if modo in ("propor", "auto"):
+    if modo in ("propor", "simples"):
         fields["mode"] = modo
+    if limite.strip().isdigit():
+        fields["limit"] = min(500, int(limite))
     if enabled and not before.get("enabled"):
         fields["enabled_at"] = _now()           # não responde a comentários anteriores a este momento
     inbox.save_account_settings(acc_id, **fields)
     state = ("ligadas (" + ("propõe e espera pela aprovação" if inbox.account_settings(acc_id)["mode"] == "propor"
-                            else "responde sozinho") + ")") if enabled else "desligadas"
+                            else "responde sozinho ao simples") + ")") if enabled else "desligadas"
     return RedirectResponse(f"/mensagens?ok={quote(accounts()[acc_id].name + ': respostas automáticas ' + state + '.')}", 303)
 
 
@@ -1514,6 +1517,27 @@ def inbox_linkedin_existing(request: Request):
         return RedirectResponse("/mensagens?erro=" + quote("LinkedIn: " + redact(str(exc))[:500]), 303)
     return RedirectResponse("/mensagens?ok=" + quote("LinkedIn: " + (lines[0] if lines else "nada a ler")
                                                      + ". Os comentários trazidos ficam à espera de aprovação."), 303)
+
+
+@app.get("/mensagens/testes", response_class=HTMLResponse)
+def inbox_tests_page(request: Request):
+    from .. import autoreply
+    if not request.state.user.is_admin:
+        return _forbidden()
+    return _render(request, "testar_respostas.html", {"page": "mensagens", "t": autoreply.test_results(),
+                                                      "ai": bool(os.environ.get("SOCIAL_ANTHROPIC_API_KEY"))})
+
+
+@app.post("/mensagens/testes")
+def inbox_tests_run(request: Request):
+    import threading as _th
+    from .. import autoreply
+    if not request.state.user.is_admin:
+        return _forbidden()
+    cur = autoreply.test_results()
+    if not (cur and not cur.get("done") and cur.get("rows") is not None and len(cur["rows"]) < cur.get("total", 0)):
+        _th.Thread(target=autoreply.run_tests, daemon=True).start()
+    return RedirectResponse("/mensagens/testes", 303)
 
 
 @app.get("/mensagens/item/{iid}", response_class=HTMLResponse)
@@ -1561,6 +1585,9 @@ def inbox_item_action(request: Request, iid: int, acao: str = Form(...), texto: 
         if acao == "ignorar":
             inbox.ignore(iid)
             msg = f"Comentário #{iid}: ignorado (não responde)."
+        elif acao == "apagar":
+            inbox.delete_reply(iid, me.name)
+            msg = f"Comentário #{iid}: a resposta foi apagada da rede social."
         else:
             inbox.approve(iid, texto if texto.strip() else None, user_id=me.id, via=origem)
             msg = f"Comentário #{iid}: resposta enviada."
@@ -1620,9 +1647,17 @@ def inbox_test(request: Request, conta: str = Form(...), tipo: str = Form("comme
         return _forbidden()
     acc = accounts()[conta]
     quem = quem.strip() or ("cliente_exemplo" if acc.platform == "instagram" else "João Silva")
-    res = inbox.compose(acc, "message" if tipo == "message" else "comment", texto, quem)
+    from .. import autoreply
+    kind = "message" if tipo == "message" else "comment"
+    res = inbox.compose(acc, kind, texto, quem)
+    action, why = autoreply.decide(acc, kind, res)
+    cat = res.get("categoria") or ""
     page = inbox_page(request)
-    page.context["test"] = {"conta": conta, "tipo": tipo, "texto": texto, "quem": quem, "platform": acc.platform, **res}
+    page.context["test"] = {"conta": conta, "tipo": tipo, "texto": texto, "quem": quem, "platform": acc.platform, **res,
+                            "cat_name": autoreply.CATEGORIES.get(cat, ("", cat))[1],
+                            "action": {"auto": "🤖 sai sozinho (no modo «Responder sozinho ao simples»)",
+                                       "aprovacao": "✋ espera pela aprovação", "registar": "📝 só regista"}[action],
+                            "why": why}
     return tpl.TemplateResponse(request, "mensagens.html", page.context)
 
 
@@ -1952,6 +1987,7 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("PARCERIAS_AVISOS_EMAILS", "Respostas · avisos de parcerias por email (separados por vírgula; davidcarreto@carretos.pt e marcia.palmeirao@carretos.pt por omissão)", False),
     ("LINKEDIN_EMAILS_MINUTES", "LinkedIn · ler a caixa dos avisos de mensagens de quantos em quantos minutos (10 por omissão; não gasta pedidos do LinkedIn)", False),
     ("LINKEDIN_EMAILS_ATIVO", "LinkedIn · avisar no Telegram as mensagens privadas (pelos emails do LinkedIn reencaminhados)? (sim/não)", False),
+    ("EQUIPA_NOMES", "Respostas automáticas · primeiros nomes da equipa das oficinas, separados por vírgulas (para agradecer elogios pelo nome; vazio = agradecimento genérico)", False),
     ("LINKEDIN_EMAILS_CAIXA", "Microsoft 365 · caixa que recebe os emails do LinkedIn (ex.: studio@carretos.pt)", False),
     ("MS_TENANT_ID", "Microsoft 365 · ID do diretório (inquilino) da app \"Carretos Studio\"", False),
     ("MS_CLIENT_ID", "Microsoft 365 · ID da aplicação (cliente) da app \"Carretos Studio\"", False),

@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block body %}
+<p><a class="muted" href="/mensagens">‹ Mensagens</a></p>
+<h1>Testar respostas automáticas</h1>
+<p class="muted" style="font-size:14px">Corre os exemplos (redes da Carretos, redes pessoais, link vs número do WhatsApp e mensagens privadas) com a IA
+e mostra a categoria, a ação e a resposta. <b>Não envia nada.</b> Demora 2 a 4 minutos; atualize a página para ver o progresso.</p>
+{% if not ai %}<div class="card alert">Sem a chave da IA (SOCIAL_ANTHROPIC_API_KEY) tudo fica «não classificado» (aprovação).</div>{% endif %}
+<form method="post" action="/mensagens/testes"><button class="btn gold" {{ 'disabled' if t and not t.done }}>{{ '⏳ A correr…' if t and not t.done else '▶ Correr os testes' }}</button></form>
+{% if t and t.rows %}
+<p class="muted" style="font-size:13px">{{ t.rows|length }}/{{ t.total }} · início {{ t.started[:16].replace('T',' ') }}{% if t.done %} · terminado {{ t.finished[:16].replace('T',' ') }} · <b>{{ t.rows|selectattr('ok')|list|length }}</b> como esperado, <b>{{ t.rows|rejectattr('ok')|list|length }}</b> diferente(s){% endif %}</p>
+<div class="card" style="overflow-x:auto"><table class="perm" style="font-size:12px;text-align:left">
+<tr><th>Comentário de exemplo</th><th>Conta</th><th>Categoria</th><th>Ação</th><th>Resposta proposta</th></tr>
+{% for r in t.rows %}<tr style="{{ '' if r.ok else 'background:rgba(248,81,73,.12)' }}">
+<td style="text-align:left">«{{ r.texto }}»<br><span class="muted">{{ r.tipo }}{% if r.publicacao %} · post: {{ r.publicacao[:60] }}{% endif %}</span></td>
+<td style="text-align:left">{{ r.conta }}</td><td style="text-align:left">{{ r.categoria }}</td>
+<td style="text-align:left"><b>{{ {'auto':'🤖 automático','aprovacao':'✋ aprovação','registar':'📝 só regista','erro':'✕ erro'}.get(r.acao, r.acao) }}</b>{% if not r.ok %}<br><span style="color:#f85149">esperado: {{ r.esperado }}</span>{% endif %}<br><span class="muted">{{ r.porque }}</span></td>
+<td style="text-align:left">{{ r.resposta }}</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% endblock %}

@@ -387,36 +387,112 @@ def already_answered(acc: Account, row) -> bool:
 
 
 # ------------------------------------------------------------------ decidir e responder
-def compose(acc: Account, kind: str, text: str, author: str = "") -> dict:
-    """Resposta proposta (IA; sem chave ou com erro, uma resposta-padrão). Não envia nada."""
+def _previous_replies(context: str, acc_id: str, limit: int = 5) -> list[str]:
+    if not context:
+        return []
+    with connect() as conn:
+        return [r[0] for r in conn.execute(
+            "SELECT reply FROM inbox WHERE account_id=? AND context=? AND status='respondido' AND reply IS NOT NULL "
+            "ORDER BY id DESC LIMIT ?", (acc_id, context, limit))]
+
+
+def fetch_post_text(acc: Account, context: str) -> str:
+    """Texto da publicação comentada (para a IA perceber o tom: leve ou séria). "" se não der."""
+    post = (context or "").split("|", 1)[0]
+    if not post or acc.platform not in ("facebook_page", "instagram"):
+        return ""
+    from .http import request
+    from .meta_connect import graph
+    try:
+        field = "caption" if acc.platform == "instagram" else "message"
+        d = request("GET", f"{graph()}/{post}", retries=0, params={
+            "fields": field, "access_token": acc.secret("access_token_env")}).json()
+        return (d.get(field) or "")[:800]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+_EMOJI_REPLIES = {
+    "positivo": ["Obrigado! 🔥", "🙌", "Obrigado! 😎", "Muito obrigado! 💪"],
+    "humor": ["Ainda bem que gostou! 😂"],
+    "ambiguo": ["Ficou curioso? Pergunte à vontade 😉"],
+}
+_EMOJI_REPLIES_TU = {
+    "positivo": ["Obrigado! 🙌", "🙌", "Obrigado! 🔥", "Abraço! 💪"],
+    "humor": ["Ainda bem que gostaste! 😂"],
+    "ambiguo": ["Diz lá o que estás a pensar 😉"],
+}
+_EMOJI_CAT = {"positivo": "emoji_positivo", "humor": "humor", "ambiguo": "emoji_ambiguo", "negativo": "emoji_negativo"}
+_INTENT_OF = {"elogio": "elogio", "emoji_positivo": "elogio", "humor": "elogio", "elogio_equipa": "elogio",
+              "neutro": "outro", "emoji_ambiguo": "outro", "pergunta_simples": "pergunta", "duvida_tecnica": "pergunta",
+              "politica_pergunta": "pergunta", "contacto_pessoal": "outro", "reclamacao": "reclamacao",
+              "garantia_legal": "reclamacao", "politica_critica": "reclamacao", "critica_equipa": "reclamacao",
+              "polemica": "outro", "emoji_negativo": "outro", "incerto": "outro", "spam": "spam",
+              "candidatura": "candidatura", "parceria": "parceria"}
+
+
+def _norm(s: str) -> str:
+    return _re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str = "", context: str = "") -> dict:
+    """Classificação + resposta (IA; sem chave ou com erro: categoria «incerto», que fica para aprovação).
+    Não envia nada. O WhatsApp vai como NÚMERO nos comentários do Instagram e como LINK com a origem no resto."""
+    import random
+    from .autoreply import AUTO, WITH_WHATSAPP, emoji_only, team_names, whatsapp_target
     from .content.guard import sanitize
-    wa = whatsapp_link(acc)
+    base = whatsapp_link(acc)
+    wa = whatsapp_target(acc, kind, base)
+    avoid = _previous_replies(context, acc.id)
     res = None
     if os.environ.get("SOCIAL_ANTHROPIC_API_KEY"):
         try:
             from .content.ai import inbox_reply
-            res = inbox_reply(acc, kind, text, author, wa)
+            try:
+                res = inbox_reply(acc, kind, text, author, wa, post_text=post_text, avoid=avoid, team=team_names())
+            except TypeError:                         # versões/simulações antigas sem os parâmetros novos
+                res = inbox_reply(acc, kind, text, author, wa)
         except Exception as exc:  # noqa: BLE001
-            res = {"intent": "outro", "reply": "", "private_reply": "", "alert": False, "error": str(exc)}
-    if not res or (not res.get("reply") and res.get("intent") not in ("spam",)):
-        base = {"intent": (res or {}).get("intent", "outro"), "alert": bool((res or {}).get("alert"))}
-        res = {**base, "reply": FALLBACK["comment" if kind == "comment" else "message"].format(wa=wa),
-               "private_reply": FALLBACK["private"].format(wa=wa) if kind == "comment" else "",
-               "error": (res or {}).get("error")}
-    for k in ("reply", "private_reply"):
-        txt = sanitize(acc.id, (res.get(k) or "").strip())
-        res[k] = "" if "[PREENCHER" in txt else txt              # nunca enviar um marcador por preencher
+            res = {"intent": "outro", "categoria": "incerto", "reply": "", "error": str(exc)}
+    res = dict(res or {"intent": "outro", "categoria": "incerto", "reply": ""})
+    if not res.get("categoria"):                     # resposta sem categoria (ex.: formato antigo): pela intenção
+        res["categoria"] = {"spam": "spam", "elogio": "elogio", "candidatura": "candidatura", "parceria": "parceria",
+                            "reclamacao": "reclamacao", "pergunta": "pergunta_simples", "preco": "pergunta_simples",
+                            "marcacao": "pergunta_simples"}.get(res.get("intent") or "", "incerto")
+    personal = getattr(acc, "voice", "") == "pessoal"
+    emo = emoji_only(text) if kind == "comment" else None
+    if emo:                                          # só emojis: a categoria decide-se aqui, não pela IA
+        res["categoria"] = _EMOJI_CAT[emo]
+        res["confianca"] = "alta"
+        if emo != "negativo" and not res.get("reply"):
+            res["reply"] = random.choice((_EMOJI_REPLIES_TU if personal else _EMOJI_REPLIES)[emo])
+    cat = res["categoria"]
+    res["intent"] = res.get("intent") if res.get("intent") in ("candidatura", "parceria", "spam") \
+        else _INTENT_OF.get(cat, res.get("intent") or "outro")
+    if cat in ("candidatura", "parceria"):
+        res["intent"] = cat
+    if not res.get("reply") and cat not in ("spam",) and not emo:
+        res["reply"] = FALLBACK["comment" if kind == "comment" else "message"].format(wa=wa)
+        res["categoria"] = cat = cat if cat != "incerto" else "incerto"
+        res["confianca"] = "baixa"                    # resposta-padrão: nunca sai sozinha num comentário
+    txt = sanitize(acc.id, (res.get("reply") or "").strip())
+    res["reply"] = "" if "[PREENCHER" in txt else txt
+    res["private_reply"] = ""
+    wants_wa = (cat in WITH_WHATSAPP and not (personal and cat in ("reclamacao", "garantia_legal"))) or \
+        (kind == "message" and cat not in ("spam", "candidatura", "parceria"))
     if res.get("intent") in ("candidatura", "parceria"):
-        # respostas fixas: nunca pedem CV/dados no comentário, não confirmam vagas nem falam de condições
-        res["reply"], res["private_reply"] = fixed_reply(res["intent"], res.get("lang") or "pt"), ""
-    elif res.get("intent") != "spam" and res.get("reply") and wa not in res["reply"] and res["intent"] != "elogio" \
-            and (getattr(acc, "voice", "") != "pessoal" or res.get("intent") in ("preco", "marcacao")):
-        # conta pessoal do David: o WhatsApp da empresa só em assuntos de oficina
-        res["reply"] = f"{res['reply']} {wa}"
-    if acc.platform.startswith("linkedin"):
-        res["private_reply"] = ""                                 # no LinkedIn não há mensagem privada pela API
-    if res.get("intent") == "elogio":
-        res["private_reply"] = ""
+        res["reply"] = fixed_reply(res["intent"], res.get("lang") or "pt")
+    elif res["reply"]:
+        digits = _re.sub(r"\D", "", base.split("?")[0])
+        has_wa = "wa.me/" in res["reply"] or (digits and digits[-9:] in _re.sub(r"\D", "", res["reply"]))
+        if not wants_wa and has_wa:                  # nunca link comercial em elogios, emojis, polémicas…
+            res["reply"] = _re.sub(r"\s*https?://wa\.me/\S+", "", res["reply"]).strip()
+        elif wants_wa and not has_wa:
+            res["reply"] = f"{res['reply']} {wa}"
+        elif wants_wa and "wa.me/" in res["reply"] and "?text=" not in res["reply"] and "wa.me/" in wa:
+            res["reply"] = _re.sub(r"https?://wa\.me/\S+", wa, res["reply"], count=1)
+    if cat in AUTO and res["reply"] and any(_norm(res["reply"]) == _norm(a) for a in avoid):
+        res["repetida"] = True                       # nunca a mesma resposta seguida na mesma publicação
     return personalize(acc, kind, author, res)
 
 
@@ -465,6 +541,10 @@ def personalize(acc: Account, kind: str, author: str, res: dict) -> dict:
             res["reply"] = f"{hello} {body[:1].upper() + body[1:]}".strip()
     else:
         hello = _hello(res.get("lang"))
+    if kind == "message" and res.get("reply") and not acc.platform.startswith("linkedin"):
+        name = first_name(author) if acc.platform == "facebook_page" else author
+        body = _GREETING.sub("", res["reply"], count=1)
+        res["reply"] = f"{_hello(res.get('lang'), name)} {body[:1].upper() + body[1:]}".strip()
     if res.get("private_reply"):
         body = _GREETING.sub("", res["private_reply"], count=1)
         res["private_reply"] = f"{hello} {body[:1].upper() + body[1:]}".strip()
@@ -607,31 +687,55 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
                          (other or None, "já respondido fora do Carretos Studio (outra automação ou uma pessoa)", item_id))
         _notify_elsewhere(acc, row, item_id, other)
         return "ignorado"
-    res = compose(acc, row["kind"], row["text"] or "", row["author"] or "")
+    res = compose(acc, row["kind"], row["text"] or "", row["author"] or "",
+                  post_text=fetch_post_text(acc, row["context"] or "") if row["kind"] == "comment" else "",
+                  context=row["context"] or "")
     intent = res.get("intent")
-    mode = account_settings(acc.id).get("mode", "auto")
+    settings_acc = account_settings(acc.id)
+    mode = settings_acc.get("mode", "propor")
     contacts = has_contacts(row["text"] or "")
-    status, note = "respondido", res.get("error")
+    status, note, via, reply_id, auto_sent = "respondido", res.get("error"), None, None, False
     try:
-        if intent == "spam" or not res.get("reply"):
+        if mode in ("simples", "auto") and not force_propose:
+            from .autoreply import daily_limit, decide, sent_today
+            with connect() as conn:
+                limit_reached = sent_today(conn, acc.id) >= daily_limit(settings_acc)
+            action, why = decide(acc, row["kind"], res, limit_reached=limit_reached)
+            if limit_reached and why.startswith("limite"):
+                _notify_limit(acc, daily_limit(settings_acc))
+            if action == "auto":
+                reply_id = _send(acc, row, res)
+                via, note, auto_sent = "auto", f"respondido sozinho ({why})", True
+            elif action == "registar":
+                status, note = "ignorado", why
+            else:
+                status, note = "proposta", why
+        elif intent == "spam" or not res.get("reply"):
             # vem também ao Telegram, com a proposta de ignorar (o David decide)
             status, note = "proposta", "spam (proposta: ignorar)" if intent == "spam" else "sem resposta proposta"
-        elif intent in ("parceria", "reclamacao") or res.get("alert") or mode == "propor" or force_propose:
-            # parcerias, reclamações e urgências nunca saem sozinhas; no modo "propor" nada sai sem aprovação
+        else:
+            # modo «Propor e eu aprovo»: nada sai sem aprovação
             status, note = "proposta", ("parceria: espera sempre pela aprovação" if intent == "parceria" else
                                         "à espera de aprovação" + (" (reclamação/urgência)" if intent == "reclamacao"
                                                                    or res.get("alert") else ""))
-        else:
-            _send(acc, row, res)
     except Exception as exc:  # noqa: BLE001
         status, note = "erro", str(exc)
     if contacts:
         note = ((note + " · ") if note else "") + "o comentário tem telefone/email (não repetido na resposta)"
     with connect() as conn:
-        conn.execute("UPDATE inbox SET intent=?, reply=?, private_reply=?, status=?, note=?, replied_at=? WHERE id=?",
-                     (res.get("intent"), res.get("reply"), res.get("private_reply"), status, note,
-                      now() if status == "respondido" else None, item_id))
-    _notify(acc, row, res, status, note, contacts, item_id)
+        conn.execute("UPDATE inbox SET intent=?, category=?, reply=?, private_reply=?, status=?, note=?, replied_at=?, "
+                     "approved_via=?, reply_id=? WHERE id=?",
+                     (res.get("intent"), res.get("categoria"), res.get("reply"), res.get("private_reply"), status, note,
+                      now() if status == "respondido" else None, via, reply_id, item_id))
+    if auto_sent:
+        _notify_auto(acc, row, res, item_id, deletable=bool(reply_id) and row["kind"] == "comment"
+                     and not acc.platform.startswith("linkedin"))
+    elif status == "ignorado" and res.get("categoria") == "spam" and mode in ("simples", "auto"):
+        _log_aviso(item_id, acc.name, NETWORK_NAME.get(row["network"] or "", ""), "ofensa/spam (só registado)", True)
+    else:
+        _notify(acc, row, res, status, note, contacts, item_id)
+    if res.get("categoria") == "elogio_equipa" and status in ("respondido", "proposta"):
+        _notify_praise(acc, row, res, item_id)
     return status
 
 
@@ -666,16 +770,16 @@ def approve(item_id: int, text: str | None = None, user_id: int | None = None, v
                          ("já respondido por outra pessoa ou automação", item_id))
         raise ValueError("Já tinha sido respondido por outra pessoa: não enviei.")
     # só sai o texto aprovado: nunca uma mensagem privada extra (com texto não revisto)
-    _send(acc, row, {"reply": reply, "private_reply": ""})
+    reply_id = _send(acc, row, {"reply": reply, "private_reply": ""})
     via = via if via in ("dashboard", "telegram") else "dashboard"
     who = ""
     with connect() as conn:
         if user_id:
             u = conn.execute("SELECT name, username FROM users WHERE id=?", (user_id,)).fetchone()
             who = (u["name"] or u["username"]) if u else f"utilizador {user_id}"
-        conn.execute("UPDATE inbox SET reply=?, status='respondido', note=?, replied_at=?, approved_by=?, approved_via=? "
-                     "WHERE id=?", (reply, f"aprovado por {who or '?'} ({'botão do Telegram' if via == 'telegram' else 'dashboard'})",
-                                    now(), user_id, via, item_id))
+        conn.execute("UPDATE inbox SET reply=?, status='respondido', note=?, replied_at=?, approved_by=?, approved_via=?, "
+                     "reply_id=? WHERE id=?", (reply, f"aprovado por {who or '?'} ({'botão do Telegram' if via == 'telegram' else 'dashboard'})",
+                                               now(), user_id, via, reply_id or None, item_id))
     _log_aviso(item_id, acc.name, NETWORK_NAME.get(row["network"] or "", ""),
                f"resposta aprovada por {who or '?'} via {via} e enviada", True)
     return "respondido"
@@ -733,26 +837,52 @@ def ignore(item_id: int) -> None:
                      ("ignorado no dashboard", item_id))
 
 
-def _send(acc: Account, row, res: dict) -> None:
+def _send(acc: Account, row, res: dict) -> str:
+    """Publica a resposta. Devolve o id da resposta publicada ("" se a rede não o der)."""
     if acc.platform.startswith("linkedin"):
         from .linkedin_inbox import reply as li_reply
         ctx = row["context"] or ""
-        li_reply(acc, row["external_id"], res["reply"], parent=ctx.split("|", 1)[1] if "|" in ctx else "")
-        return
+        return li_reply(acc, row["external_id"], res["reply"], parent=ctx.split("|", 1)[1] if "|" in ctx else "") or ""
     from .http import request
     from .meta_connect import graph
     token = acc.secret("access_token_env")
+
+    def _id(r):
+        try:
+            d = r.json() or {}
+            return str(d.get("id") or d.get("message_id") or "")
+        except Exception:  # noqa: BLE001
+            return ""
     if row["kind"] == "comment":
         edge = "replies" if acc.platform == "instagram" else "comments"
-        request("POST", f"{graph()}/{row['external_id']}/{edge}", data={"message": res["reply"], "access_token": token})
+        r = request("POST", f"{graph()}/{row['external_id']}/{edge}", data={"message": res["reply"], "access_token": token})
         if res.get("private_reply") and account_settings(acc.id)["private"]:
             request("POST", f"{graph()}/me/messages", json={
                 "recipient": {"comment_id": row["external_id"]}, "message": {"text": res["private_reply"]}},
                 params={"access_token": token})
-    else:
-        request("POST", f"{graph()}/me/messages", json={
-            "recipient": {"id": row["author_id"]}, "messaging_type": "RESPONSE", "message": {"text": res["reply"]}},
-            params={"access_token": token})
+        return _id(r)
+    r = request("POST", f"{graph()}/me/messages", json={
+        "recipient": {"id": row["author_id"]}, "messaging_type": "RESPONSE", "message": {"text": res["reply"]}},
+        params={"access_token": token})
+    return _id(r)
+
+
+def delete_reply(item_id: int, user_name: str = "") -> None:
+    """Apaga a resposta publicada (só comentários do Facebook/Instagram; as mensagens privadas não se apagam)."""
+    from .http import request
+    from .meta_connect import graph
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM inbox WHERE id=?", (item_id,)).fetchone()
+    if not row or row["status"] != "respondido" or not row["reply_id"]:
+        raise ValueError("Não há resposta publicada que se possa apagar.")
+    acc = accounts().get(row["account_id"])
+    if not acc or row["kind"] != "comment" or acc.platform not in ("facebook_page", "instagram"):
+        raise ValueError("Esta resposta não se pode apagar pelo Studio: apague-a na própria rede.")
+    request("DELETE", f"{graph()}/{row['reply_id']}", params={"access_token": acc.secret("access_token_env")})
+    with connect() as conn:
+        conn.execute("UPDATE inbox SET status='retirado', note=? WHERE id=?",
+                     (f"resposta apagada por {user_name or '?'} em {now()[:16].replace('T', ' ')}", item_id))
+    _log_aviso(item_id, acc.name, NETWORK_NAME.get(row["network"] or "", ""), f"resposta apagada por {user_name}", True)
 
 
 INTENT_NAME = {"elogio": "elogio", "preco": "preço", "marcacao": "marcação", "pergunta": "pergunta",
@@ -776,7 +906,9 @@ def _notify(acc: Account, row, res: dict, status: str, note, contacts: bool, ite
     from .routine import dashboard_url
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
     intent = res.get("intent") or "outro"
-    cat = "spam (proposta: ignorar)" if intent == "spam" else INTENT_NAME.get(intent, intent)
+    from .autoreply import CATEGORIES
+    cat = "spam (proposta: ignorar)" if intent == "spam" else (
+        CATEGORIES[res["categoria"]][1] if res.get("categoria") in CATEGORIES else INTENT_NAME.get(intent, intent))
     item_url = dashboard_url(f"/mensagens/item/{item_id}")
     buttons = [("✓ Aprovar", item_url + "?acao=aprovar"), ("✎ Editar", item_url + "?acao=editar"),
                ("✕ Ignorar", item_url + "?acao=ignorar")] if status in ("proposta", "erro") else None
@@ -796,6 +928,8 @@ def _notify(acc: Account, row, res: dict, status: str, note, contacts: bool, ite
         lines.append(f"Resposta proposta: {res.get('reply')}")
     if status == "erro":
         lines.append(f"Erro: {note}")
+    elif status == "proposta" and note and res.get("categoria"):
+        lines.append(f"Porquê aprovação: {note}")
     lines.append(f"Publicação: {post_link(row)}")
     ok, err = True, ""
     try:
@@ -827,11 +961,71 @@ def _notify_dm(acc: Account, row, item_id: int) -> None:
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
     ok, err = True, ""
     try:
-        notify.send(f"✉️ Mensagem privada · {acc.name} ({rede})\nQuem: {_who(row)}\n«{(row['text'] or '')[:500]}»\n"
-                    "(Conta pessoal: sem proposta de resposta; responda na app.)")
+        notify.send(f"✉️ Tens uma mensagem privada em {acc.name} ({rede})\nQuem: {_who(row)}\n"
+                    f"«{(row['text'] or '')[:500]}»\n(Conta pessoal: sem resposta automática; responde na app.)")
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)
     _log_aviso(item_id, acc.name, rede, "mensagem privada (só aviso)", ok, err)
+
+
+def _notify_auto(acc: Account, row, res: dict, item_id: int, deletable: bool) -> None:
+    """Cada resposta automática enviada: aviso com o que chegou, o que saiu e o botão para APAGAR."""
+    from . import notify
+    from .autoreply import CATEGORIES, SERIOUS
+    from .routine import dashboard_url
+    rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
+    cat = res.get("categoria") or ""
+    head = ("⚠️ " if cat in SERIOUS else "🤖 ") + f"Respondido sozinho · {acc.name} ({rede})"
+    lines = [head, f"Quem: {_who(row)}", f"{'Comentário' if row['kind'] == 'comment' else 'Mensagem'}: "
+             f"«{(row['text'] or '')[:400]}»", f"Categoria: {CATEGORIES.get(cat, ('', cat))[1]}",
+             f"Resposta enviada: {res.get('reply')}"]
+    buttons = None
+    if deletable:
+        buttons = [("🗑 Apagar resposta", dashboard_url(f"/mensagens/item/{item_id}?acao=apagar"))]
+    ok, err = True, ""
+    try:
+        notify.send("\n".join(lines), buttons=buttons)
+    except Exception as exc:  # noqa: BLE001
+        ok, err = False, str(exc)
+    _log_aviso(item_id, acc.name, rede, f"respondido sozinho ({cat})", ok, err)
+
+
+def _notify_praise(acc: Account, row, res: dict, item_id: int) -> None:
+    from . import notify
+    from .routine import dashboard_url
+    rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
+    who = (res.get("elogiado") or "a equipa").strip()
+    link = (f"https://www.facebook.com/{row['external_id']}" if row["network"] == "facebook"
+            else dashboard_url(f"/mensagens/item/{item_id}"))
+    try:
+        notify.send(f"👏 Elogio a {who} em {rede} · {acc.name}\nQuem: {_who(row)}\n«{(row['text'] or '')[:400]}»\n"
+                    f"Comentário: {link}\n(Para reencaminhar à equipa.)")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _limit_path():
+    return _cfg.DATA_DIR / "limite_respostas.json"
+
+
+def _notify_limit(acc: Account, limit: int) -> None:
+    """Uma vez por dia e por conta: chegou ao limite de respostas automáticas (tudo passa a aprovação)."""
+    from . import notify
+    day = datetime.now().strftime("%Y-%m-%d")
+    try:
+        data = json.loads(_limit_path().read_text(encoding="utf-8")) if _limit_path().exists() else {}
+    except (OSError, ValueError):
+        data = {}
+    if data.get(acc.id) == day:
+        return
+    data[acc.id] = day
+    _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _limit_path().write_text(json.dumps(data), encoding="utf-8")
+    try:
+        notify.send(f"⏸ {acc.name}: atingido o limite de {limit} respostas automáticas hoje. Até amanhã, tudo passa "
+                    "a esperar pela sua aprovação.")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _notify_group(acc: Account, row, item_id: int) -> None:

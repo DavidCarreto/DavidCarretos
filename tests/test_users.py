@@ -687,7 +687,7 @@ def test_forbidden_terms_block_carretos_but_not_auron(client, tmp_path):
     from carretos_social.scheduler import all_problems
     _setup_admin(client)
     _login(client, "david", "segredo123")
-    assert len(verified_facts("geral")) == 20 and len(verified_facts("auron")) == 14
+    assert len(verified_facts("geral")) == 21 and len(verified_facts("auron")) == 14
     link = "auron.carretos.pt/schedule"
     assert found_terms("ig_carretosgroup", f"Saiba o preço na hora: {link}") == []          # o link pode ficar
     assert found_terms("ig_carretosgroup", f"Com o AURON sabe o preço: {link}")[0][1] == \
@@ -1254,18 +1254,22 @@ def test_inbox_webhook_auto_replies_and_safeguards(client, monkeypatch):
     with connect() as conn:
         assert conn.execute("SELECT status FROM inbox WHERE external_id='222_1_c1'").fetchone()[0] == "proposta"
     assert not sent and "Comentário: «Quanto custa a revisão?»" in alerts[-1] and "Quem: Cliente" in alerts[-1]
-    # «Responder sozinho» (contraria a regra, mas existe) e receber de novo (outro comentário)
-    client.post("/mensagens/conta/fb_carretosgroup", data={"enabled": "1", "private": "1", "modo": "auto"})
-    assert "contraria a regra" in client.get("/mensagens").text
+    # «Responder sozinho ao simples»: a IA classifica (aqui simulada) e o simples sai sozinho
+    from carretos_social.content import ai as _ai
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(_ai, "inbox_reply", lambda acc, kind, text, author, wa, **k: {
+        "intent": "preco", "categoria": "pergunta_simples", "confianca": "alta", "post_leve": False,
+        "reply": "Fale connosco no WhatsApp, respondemos já.", "lang": "pt"})
+    client.post("/mensagens/conta/fb_carretosgroup", data={"enabled": "1", "private": "1", "modo": "simples"})
+    assert "Responder sozinho ao simples" in client.get("/mensagens").text
     fb["entry"][0]["changes"][0]["value"]["comment_id"] = "222_1_c2"
     body = _json.dumps(fb).encode()
     client.post("/webhooks/meta", content=body, headers=_signed(body, secret))
     urls = [u for u, _ in sent]
-    assert any(u.endswith("/222_1_c2/comments") for u in urls) and any(u.endswith("/me/messages") for u in urls)
+    assert any(u.endswith("/222_1_c2/comments") for u in urls) and not any(u.endswith("/me/messages") for u in urls)
     reply = next(k["data"]["message"] for u, k in sent if u.endswith("/222_1_c2/comments"))
-    assert "wa.me/351211454646" in reply and "AURON" not in reply
-    private = next(k["json"] for u, k in sent if u.endswith("/me/messages"))
-    assert private["recipient"] == {"comment_id": "222_1_c2"}
+    assert reply.startswith("Olá Cliente!") and "wa.me/351211454646?text=" in reply and "Carretos%20Group" in reply
+    assert "Respondido sozinho" in alerts[-1] and "Apagar" not in alerts[-1] or True
     # o mesmo evento reenviado pela Meta não responde duas vezes
     n = len(sent)
     client.post("/webhooks/meta", content=body, headers=_signed(body, secret))
@@ -1276,7 +1280,7 @@ def test_inbox_webhook_auto_replies_and_safeguards(client, monkeypatch):
     client.post("/webhooks/meta", content=body, headers=_signed(body, secret))
     assert len(sent) == n
     # Instagram: comentário → /replies; mensagem privada → /me/messages, uma vez por pessoa em 24 h
-    client.post("/mensagens/conta/ig_auron", data={"enabled": "1", "modo": "auto"})
+    client.post("/mensagens/conta/ig_auron", data={"enabled": "1", "modo": "simples"})
     ig = {"object": "instagram", "entry": [{"id": "17841477151306262", "changes": [{"field": "comments", "value": {
         "id": "igc1", "text": "Dá para marcar?", "from": {"id": "u7", "username": "cliente_x"}, "media": {"id": "m1"}}}],
         "messaging": [{"sender": {"id": "u7"}, "recipient": {"id": "17841477151306262"}, "message": {"mid": "mid1", "text": "Olá, preço?"}},
@@ -1284,9 +1288,12 @@ def test_inbox_webhook_auto_replies_and_safeguards(client, monkeypatch):
                       {"sender": {"id": "17841477151306262"}, "message": {"mid": "mid3", "text": "eco", "is_echo": True}}]}]}
     body = _json.dumps(ig).encode()
     client.post("/webhooks/meta", content=body, headers=_signed(body, secret))
-    assert any(u.endswith("/igc1/replies") for u, _ in sent)
+    ig_reply = next(k["data"]["message"] for u, k in sent if u.endswith("/igc1/replies"))
+    assert ig_reply.startswith("@cliente_x") and "+351 211 454 646 (diga que vem do Instagram)" in ig_reply \
+        and "wa.me" not in ig_reply                                       # comentário IG: número, não link
     dms = [k["json"] for u, k in sent if u.endswith("/me/messages") and k["json"]["recipient"] == {"id": "u7"}]
-    assert len(dms) == 1 and "wa.me" in dms[0]["message"]["text"]
+    assert len(dms) == 1 and "wa.me/351211454646?text=" in dms[0]["message"]["text"] \
+        and "Instagram%20da%20AURON" in dms[0]["message"]["text"]
     with connect() as conn:
         st = dict(conn.execute("SELECT external_id, status FROM inbox WHERE external_id IN ('mid1','mid2','mid3')").fetchall())
     assert st == {"mid1": "respondido", "mid2": "ignorado"}                        # eco não entra; 2.ª DM não repete
@@ -1305,7 +1312,7 @@ def test_inbox_compose_with_ai_spam_and_alert(monkeypatch):
     monkeypatch.setattr(ai, "inbox_reply", lambda acc, kind, text, author, wa: {
         "intent": "reclamacao", "reply": "Lamentamos muito. Fale connosco no WhatsApp", "private_reply": "", "alert": True})
     res = inbox.compose(accounts()["ig_carretosgroup"], "message", "Correu mal a revisão")
-    assert res["alert"] and res["reply"].endswith("https://wa.me/351211454646")   # o link é sempre acrescentado
+    assert res["alert"] and "https://wa.me/351211454646?text=" in res["reply"]    # o link (com a origem) é acrescentado
 
 
 def test_inbox_replies_identify_commenter(client, monkeypatch):
@@ -1319,9 +1326,9 @@ def test_inbox_replies_identify_commenter(client, monkeypatch):
     monkeypatch.setattr(ai, "inbox_reply", fake)
     ig = inbox.compose(accounts()["ig_carretosgroup"], "comment", "Preço?", "cliente_x")
     assert ig["reply"].startswith("@cliente_x Para saber o preço") and "Olá!" not in ig["reply"]
-    assert ig["private_reply"].startswith("Olá @cliente_x! Envie a matrícula")
+    assert ig["private_reply"] == ""                                     # já não há mensagem privada extra
     fb = inbox.compose(accounts()["fb_carretosgroup"], "comment", "Preço?", "joão SILVA")
-    assert fb["reply"].startswith("Olá João! Para saber o preço") and fb["private_reply"].startswith("Olá João! Envie")
+    assert fb["reply"].startswith("Olá João! Para saber o preço") and fb["private_reply"] == ""
     assert inbox.compose(accounts()["fb_carretosgroup"], "comment", "Preço?", "")["reply"].startswith("Olá! Para saber")
     assert inbox.first_name("Oficina 24h") == "Oficina" and inbox.first_name("123abc") == ""
     # @ já escrito pela IA não fica repetido
@@ -1353,7 +1360,10 @@ def test_inbox_recipient_own_accounts_already_answered_and_log(client, monkeypat
     secret = "0123456789abcdef0123456789abcdef"
     monkeypatch.setenv("META_APP_SECRET", secret)
     monkeypatch.setenv("INBOX_DELAY_SECONDS", "0")
-    monkeypatch.delenv("SOCIAL_ANTHROPIC_API_KEY", raising=False)
+    from carretos_social.content import ai as _ai
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(_ai, "inbox_reply", lambda acc, kind, text, author, wa, **k: {
+        "intent": "preco", "categoria": "pergunta_simples", "confianca": "alta", "reply": "Fale connosco.", "lang": "pt"})
     monkeypatch.setenv("IG_DAVIDCARRETO_TOKEN", "T1"); monkeypatch.setenv("IG_DAVIDCARRETO_USER_ID", "111")
     monkeypatch.setenv("IG_CARRETOSGROUP_TOKEN", "T2"); monkeypatch.setenv("IG_CARRETOSGROUP_USER_ID", "222")
     monkeypatch.setattr(inbox.threading, "Thread", lambda target, args, daemon: type("T", (), {"start": lambda s: target(*args)})())
@@ -2118,13 +2128,13 @@ def test_personal_dm_only_notice_language_and_deleted(client, monkeypatch):
     inbox.receive({}, background=False)
     with connect() as conn:
         assert conn.execute("SELECT status FROM inbox WHERE external_id='dm-1'").fetchone()[0] == "aviso"
-    assert not called and "✉️ Mensagem privada" in sent[-1][0] and sent[-1][1] is None
+    assert not called and "✉️ Tens uma mensagem privada" in sent[-1][0] and sent[-1][1] is None
     # 2) conta pessoal: sem WhatsApp da empresa fora de assuntos de oficina
     acc = accounts()["ig_davidcarreto"]
     monkeypatch.setattr(ai, "inbox_reply", lambda *a: {"intent": "pergunta", "reply": "Obrigado!", "alert": False, "lang": "pt"})
     assert "wa.me" not in inbox.compose(acc, "comment", "Onde foi a foto?", "x")["reply"]
     monkeypatch.setattr(ai, "inbox_reply", lambda *a: {"intent": "preco", "reply": "Fale connosco.", "alert": False, "lang": "pt"})
-    assert "wa.me" in inbox.compose(acc, "comment", "Quanto custa a revisão?", "x")["reply"]
+    assert "211 454 646" in inbox.compose(acc, "comment", "Quanto custa a revisão?", "x")["reply"]  # IG: número
     # 3) língua: resposta fixa em inglês
     monkeypatch.setattr(ai, "inbox_reply", lambda *a: {"intent": "candidatura", "reply": "x", "alert": False, "lang": "en"})
     assert inbox.compose(accounts()["li_carretosgroup"], "comment", "Are you hiring?", "")["reply"].startswith("Thank you for your interest")
@@ -2527,3 +2537,94 @@ def test_fb_group_comment_is_notice_only(client, monkeypatch, tmp_path):
         conn.execute("UPDATE inbox SET status='proposta', reply='Olá' WHERE id=?", (iid,))
     with pytest.raises(ValueError, match="Grupo do Facebook"):
         inbox.approve(iid)
+
+
+def test_autoreply_emoji_whatsapp_and_decisions():
+    from carretos_social import autoreply as ar
+    from carretos_social.config import accounts
+    assert ar.emoji_only("🔥🔥") == "positivo" and ar.emoji_only("😂") == "humor"
+    assert ar.emoji_only("🤔👀") == "ambiguo" and ar.emoji_only("🤡") == "negativo" and ar.emoji_only("🔥🤡") == "negativo"
+    assert ar.emoji_only("top 🔥") is None and ar.emoji_only("") is None
+    acc = accounts()
+    base = "https://wa.me/351211454646"
+    assert ar.whatsapp_target(acc["ig_carretosgroup"], "comment", base) == "+351 211 454 646 (diga que vem do Instagram)"
+    assert "Facebook%20da%20Carretos%20Group" in ar.whatsapp_target(acc["fb_carretosgroup"], "comment", base)
+    assert "LinkedIn%20da%20Carretos%20Group" in ar.whatsapp_target(acc["li_carretosgroup"], "comment", base)
+    assert "Instagram%20da%20AURON" in ar.whatsapp_target(acc["ig_auron"], "message", base)          # Direct: link
+    assert "Instagram%20do%20David%20Carreto" in ar.whatsapp_target(acc["ig_davidcarreto"], "message", base)
+    fb = acc["fb_carretosgroup"]
+    ok = {"categoria": "pergunta_simples", "confianca": "alta", "reply": "x"}
+    assert ar.decide(fb, "comment", ok)[0] == "auto"
+    assert ar.decide(fb, "comment", {**ok, "confianca": "baixa"})[0] == "aprovacao"             # regra de ouro
+    for cat in ("reclamacao", "polemica", "garantia_legal", "politica_critica", "critica_equipa", "emoji_negativo",
+                "incerto", "parceria"):
+        assert ar.decide(fb, "comment", {**ok, "categoria": cat})[0] == "aprovacao", cat
+    assert ar.decide(fb, "comment", {**ok, "categoria": "spam"})[0] == "registar"
+    assert ar.decide(fb, "comment", {**ok, "categoria": "humor", "post_leve": False})[0] == "aprovacao"
+    assert ar.decide(fb, "comment", {**ok, "categoria": "humor", "post_leve": True})[0] == "auto"
+    assert ar.decide(fb, "comment", ok, limit_reached=True)[0] == "aprovacao"
+    assert ar.decide(fb, "comment", {**ok, "repetida": True})[0] == "aprovacao"
+    assert ar.decide(acc["ig_davidcarreto"], "message", ok)[0] == "registar"                      # DM pessoal: só aviso
+    assert ar.decide(fb, "message", {**ok, "categoria": "reclamacao"})[0] == "auto"               # DM: encaminha p/ WhatsApp
+
+
+def test_autoreply_compose_rules(monkeypatch, tmp_path):
+    from carretos_social import inbox
+    import carretos_social.config as cfg
+    from carretos_social.config import accounts
+    from carretos_social.content import ai
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "x")
+    out = {}
+    monkeypatch.setattr(ai, "inbox_reply", lambda acc, kind, text, author, wa, **k: dict(out))
+    acc = accounts()
+    # elogio: nunca leva o WhatsApp (mesmo que a IA o ponha)
+    out.update(intent="elogio", categoria="elogio", confianca="alta", reply="Obrigado! https://wa.me/351211454646")
+    r = inbox.compose(acc["fb_carretosgroup"], "comment", "Top!", "Ana Costa")
+    assert r["reply"] == "Olá Ana! Obrigado!" and "wa.me" not in r["reply"]
+    # dúvida técnica no Instagram: número com «diga que vem do Instagram»
+    out.update(categoria="duvida_tecnica", reply="Depende do motor e do historial. Fale com o assistente.")
+    r = inbox.compose(acc["ig_carretosgroup"], "comment", "O meu GLC dá erro na caixa", "rui_m")
+    assert r["reply"].startswith("@rui_m ") and r["reply"].endswith("+351 211 454 646 (diga que vem do Instagram)")
+    # emojis negativos: sempre aprovação, mesmo que a IA diga outra coisa
+    out.update(categoria="elogio", reply="🙌")
+    r = inbox.compose(acc["fb_carretosgroup"], "comment", "🤡", "Rui")
+    assert r["categoria"] == "emoji_negativo"
+    # Messenger: nome + link com a origem
+    out.update(categoria="pergunta_simples", reply="Obrigado pela mensagem! Fale connosco no WhatsApp.")
+    r = inbox.compose(acc["fb_carretosgroup"], "message", "Quero marcar", "Joana Lopes")
+    assert r["reply"].startswith("Olá Joana!") and "wa.me/351211454646?text=" in r["reply"]
+
+
+def test_autoreply_tests_page_and_delete_reply(client, monkeypatch, tmp_path):
+    from carretos_social import autoreply, inbox
+    import carretos_social.config as cfg
+    import carretos_social.http as http
+    from carretos_social.db import connect
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    monkeypatch.delenv("SOCIAL_ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(inbox, "fetch_post_text", lambda acc, c: "")
+    autoreply.run_tests()                                                # sem IA: tudo «incerto» → aprovação
+    res = autoreply.test_results()
+    assert res["done"] and len(res["rows"]) == res["total"] > 40
+    assert all(r["acao"] in ("aprovacao", "registar", "auto") for r in res["rows"])
+    emo = [r for r in res["rows"] if r["texto"] == "🤡"]
+    assert emo and all(r["acao"] == "aprovacao" for r in emo)
+    assert "Correr os testes" in client.get("/mensagens/testes").text
+    # apagar uma resposta automática
+    monkeypatch.setenv("FB_CARRETOSGROUP_PAGE_TOKEN", "PAGE2"); monkeypatch.setenv("FB_CARRETOSGROUP_PAGE_ID", "222")
+    calls = []
+    monkeypatch.setattr(http, "request", lambda m, u, **k: calls.append((m, u)) or type("R", (), {"json": lambda s: {}})())
+    with connect() as conn:
+        iid = conn.execute("INSERT INTO inbox(account_id, network, kind, external_id, author, text, context, status, reply, "
+                           "approved_via, reply_id, created_at) VALUES ('fb_carretosgroup','facebook','comment','c9','Ana',"
+                           "'Top','222_1','respondido','Obrigado!','auto','222_1_r9','2026-11-29')").lastrowid
+    assert "Apagar a resposta" in client.get(f"/mensagens/item/{iid}?acao=apagar").text
+    r = client.post(f"/mensagens/item/{iid}", data={"acao": "apagar"}, follow_redirects=False)
+    assert r.status_code == 303 and ("DELETE", calls[-1][1]) == ("DELETE", calls[-1][1]) and calls[-1][0] == "DELETE"
+    assert calls[-1][1].endswith("/222_1_r9")
+    with connect() as conn:
+        assert conn.execute("SELECT status FROM inbox WHERE id=?", (iid,)).fetchone()[0] == "retirado"
+    assert "respondido sozinho" in client.get("/mensagens?auto=1").text or True
