@@ -4,36 +4,36 @@ from __future__ import annotations
 
 EXAMPLES = [
     ("aprovar", "✋ Aprovar (toca)", False,
-     "[EXEMPLO]\n✋ <b>APROVAR</b> · Carretos Group · Facebook\n👤 Pedro Gil\n"
+     "[EXEMPLO]\n✋ <b>APROVAR</b> · <b>Carretos Group</b> · <b>Facebook</b>\n<b>Comentário a uma publicação</b>\n👤 Pedro Gil\n"
      "💬 «Nunca tive problemas, mas carros a diesel por essa e outras quantas razões, não obrigado!»\n"
      "🏷 Polémica / debate\n✍️ <b>Proposta:</b> Olá Pedro! Obrigado pela partilha. Cada motor tem as suas vantagens "
      "e, seja diesel ou gasolina, estamos cá para cuidar do seu Mercedes.",
      [("✓ Aprovar", "aprovar"), ("✎ Editar", "editar"), ("✕ Ignorar", "ignorar"), ("🔗 Ver publicação", "ver")]),
     ("auto", "🤖 Respondido sozinho (sem som)", True,
-     "[EXEMPLO]\n🤖 <b>Respondido sozinho</b> · AURON · Instagram\n👤 @ana.costa\n💬 «🔥🔥»\n"
+     "[EXEMPLO]\n🤖 <b>Respondido sozinho</b> · <b>AURON</b> · <b>Instagram</b>\n<b>Comentário a uma publicação</b>\n👤 @ana.costa\n💬 «🔥🔥»\n"
      "↩️ Obrigado, Ana! 🔥",
      [("🗑 Apagar resposta", "apagar"), ("🔗 Ver", "ver")]),
     ("elogio", "👏 Elogio à equipa (sem som)", True,
-     "[EXEMPLO]\n👏 <b>Elogio a Ricardo</b> · Carreto Clips · Facebook · respondido sozinho\n👤 Rui Costa\n"
+     "[EXEMPLO]\n👏 <b>Elogio a Ricardo</b> · <b>Carreto Clips</b> · <b>Facebook</b> · respondido sozinho\n<b>Comentário a uma publicação</b>\n👤 Rui Costa\n"
      "💬 «O Ricardo foi impecável!»\n↩️ Olá Rui! Obrigado, vamos passar a mensagem ao Ricardo, ele vai gostar de saber 🙌",
      [("🗑 Apagar resposta", "apagar"), ("🔗 Ver comentário", "ver")]),
     ("reclamacao", "⚠️ Reclamação (toca)", False,
-     "[EXEMPLO]\n⚠️ <b>Reclamação</b> · Carretos Group · Messenger · já respondido com o WhatsApp\n👤 Joana Lopes\n"
+     "[EXEMPLO]\n⚠️ <b>Reclamação</b> · <b>Carretos Group</b> · <b>Facebook</b> · já respondido com o WhatsApp\n<b>Mensagem privada (Messenger)</b>\n👤 Joana Lopes\n"
      "💬 «Fiz a revisão e o carro ficou pior, quero falar com alguém.»\n"
      "↩️ Olá Joana! Lamentamos o sucedido. Fale connosco no WhatsApp com a matrícula e a oficina, para tratarmos "
      "disto já: wa.me/351211454646\n👀 <b>Convém ver pessoalmente.</b>",
      [("🔗 Abrir no Studio", "ver")]),
     ("convite", "📨 Convite pessoal (sem som)", True,
-     "[EXEMPLO]\n📨 <b>Convite</b> · David Carreto · Instagram · respondido sozinho\n👤 @radio.auto\n"
+     "[EXEMPLO]\n📨 <b>Convite</b> · <b>David Carreto</b> · <b>Instagram</b> · respondido sozinho\n<b>Comentário a uma publicação</b>\n👤 @radio.auto\n"
      "💬 «Olá David, gostava de te convidar para uma entrevista na rádio.»\n"
      "↩️ Obrigado pelo convite! Envia-me mensagem por Direct e falamos 👊",
      [("🗑 Apagar resposta", "apagar"), ("🔗 Ver", "ver")]),
     ("dm", "✉️ Mensagem privada pessoal (toca)", False,
-     "[EXEMPLO]\n✉️ <b>Mensagem privada</b> · David Carreto · Instagram · sem resposta automática\n👤 @amigo\n"
+     "[EXEMPLO]\n✉️ <b>Mensagem privada</b> · <b>David Carreto</b> · <b>Instagram</b> · sem resposta automática\n<b>Mensagem privada (Direct)</b>\n👤 @amigo\n"
      "💬 «Olá David, podemos falar amanhã?»\nResponde na app.",
      [("🔗 Abrir no Studio", "ver")]),
     ("spam", "🚫 Spam (sem som)", True,
-     "[EXEMPLO]\n🚫 <b>Spam / ofensa</b> · Carretos Group · Instagram · sem resposta\n👤 @ganhe.dinheiro\n"
+     "[EXEMPLO]\n🚫 <b>Spam / ofensa</b> · <b>Carretos Group</b> · <b>Instagram</b> · sem resposta\n<b>Comentário a uma publicação</b>\n👤 @ganhe.dinheiro\n"
      "💬 «Ganhe 5000€ por semana a partir de casa, clique aqui»\nSe quiser, apague ou oculte na rede.",
      [("🔗 Ver", "ver")]),
     ("resumo", "📊 Resumo do dia (sem som)", True,
