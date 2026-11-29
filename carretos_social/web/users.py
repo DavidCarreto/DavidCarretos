@@ -5,7 +5,8 @@ Nível por conta (cada um inclui os anteriores):
   ver      agenda e métricas
   criar    criar e editar rascunhos, enviar para aprovação
   aprovar  aprovar/rejeitar e agendar publicações
-O administrador (utilizador "david") tem sempre acesso total e é o único que gere a equipa.
+Acesso total (administrador): vê e faz tudo em todas as contas e gere a equipa, as contas e o ⚙. O David pode dar
+acesso total a outros utilizadores (fica sempre pelo menos um administrador ativo).
 """
 from __future__ import annotations
 
@@ -203,6 +204,17 @@ def set_active(user_id: int, active: bool) -> None:
         raise LimitError(f"Limite de {MAX_USERS} utilizadores ativos atingido (incluindo o administrador).")
     with connect() as conn:
         conn.execute("UPDATE users SET active=? WHERE id=?", (int(active), user_id))
+
+
+def set_admin(user_id: int, admin: bool) -> None:
+    """Dá ou tira o acesso total. Nunca deixa o sistema sem nenhum administrador ativo."""
+    with connect() as conn:
+        if not admin:
+            others = conn.execute("SELECT COUNT(*) FROM users WHERE is_admin=1 AND active=1 AND id<>?",
+                                  (user_id,)).fetchone()[0]
+            if not others:
+                raise ValueError("Tem de ficar pelo menos um utilizador com acesso total.")
+        conn.execute("UPDATE users SET is_admin=? WHERE id=?", (int(admin), user_id))
 
 
 def set_levels(user_id: int, levels: dict[str, str], only_accounts: list[str] | None = None) -> None:

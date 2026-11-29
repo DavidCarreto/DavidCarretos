@@ -1837,6 +1837,16 @@ async def team_update(request: Request, uid: int):
         except users.LimitError:
             return RedirectResponse("/equipa?msg=limite", 303)
         return RedirectResponse("/equipa", 303)
+    if action in ("total_on", "total_off"):
+        if uid == me.id:
+            return _forbidden("Não podes mudar o teu próprio acesso total.")
+        if not target:
+            return RedirectResponse("/equipa", 303)
+        try:
+            users.set_admin(uid, action == "total_on")
+        except ValueError:
+            return RedirectResponse("/equipa?msg=ultimo_admin", 303)
+        return RedirectResponse(f"/equipa?msg={action}&quem={target.username}", 303)
     if action == "email":
         email = str(form.get("email", ""))
         if not users.valid_email(email):

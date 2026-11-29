@@ -2438,3 +2438,27 @@ def test_meta_switch_stops_reading_and_sending(client, monkeypatch, tmp_path):
     client.post("/mensagens/meta/interruptor", data={"ligar": "1"})
     assert inbox.meta_on() and inbox.meta_switch().get("on_since")
     assert inbox.receive(fb("222_1_s3"), background=False)              # ligado outra vez: entra
+
+
+def test_team_full_access_toggle(client):
+    from carretos_social.web import users
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    uid = users.create("ana", "Ana", "senha-ana-1")
+    page = client.get("/equipa").text
+    assert "Dar acesso total" in page
+    r = client.post(f"/equipa/{uid}", data={"action": "total_on"}, follow_redirects=False)
+    assert r.status_code == 303 and "total_on" in r.headers["location"] and users.load(uid).is_admin
+    assert users.load(uid).can_approve("ig_carretosgroup")              # todas as contas, nível máximo
+    _login(client, "ana", "senha-ana-1")
+    assert client.get("/equipa").status_code == 200                     # gere a equipa
+    david = users.authenticate("david", "segredo123").id
+    assert client.post(f"/equipa/{uid}", data={"action": "total_off"}).status_code == 403   # não muda o seu próprio
+    client.post(f"/equipa/{david}", data={"action": "total_off"})       # a Ana tira ao David: fica ela
+    assert not users.load(david).is_admin
+    with pytest.raises(ValueError):
+        users.set_admin(uid, False)                                      # nunca fica sem nenhum
+    users.set_admin(david, True)
+    _login(client, "david", "segredo123")
+    client.post(f"/equipa/{uid}", data={"action": "total_off"})
+    assert not users.load(uid).is_admin and not users.load(uid).can_view("ig_carretosgroup")
