@@ -12,3 +12,10 @@
 | Conta de email do Studio | É a mesma do sistema de avaliações (carretoshoprepair@gmail.com). Manter por agora, com palavras-passe de aplicação PRÓPRIAS do Studio (nunca a "carretos-avaliacoes"); mudar para conta própria mais tarde. |
 | Integrações AURON / Carreto Clips / @carretos_group | Ver e só relatar (sem remover nada). |
 | Política de privacidade | Aprovada (PT + EN), com eliminação a pedido por email e guarda máxima de 12 meses (limpeza automática diária). |
+
+## 29/11/2026 · App da Meta em Live com Standard Access (sem revisão, sem Fornecedor de Tecnologia)
+- Testado com uma pessoa sem função na app: chegam os comentários do Facebook e do Instagram (Carreto Clips e AURON) e
+  o Messenger. NÃO chegam os Directs do Instagram (nem com o pedido aceite): exigem Advanced Access.
+- Directs do Instagram: responder na app do Instagram / Meta Business Suite, com resposta instantânea para o WhatsApp.
+- O David não quer ser Fornecedor de Tecnologia (irreversível). Interruptor geral em Mensagens para desligar o
+  Facebook/Instagram no Studio.
