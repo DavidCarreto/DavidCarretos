@@ -2454,11 +2454,15 @@ def test_team_full_access_toggle(client):
     assert client.get("/equipa").status_code == 200                     # gere a equipa
     david = users.authenticate("david", "segredo123").id
     assert client.post(f"/equipa/{uid}", data={"action": "total_off"}).status_code == 403   # não muda o seu próprio
-    client.post(f"/equipa/{david}", data={"action": "total_off"})       # a Ana tira ao David: fica ela
-    assert not users.load(david).is_admin
+    # o David é o dono: a Ana (com acesso total) não lhe tira o acesso, não o desativa, nem lhe repõe a senha/email
+    assert "Dono do Carretos Studio" in client.get("/equipa").text
+    for action in ("total_off", "desativar", "senha", "email"):
+        assert client.post(f"/equipa/{david}", data={"action": action, "email": "x@y.pt"}).status_code == 403
+    assert users.load(david).is_admin and users.authenticate("david", "segredo123")
     with pytest.raises(ValueError):
-        users.set_admin(uid, False)                                      # nunca fica sem nenhum
-    users.set_admin(david, True)
+        users.set_admin(david, False)
+    with pytest.raises(ValueError):
+        users.set_active(david, False)
     _login(client, "david", "segredo123")
     client.post(f"/equipa/{uid}", data={"action": "total_off"})
     assert not users.load(uid).is_admin and not users.load(uid).can_view("ig_carretosgroup")

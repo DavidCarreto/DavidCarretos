@@ -200,14 +200,30 @@ def set_password(user_id: int, password: str, must_change: bool = False) -> None
 
 
 def set_active(user_id: int, active: bool) -> None:
+    if not active and user_id == owner_id():
+        raise OwnerError("O dono não pode ser desativado.")
     if active and count(active_only=True) >= MAX_USERS:
         raise LimitError(f"Limite de {MAX_USERS} utilizadores ativos atingido (incluindo o administrador).")
     with connect() as conn:
         conn.execute("UPDATE users SET active=? WHERE id=?", (int(active), user_id))
 
 
+def owner_id() -> int | None:
+    """O dono (o David): o 1.º utilizador criado na instalação. Ninguém lhe pode tirar o acesso total, desativá-lo,
+    repor-lhe a palavra-passe nem mudar-lhe o email."""
+    with connect() as conn:
+        r = conn.execute("SELECT MIN(id) FROM users").fetchone()
+    return r[0] if r else None
+
+
+class OwnerError(ValueError):
+    pass
+
+
 def set_admin(user_id: int, admin: bool) -> None:
-    """Dá ou tira o acesso total. Nunca deixa o sistema sem nenhum administrador ativo."""
+    """Dá ou tira o acesso total. Nunca deixa o sistema sem nenhum administrador ativo nem tira o acesso ao dono."""
+    if not admin and user_id == owner_id():
+        raise OwnerError("Ninguém pode tirar o acesso total ao dono.")
     with connect() as conn:
         if not admin:
             others = conn.execute("SELECT COUNT(*) FROM users WHERE is_admin=1 AND active=1 AND id<>?",

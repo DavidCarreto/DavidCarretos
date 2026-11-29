@@ -1777,7 +1777,8 @@ def team_page(request: Request, msg: str = "", senha: str = "", quem: str = ""):
     tabelas = [(g, accs, [p for p in people if p["active"]]) for g, accs in accounts_by_group()]
     return _render(request, "team.html", {"people": people, "tabelas": tabelas, "msg": msg, "senha": senha,
                                           "quem": quem, "ativos": ativos, "max_users": users.MAX_USERS,
-                                          "email_ok": mailer.configured(), "page": "team"})
+                                          "email_ok": mailer.configured(), "page": "team",
+                                          "owner": users.owner_id()})
 
 
 @app.post("/equipa/novo")
@@ -1823,6 +1824,8 @@ async def team_update(request: Request, uid: int):
     form = await request.form()
     action = form.get("action", "")
     target = users.load(uid)
+    if uid == users.owner_id() and uid != me.id and action in ("senha", "desativar", "total_off", "email"):
+        return _forbidden("O dono do Carretos Studio só pode ser alterado por ele próprio.")
     if action == "senha":
         temp = secrets.token_urlsafe(9)
         users.set_password(uid, temp, must_change=True)
