@@ -147,6 +147,8 @@ def decide(acc: Account, kind: str, res: dict, *, limit_reached: bool = False) -
         return "aprovacao", "sem resposta proposta"
     if res.get("repetida"):
         return "aprovacao", "a resposta repetia uma anterior nesta publicação"
+    if res.get("voz_empresa"):
+        return "aprovacao", "conta pessoal com voz da empresa (\"nós\", \"connosco\"): espera pela aprovação"
     if limit_reached:
         return "aprovacao", "limite diário de respostas automáticas atingido"
     return "auto", CATEGORIES[cat][1]
@@ -186,7 +188,10 @@ TEST_EXAMPLES = [
 PERSONAL_EXTRA = [
     ("Bora gravar um podcast juntos? Tenho um canal de carros", "Hoje na oficina com a equipa.", "auto"),
     ("Grande David, és um exemplo!", "Comecei como mecânico. Em 2014 abri o meu próprio negócio.", "auto"),
+    ("Olá David, gostava de te convidar para uma entrevista na rádio", "Hoje na oficina com a equipa.", "auto"),
 ]
+PERSONAL_PAGE = [("Bora gravar um podcast juntos?", "auto"), ("Estão a contratar mecânicos?", "auto"),
+                 ("Quanto custa a revisão do meu GLC?", "auto"), ("Grande exemplo, David!", "auto")]
 LINK_CHECK = [("ig_carretosgroup", "Quanto custa a revisão de um C220?"),
               ("li_carretosgroup", "Quanto custa a revisão de um C220?"),
               ("ig_auron", "Quanto custa a revisão de um C220?")]
@@ -220,6 +225,8 @@ def run_tests() -> None:
         plan.append(("fb_carretosgroup", "comment", text, post, expected))
     for text, post, expected in TEST_EXAMPLES + PERSONAL_EXTRA:
         plan.append(("ig_davidcarreto", "comment", text, post, expected))
+    for text, expected in PERSONAL_PAGE:
+        plan.append(("fb_davidpagina", "comment", text, "Hoje na oficina com a equipa.", expected))
     for acc_id, text in LINK_CHECK:
         plan.append((acc_id, "comment", text, "Revisão Mercedes com preço na hora.", "auto"))
     for acc_id, text in DM_CHECK:
@@ -237,7 +244,19 @@ def run_tests() -> None:
         except Exception as exc:  # noqa: BLE001
             res, action, why = {"categoria": "?", "reply": ""}, "erro", str(exc)[:200]
         cat = res.get("categoria") or "?"
-        out["rows"].append({"conta": acc.name, "tipo": "comentário" if kind == "comment" else "mensagem privada",
+        personal = getattr(acc, "voice", "") == "pessoal"
+        if kind == "message" and personal:
+            aviso = "✉️ Tens uma mensagem privada (só aviso)"
+        elif action == "auto":
+            aviso = ("⚠️ Reclamação/assunto sensível · respondido sozinho" if cat in SERIOUS or res.get("alert")
+                     else "🤖 Respondido sozinho (com 🗑 Apagar)" if kind == "comment" else "🤖 Respondido sozinho")
+        elif action == "registar":
+            aviso = "🚫 Ofensa/spam (sem resposta)"
+        else:
+            aviso = "💬 À espera de aprovação (Aprovar / Editar / Ignorar)"
+        if cat == "elogio_equipa":
+            aviso += " + 👏 Elogio a …"
+        out["rows"].append({"aviso": aviso, "pessoal": personal, "conta": acc.name, "tipo": "comentário" if kind == "comment" else "mensagem privada",
                             "texto": text, "publicacao": post, "categoria": f"{CATEGORIES.get(cat, ('?', cat))[0]}) "
                             f"{CATEGORIES.get(cat, ('', cat))[1]}", "acao": action, "esperado": expected,
                             "ok": expected in ("?", action), "porque": why, "resposta": res.get("reply") or ""})

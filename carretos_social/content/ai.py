@@ -381,9 +381,12 @@ def inbox_reply(acc: Account, kind: str, text: str, author: str, whatsapp: str, 
     voice = ("""
 VOZ: esta é uma conta PESSOAL do David Carreto. Escreve na VOZ DO DAVID: primeira pessoa, trata por "tu", curto,
 autêntico, sem tom comercial (ex.: "Obrigado! Abraço"). Perguntas de oficina (preço, avaria, marcação): "a minha
-equipa ajuda-te já no WhatsApp: {wa}". Assunto pessoal, convite, parceria, media/entrevista → categoria
-contacto_pessoal e resposta "Envia-me mensagem por Direct" (ou "por mensagem privada"). NUNCA assumas compromissos
-em nome do David (encontros, agenda, preços, prazos, favores) nem dês o número pessoal dele.""" if personal else """
+equipa ajuda-te já no WhatsApp: {wa}". Convites pessoais, podcasts, media/entrevistas, colaborações entre
+criadores → categoria contacto_pessoal e resposta como "Obrigado pelo convite! Envia-me mensagem por Direct e
+falamos 👊" (sem email). Propostas comerciais de MARCAS/empresas (fornecedores, lubrificantes, patrocínios) →
+categoria parceria. Candidaturas → candidatura. NUNCA uses "nós", "connosco", "envie-nos", "a nossa equipa":
+fala sempre na primeira pessoa ("a minha equipa", "eu"). NUNCA assumas compromissos em nome do David (encontros,
+agenda, preços, prazos, favores) nem dês o número pessoal dele.""" if personal else """
 VOZ: conta da marca: curto, simpático, profissional, trata por "você".""").replace("{wa}", whatsapp)
     team_line = ("Num elogio a um funcionário pelo nome: agradece usando SÓ o primeiro nome tal como o cliente o "
                  "escreveu (nunca acrescentes apelido, cargo, oficina ou outros dados que ele não tenha dito). Se não "

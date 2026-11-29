@@ -2628,3 +2628,30 @@ def test_autoreply_tests_page_and_delete_reply(client, monkeypatch, tmp_path):
     with connect() as conn:
         assert conn.execute("SELECT status FROM inbox WHERE id=?", (iid,)).fetchone()[0] == "retirado"
     assert "respondido sozinho" in client.get("/mensagens?auto=1").text or True
+
+
+def test_autoreply_personal_voice(monkeypatch, tmp_path):
+    from carretos_social import autoreply, inbox
+    import carretos_social.config as cfg
+    from carretos_social.config import accounts
+    from carretos_social.content import ai
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("FB_DAVIDPAGINA_PAGE_ID", "4242")
+    out = {}
+    monkeypatch.setattr(ai, "inbox_reply", lambda acc, kind, text, author, wa, **k: dict(out))
+    ig, page = accounts()["ig_davidcarreto"], accounts()["fb_davidpagina"]
+    out.update(intent="candidatura", categoria="candidatura", confianca="alta", reply="x", lang="pt")
+    r = inbox.compose(ig, "comment", "Estão a contratar?", "rui")
+    assert "Envia o teu CV para rh@carretos.pt" in r["reply"] and "Envie" not in r["reply"]
+    out.update(intent="outro", categoria="contacto_pessoal", reply="Obrigado pelo convite! Envia-me mensagem e falamos 👊")
+    r = inbox.compose(page, "comment", "Podcast?", "Rui Costa")
+    assert r["reply"].endswith("https://m.me/4242") and autoreply.decide(page, "comment", r)[0] == "auto"
+    r = inbox.compose(ig, "comment", "Podcast?", "rui")
+    assert "m.me" not in r["reply"]                                       # Instagram: só texto
+    out.update(categoria="pergunta_simples", reply="Fale connosco, a nossa equipa responde.")
+    r = inbox.compose(ig, "comment", "Preço?", "rui")
+    assert r.get("voz_empresa") and autoreply.decide(ig, "comment", r)[0] == "aprovacao"
+    out.update(intent="parceria", categoria="parceria", reply="x")
+    r = inbox.compose(ig, "comment", "Somos uma marca de óleos", "rui")
+    assert "Envia-me os detalhes" in r["reply"] and autoreply.decide(ig, "comment", r)[0] == "aprovacao"

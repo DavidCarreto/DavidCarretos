@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import threading
 from datetime import datetime, timedelta
 
@@ -108,7 +109,13 @@ def parcerias_avisos() -> list[str]:
     return [e.strip() for e in raw.replace(";", ",").split(",") if "@" in e]
 
 
-def fixed_reply(intent: str, lang: str = "pt") -> str:
+def fixed_reply(intent: str, lang: str = "pt", personal: bool = False) -> str:
+    if personal and (lang or "pt").lower()[:2] in ("pt", ""):
+        # redes pessoais do David: na voz dele, a tratar por tu (nunca "nós" em nome da empresa)
+        if intent == "candidatura":
+            return f"Obrigado! Envia o teu CV para {candidatura_email()}, a equipa vê com atenção 👊"
+        if intent == "parceria":
+            return f"Obrigado pela proposta! Envia-me os detalhes para {parcerias_email()} e vejo com atenção 👊"
     if (lang or "pt").lower()[:2] not in ("pt", ""):
         if intent == "candidatura":
             return (f"Thank you for your interest in joining Carretos Group! Please send your CV to {candidatura_email()}, "
@@ -431,6 +438,11 @@ _INTENT_OF = {"elogio": "elogio", "emoji_positivo": "elogio", "humor": "elogio",
               "candidatura": "candidatura", "parceria": "parceria"}
 
 
+_COMPANY_VOICE = re.compile(r"\b(n[óo]s\b|envie-nos|contacte-nos|fale connosco|connosco|a nossa equipa|nossa equipa|"
+                            r"nossas oficinas|nossa oficina|os nossos|as nossas|temos|estamos c[áa]|agradecemos|"
+                            r"fale com o nosso|o nosso assistente)", re.I)
+
+
 def _norm(s: str) -> str:
     return _re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
@@ -481,7 +493,7 @@ def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str
     wants_wa = (cat in WITH_WHATSAPP and not (personal and cat in ("reclamacao", "garantia_legal"))) or \
         (kind == "message" and cat not in ("spam", "candidatura", "parceria"))
     if res.get("intent") in ("candidatura", "parceria"):
-        res["reply"] = fixed_reply(res["intent"], res.get("lang") or "pt")
+        res["reply"] = fixed_reply(res["intent"], res.get("lang") or "pt", personal=personal)
     elif res["reply"]:
         digits = _re.sub(r"\D", "", base.split("?")[0])
         has_wa = "wa.me/" in res["reply"] or (digits and digits[-9:] in _re.sub(r"\D", "", res["reply"]))
@@ -491,6 +503,11 @@ def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str
             res["reply"] = f"{res['reply']} {wa}"
         elif wants_wa and "wa.me/" in res["reply"] and "?text=" not in res["reply"] and "wa.me/" in wa:
             res["reply"] = _re.sub(r"https?://wa\.me/\S+", wa, res["reply"], count=1)
+    if personal and cat == "contacto_pessoal" and res["reply"] and acc.platform == "facebook_page" \
+            and "m.me/" not in res["reply"] and acc.secret("page_id_env"):
+        res["reply"] = f"{res['reply']} https://m.me/{acc.secret('page_id_env')}"   # Página: link para o Messenger
+    if personal and res["reply"] and _COMPANY_VOICE.search(res["reply"]):
+        res["voz_empresa"] = True                    # conta pessoal a falar como a empresa: fica para aprovação
     if cat in AUTO and res["reply"] and any(_norm(res["reply"]) == _norm(a) for a in avoid):
         res["repetida"] = True                       # nunca a mesma resposta seguida na mesma publicação
     return personalize(acc, kind, author, res)
@@ -975,7 +992,9 @@ def _notify_auto(acc: Account, row, res: dict, item_id: int, deletable: bool) ->
     from .routine import dashboard_url
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
     cat = res.get("categoria") or ""
-    head = ("⚠️ " if cat in SERIOUS else "🤖 ") + f"Respondido sozinho · {acc.name} ({rede})"
+    serious = cat in SERIOUS or bool(res.get("alert"))
+    head = (f"⚠️ Reclamação/assunto sensível · respondido sozinho com o WhatsApp · {acc.name} ({rede})" if serious
+            else f"🤖 Respondido sozinho · {acc.name} ({rede})")
     lines = [head, f"Quem: {_who(row)}", f"{'Comentário' if row['kind'] == 'comment' else 'Mensagem'}: "
              f"«{(row['text'] or '')[:400]}»", f"Categoria: {CATEGORIES.get(cat, ('', cat))[1]}",
              f"Resposta enviada: {res.get('reply')}"]
