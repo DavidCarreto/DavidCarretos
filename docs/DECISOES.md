@@ -28,3 +28,11 @@
 - Resumo diário das respostas automáticas no Telegram às 21:30 nos 2 primeiros dias (29 e 30/11/2026).
 - Oficinas: 5 (Almada, Cacém, Lisboa, Mafra, Santarém) + Coimbra em franchising. Sem lista de nomes da equipa.
 - Ofensas/spam: sem resposta, registadas e com aviso no Telegram.
+
+## 29/11/2026 · YouTube ligado
+- Projeto Google Cloud próprio «carretos-studio-youtube» (conta carretoshoprepair@gmail.com, sem faturação, ecrã de
+  autorização «Em produção», nada submetido). APIs: YouTube Data v3 e YouTube Analytics.
+- Canal Carretos Group (@carretosgroup, 2590 subscritores) ligado às 20:51. Comentários com as mesmas regras das
+  outras redes da Carretos («Responder sozinho ao simples», limite 50/dia).
+- Até à verificação/auditoria da Google os vídeos saem privados (aviso no Telegram para os tornar públicos).
+- Projetos existentes que NÃO se tocam: carretos-reviews, carretos-redes-sociais, Resposta-auto-reviews-carretos.

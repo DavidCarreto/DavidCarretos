@@ -1,8 +1,11 @@
 # YouTube no Carretos Studio (decisão do David, 29/11/2026)
 
+> **Estado:** ligado a 29/11/2026 20:51 (canal @carretosgroup). Falta: verificação da app e auditoria da API.
+
 - **Projeto Google Cloud PRÓPRIO:** `carretos-studio-youtube`, na conta Google carretoshoprepair@gmail.com (dona do
   canal). **Nunca** abrir nem mudar o `carretos-reviews` (sistema de avaliações) nem outros projetos existentes
-  (ex.: `carretos-redes-sociais`).
+  (ex.: `carretos-redes-sociais`, `Resposta-auto-reviews-carretos`). Usar sempre URLs com
+  `?project=carretos-studio-youtube`.
 - **APIs:** YouTube Data API v3 (vídeos e comentários) e YouTube Analytics API (estatísticas). Sem faturação.
 - **O que faz:** Shorts e vídeos longos à hora marcada; comentários do canal com as **mesmas regras das outras redes da
   Carretos** («Responder sozinho ao simples», limite 50/dia, avisos no Telegram, 🗑 Apagar resposta); métricas na Visão.

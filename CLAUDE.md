@@ -22,7 +22,8 @@ Não alterar, não apagar, não reutilizar e não mudar definições de:
 **Google**
 - O projeto Google Cloud "carretos-reviews": não usar para outros fins. O YouTube do Studio usa o projeto próprio
   "carretos-studio-youtube" (mesma conta Google carretoshoprepair@gmail.com, projeto separado): nunca abrir nem mudar
-  o "carretos-reviews" nem outros projetos existentes (ex.: "carretos-redes-sociais").
+  o "carretos-reviews" nem outros projetos existentes (ex.: "carretos-redes-sociais", "Resposta-auto-reviews-carretos").
+  Na consola Google Cloud usar sempre URLs com ?project=carretos-studio-youtube (a consola às vezes abre outro projeto).
 - A palavra-passe de aplicação "carretos-avaliacoes" do Gmail das oficinas.
 - Fichas Google das oficinas: **este sistema NÃO responde a avaliações Google**, para evitar respostas duplicadas.
 
