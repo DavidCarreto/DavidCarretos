@@ -89,7 +89,12 @@ Os outros campos foram guardados.</div>{% endif %}
 <form method="post" action="/configurar/reiniciar-agendador" style="margin:0 0 8px"><button class="btn">↻ Reiniciar o agendador</button></form>
 <p class="muted" style="font-size:13px;margin:4px 0 10px">Atualiza o Carretos Studio para a versão mais recente (faz primeiro uma cópia de segurança da base de dados e reinicia os serviços). Não precisa da consola da Hetzner.</p>
 <div class="row">
-<form method="post" action="/configurar/atualizar" onsubmit="return confirm('Atualizar o Carretos Studio agora? O dashboard fica indisponível durante cerca de 1 minuto.')"><button class="btn gold">⟳ Atualizar o Carretos Studio</button></form>
+<div id="upd-box"><button type="button" class="btn gold" id="upd-ask" onclick="document.getElementById('upd-confirm').style.display='block';this.style.display='none'">⟳ Atualizar o Carretos Studio</button>
+<form method="post" action="/configurar/atualizar" id="upd-confirm" style="display:none" class="kb-form">
+ <p style="margin:0 0 6px">Atualizar agora? O dashboard fica indisponível durante cerca de 1 minuto.</p>
+ <button class="btn gold" id="upd-go">✓ Sim, atualizar agora</button>
+ <button type="button" class="btn" onclick="document.getElementById('upd-confirm').style.display='none';document.getElementById('upd-ask').style.display=''">Cancelar</button>
+</form></div>
 <a class="btn" href="/configurar/atualizacao">Ver a última atualização</a>
 <a class="btn" href="/verificacao">🔎 Verificar duplicados</a>
 <a class="btn" href="/configurar/registos">📋 Registos (publicações que falharam)</a>

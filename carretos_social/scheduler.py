@@ -255,6 +255,12 @@ def run_forever(interval: int = 60, sync_every_hours: int = 6) -> None:
                     print(datetime.now().strftime("%H:%M"), f"privacidade: {n} comentário(s)/mensagem(ns) com mais de 12 meses apagados")
             except Exception as exc:  # noqa: BLE001
                 print("privacidade (limpeza):", exc)
+        try:                                            # resumo das respostas automáticas (primeiras 48 h)
+            from .inbox import maybe_send_daily_summary
+            if maybe_send_daily_summary(datetime.now(_tz()).replace(tzinfo=None)):
+                print(datetime.now().strftime("%H:%M"), "resumo diário das respostas automáticas enviado")
+        except Exception as exc:  # noqa: BLE001
+            print("resumo das respostas automáticas:", exc)
         try:                                            # comentários das Páginas de Facebook (além dos webhooks)
             from .inbox import poll_facebook_pages
             for line in poll_facebook_pages():

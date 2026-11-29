@@ -440,7 +440,8 @@ _INTENT_OF = {"elogio": "elogio", "emoji_positivo": "elogio", "humor": "elogio",
 
 _COMPANY_VOICE = re.compile(r"\b(n[óo]s\b|envie-nos|contacte-nos|fale connosco|connosco|a nossa equipa|nossa equipa|"
                             r"nossas oficinas|nossa oficina|os nossos|as nossas|temos|estamos c[áa]|agradecemos|"
-                            r"fale com o nosso|o nosso assistente)", re.I)
+                            r"fale com o nosso|o nosso assistente|somos|trabalhamos|aceitamos|fazemos|"
+                            r"respondemos|ajudamos)", re.I)
 
 
 def _norm(s: str) -> str:
@@ -503,6 +504,10 @@ def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str
             res["reply"] = f"{res['reply']} {wa}"
         elif wants_wa and "wa.me/" in res["reply"] and "?text=" not in res["reply"] and "wa.me/" in wa:
             res["reply"] = _re.sub(r"https?://wa\.me/\S+", wa, res["reply"], count=1)
+    if personal and acc.platform == "facebook_page" and res["reply"]:
+        # Página do Facebook: «Direct» é do Instagram; aqui é mensagem privada (Messenger)
+        res["reply"] = _re.sub(r"\b(?:pelo|por|no|via) Direct\b", "por mensagem privada", res["reply"], flags=_re.I)
+        res["reply"] = _re.sub(r"\bDirect\b", "mensagem privada", res["reply"])
     if personal and cat == "contacto_pessoal" and res["reply"] and acc.platform == "facebook_page" \
             and "m.me/" not in res["reply"] and acc.secret("page_id_env"):
         res["reply"] = f"{res['reply']} https://m.me/{acc.secret('page_id_env')}"   # Página: link para o Messenger
@@ -931,6 +936,8 @@ def _notify(acc: Account, row, res: dict, status: str, note, contacts: bool, ite
                ("✕ Ignorar", item_url + "?acao=ignorar")] if status in ("proposta", "erro") else None
     head = {"candidatura": "🧑‍🔧 Candidatura", "parceria": "🤝 Pedido de parceria", "reclamacao": "⚠️ Reclamação",
             "spam": "🚫 Spam"}.get(intent, "💬 Comentário novo")
+    if res.get("categoria") == "contacto_pessoal":
+        head = "📨 Convite/assunto pessoal"
     lines = [f"{head} · {acc.name} ({rede})",
              f"Quem: {_who(row)}",
              f"Comentário: «{(row['text'] or '')[:500]}»",
@@ -994,6 +1001,7 @@ def _notify_auto(acc: Account, row, res: dict, item_id: int, deletable: bool) ->
     cat = res.get("categoria") or ""
     serious = cat in SERIOUS or bool(res.get("alert"))
     head = (f"⚠️ Reclamação/assunto sensível · respondido sozinho com o WhatsApp · {acc.name} ({rede})" if serious
+            else f"📨 Convite/assunto pessoal · respondido sozinho · {acc.name} ({rede})" if cat == "contacto_pessoal"
             else f"🤖 Respondido sozinho · {acc.name} ({rede})")
     lines = [head, f"Quem: {_who(row)}", f"{'Comentário' if row['kind'] == 'comment' else 'Mensagem'}: "
              f"«{(row['text'] or '')[:400]}»", f"Categoria: {CATEGORIES.get(cat, ('', cat))[1]}",
@@ -1314,3 +1322,71 @@ def subscribe(acc: Account) -> str:
             data={"subscribed_fields": "feed,messages", "access_token": acc.secret("access_token_env")})
     save_account_settings(acc.id, subscribed_at=now())
     return pid
+
+
+# ------------------------------------------------------------------ resumo do arranque (primeiras 48 horas)
+def _summary_path():
+    return _cfg.DATA_DIR / "resumo_automaticas.json"
+
+
+def summary_state() -> dict:
+    try:
+        return json.loads(_summary_path().read_text(encoding="utf-8")) if _summary_path().exists() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def mark_auto_started() -> None:
+    """Chamado quando uma conta passa a «Responder sozinho ao simples»: começa a janela de 48 h dos resumos."""
+    st = summary_state()
+    if not st.get("start"):
+        st["start"] = now()
+        _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        _summary_path().write_text(json.dumps(st), encoding="utf-8")
+
+
+def daily_summary_text(day: str) -> str:
+    """Resumo de um dia: respostas automáticas por conta e por categoria, e quantas foram para aprovação."""
+    from .autoreply import CATEGORIES
+    with connect() as conn:
+        rows = conn.execute("SELECT account_id, category, status, approved_via FROM inbox WHERE created_at >= ? "
+                            "AND created_at < ?", (day, day + "T99")).fetchall()
+    names = {a.id: a.name for a in accounts().values()}
+    auto, prop, per_acc, per_cat = 0, 0, {}, {}
+    for r in rows:
+        if r["approved_via"] == "auto":
+            auto += 1
+            per_acc[r["account_id"]] = per_acc.get(r["account_id"], 0) + 1
+            c = CATEGORIES.get(r["category"] or "", ("", r["category"] or "?"))[1]
+            per_cat[c] = per_cat.get(c, 0) + 1
+        elif r["status"] in ("proposta", "erro"):
+            prop += 1
+    lines = [f"📊 Respostas automáticas · resumo de {day}",
+             f"Enviadas sozinhas: {auto} · à espera de aprovação: {prop} · total recebido: {len(rows)}"]
+    if per_acc:
+        lines.append("Por conta: " + "; ".join(f"{names.get(k, k)} {v}" for k, v in sorted(per_acc.items(), key=lambda x: -x[1])))
+    if per_cat:
+        lines.append("Por categoria: " + "; ".join(f"{k} {v}" for k, v in sorted(per_cat.items(), key=lambda x: -x[1])))
+    lines.append("Rever: Mensagens → «só automáticas».")
+    return "\n".join(lines)
+
+
+def maybe_send_daily_summary(local_now: datetime) -> bool:
+    """Às 21:30 (hora de Lisboa), nos 2 primeiros dias depois de ligar o modo novo, envia o resumo ao Telegram."""
+    st = summary_state()
+    start = (st.get("start") or "")[:10]
+    if not start or local_now.strftime("%H:%M") < "21:30":
+        return False
+    day = local_now.date().isoformat()
+    last_day = (datetime.fromisoformat(start) + timedelta(days=1)).date().isoformat()
+    if day > last_day or day in st.get("sent", []):
+        return False
+    from . import notify
+    try:
+        notify.send(daily_summary_text(day))
+    except Exception as exc:  # noqa: BLE001
+        print("resumo das respostas automáticas:", exc)
+        return False
+    st.setdefault("sent", []).append(day)
+    _summary_path().write_text(json.dumps(st), encoding="utf-8")
+    return True

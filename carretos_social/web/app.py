@@ -1479,6 +1479,8 @@ def inbox_toggle(request: Request, acc_id: str, enabled: str = Form(""), private
     fields = {"enabled": bool(enabled), "private": bool(private)}
     if modo in ("propor", "simples"):
         fields["mode"] = modo
+        if modo == "simples" and enabled:
+            inbox.mark_auto_started()
     if limite.strip().isdigit():
         fields["limit"] = min(500, int(limite))
     if enabled and not before.get("enabled"):

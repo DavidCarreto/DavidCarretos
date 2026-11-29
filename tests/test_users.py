@@ -2655,3 +2655,44 @@ def test_autoreply_personal_voice(monkeypatch, tmp_path):
     out.update(intent="parceria", categoria="parceria", reply="x")
     r = inbox.compose(ig, "comment", "Somos uma marca de óleos", "rui")
     assert "Envia-me os detalhes" in r["reply"] and autoreply.decide(ig, "comment", r)[0] == "aprovacao"
+
+
+def test_personal_page_no_direct_and_daily_summary(monkeypatch, tmp_path, client):
+    from datetime import datetime
+    from carretos_social import inbox, notify
+    import carretos_social.config as cfg
+    from carretos_social.config import accounts
+    from carretos_social.content import ai
+    from carretos_social.db import connect
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(ai, "inbox_reply", lambda acc, kind, text, author, wa, **k: {
+        "intent": "outro", "categoria": "contacto_pessoal", "confianca": "alta", "lang": "pt",
+        "reply": "Obrigado pelo convite! Envia-me mensagem por Direct e falamos 👊"})
+    r = inbox.compose(accounts()["fb_davidpagina"], "comment", "Entrevista na rádio?", "Rui Costa")
+    assert "Direct" not in r["reply"] and "por mensagem privada" in r["reply"]
+    r = inbox.compose(accounts()["ig_davidcarreto"], "comment", "Entrevista na rádio?", "rui")
+    assert "por Direct" in r["reply"]
+    monkeypatch.setattr(ai, "inbox_reply", lambda acc, kind, text, author, wa, **k: {
+        "intent": "pergunta", "categoria": "politica_pergunta", "confianca": "alta", "lang": "pt",
+        "reply": "Somos especializados em Mercedes até 15 anos."})
+    assert inbox.compose(accounts()["ig_davidcarreto"], "comment", "Aceitam 2008?", "rui").get("voz_empresa")
+    # resumo diário: só nos 2 primeiros dias, às 21:30, uma vez por dia
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda t, buttons=None: sent.append(t))
+    with connect() as conn:
+        conn.execute("INSERT INTO inbox(account_id, network, kind, external_id, text, status, approved_via, category, "
+                     "created_at) VALUES ('ig_carretosgroup','instagram','comment','s1','Top','respondido','auto','elogio',"
+                     "'2026-11-30T10:00:00')")
+    assert not inbox.maybe_send_daily_summary(datetime(2026, 11, 30, 22, 0))     # ainda não começou
+    (tmp_path / "resumo_automaticas.json").write_text('{"start": "2026-11-30T09:00:00"}')
+    assert not inbox.maybe_send_daily_summary(datetime(2026, 11, 30, 20, 0))     # antes das 21:30
+    assert inbox.maybe_send_daily_summary(datetime(2026, 11, 30, 21, 31))
+    assert "Enviadas sozinhas: 1" in sent[-1] and "elogio" in sent[-1]
+    assert not inbox.maybe_send_daily_summary(datetime(2026, 11, 30, 22, 0))     # uma vez por dia
+    assert inbox.maybe_send_daily_summary(datetime(2026, 12, 1, 21, 40))
+    assert not inbox.maybe_send_daily_summary(datetime(2026, 12, 2, 21, 40))     # passaram as 48 h
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    page = client.get("/configurar").text
+    assert "Sim, atualizar agora" in page and "Atualizar o Carretos Studio agora?" not in page   # sem janela do browser

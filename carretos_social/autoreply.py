@@ -247,6 +247,8 @@ def run_tests() -> None:
         personal = getattr(acc, "voice", "") == "pessoal"
         if kind == "message" and personal:
             aviso = "✉️ Tens uma mensagem privada (só aviso)"
+        elif cat == "contacto_pessoal":
+            aviso = "📨 Convite/assunto pessoal" + (" · respondido sozinho" if action == "auto" else " · aprovação")
         elif action == "auto":
             aviso = ("⚠️ Reclamação/assunto sensível · respondido sozinho" if cat in SERIOUS or res.get("alert")
                      else "🤖 Respondido sozinho (com 🗑 Apagar)" if kind == "comment" else "🤖 Respondido sozinho")
