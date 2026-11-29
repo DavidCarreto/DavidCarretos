@@ -57,9 +57,24 @@ class User:
     levels: dict = field(default_factory=dict)   # account_id -> nível
     must_change: bool = False
     email: str = ""
+    replies: dict = field(default_factory=dict)  # account_id -> responder a comentários/mensagens (True/False/None)
 
     def level(self, account_id: str) -> str:
         return "aprovar" if self.is_admin else self.levels.get(account_id, "nenhum")
+
+    def can_reply(self, account_id: str) -> bool:
+        """Responder a comentários e mensagens (permissão separada; sem valor gravado = quem aprova)."""
+        if self.is_admin:
+            return True
+        r = self.replies.get(account_id)
+        return bool(r) if r is not None else self.level(account_id) == "aprovar"
+
+    def perms_of(self, account_id: str) -> set[str]:
+        lvl = _rank(self.level(account_id))
+        out = {k for k, n in (("ver", 1), ("criar", 2), ("aprovar", 3)) if lvl >= n}
+        if self.can_reply(account_id):
+            out.add("responder")
+        return out
 
     def can_view(self, account_id: str) -> bool:
         return _rank(self.level(account_id)) >= 1
@@ -90,10 +105,12 @@ def load(user_id: int) -> User | None:
         r = conn.execute("SELECT * FROM users WHERE id=? AND active=1", (user_id,)).fetchone()
         if not r:
             return None
-        levels = {p["account_id"]: (p["level"] or "nenhum")
-                  for p in conn.execute("SELECT * FROM user_accounts WHERE user_id=?", (user_id,))}
+        rows = conn.execute("SELECT * FROM user_accounts WHERE user_id=?", (user_id,)).fetchall()
+        levels = {p["account_id"]: (p["level"] or "nenhum") for p in rows}
+        replies = {p["account_id"]: (None if p["can_reply"] is None else bool(p["can_reply"])) for p in rows
+                   if "can_reply" in p.keys()}
     return User(r["id"], r["username"], r["name"] or r["username"], bool(r["is_admin"]), levels,
-                bool(r["must_change"]), r["email"] or "")
+                bool(r["must_change"]), r["email"] or "", replies)
 
 
 def authenticate(username: str, password: str) -> User | None:
@@ -244,6 +261,47 @@ def set_levels(user_id: int, levels: dict[str, str], only_accounts: list[str] | 
             if lvl != "nenhum":
                 conn.execute("INSERT INTO user_accounts(user_id, account_id, can_create, can_approve, level) "
                              "VALUES (?,?,?,?,?)", (user_id, acc, int(_rank(lvl) >= 2), int(lvl == "aprovar"), lvl))
+
+
+PERMS = [("ver", "👁 Ver", "agenda e métricas"),
+         ("criar", "✏️ Criar e editar", "rascunhos de publicações, enviar para aprovação"),
+         ("aprovar", "✓ Aprovar e agendar", "aprovar, rejeitar e agendar publicações"),
+         ("responder", "💬 Responder", "aprovar respostas a comentários e mensagens")]
+
+
+def set_account_perms(user_id: int, perms: dict[str, set[str]]) -> None:
+    """Grava as permissões escolhidas, conta a conta (opções separadas). Aprovar inclui criar e ver; criar inclui
+    ver; responder inclui ver (para ver os comentários dessa conta)."""
+    with connect() as conn:
+        for acc in accounts():
+            chosen = set(perms.get(acc, set()))
+            lvl = ("aprovar" if "aprovar" in chosen else "criar" if "criar" in chosen
+                   else "ver" if chosen & {"ver", "responder"} else "nenhum")
+            reply = int("responder" in chosen)
+            conn.execute("DELETE FROM user_accounts WHERE user_id=? AND account_id=?", (user_id, acc))
+            if lvl != "nenhum" or reply:
+                conn.execute("INSERT INTO user_accounts(user_id, account_id, can_create, can_approve, level, can_reply) "
+                             "VALUES (?,?,?,?,?,?)", (user_id, acc, int(_rank(lvl) >= 2), int(lvl == "aprovar"), lvl, reply))
+
+
+def summary(u: User) -> str:
+    """Resumo curto para a lista da Equipa (ex.: «Aprovar em 3 contas · Responder em 2»)."""
+    if u.is_admin:
+        return "Acesso total"
+    accs = list(accounts())
+    n = {k: sum(1 for a in accs if k in u.perms_of(a)) for k in ("ver", "criar", "aprovar", "responder")}
+    def c(k):
+        return f"{k} {'conta' if k == 1 else 'contas'}"
+    parts = []
+    if n["aprovar"]:
+        parts.append(f"Aprovar em {c(n['aprovar'])}")
+    if n["criar"] - n["aprovar"] > 0:
+        parts.append(f"Criar em {c(n['criar'] - n['aprovar'])}")
+    if n["ver"] - n["criar"] > 0:
+        parts.append(f"Só ver em {c(n['ver'] - n['criar'])}")
+    if n["responder"]:
+        parts.append(f"Responder em {c(n['responder'])}")
+    return " · ".join(parts) or "Sem acesso a nenhuma conta"
 
 
 def set_perms(user_id: int, perms: dict[str, dict]) -> None:

@@ -75,16 +75,22 @@ def test_levels_groups_and_permissions(client):
         assert conn.execute("SELECT caption FROM posts WHERE id=?", (clips_ig,)).fetchone()[0] == "nova legenda"
         assert conn.execute("SELECT status FROM posts WHERE id=?", (clips_tt,)).fetchone()[0] == "rejected"
 
-    # administrador: duas tabelas e grava só o grupo submetido
+    # administrador: lista de pessoas (cada nome uma vez) → ficha da pessoa com as permissões separadas
     assert _login(client, "david", "segredo123").status_code == 303
     team = client.get("/equipa").text
-    assert "Redes do David Carreto" in team and "Redes da Carretos Group" in team
-    assert f'name="lvl_{uid}_ig_carretosgroup"' in team and "por ligar" in team
-    client.post("/equipa/permissoes/carretos", data={f"lvl_{uid}_ig_carretosgroup": "aprovar"},
-                follow_redirects=False)
+    assert team.count(f'href="/equipa/{uid}/acessos"') == 1 and "lvl_" not in team
+    ficha = client.get(f"/equipa/{uid}/acessos").text
+    assert "Redes do David Carreto" in ficha and "Redes da Carretos Group" in ficha and "por ligar" in ficha
+    assert f'name="p_ig_carretosgroup_aprovar"' in ficha and f'name="p_ig_carretoclips_responder"' in ficha
+    before = users.load(uid)
+    data = {f"p_{a}_{k}": "1" for a in ("ig_carretoclips", "tt_carretoclips") for k in before.perms_of(a)}
+    data.update({"p_ig_carretosgroup_aprovar": "1", "p_fb_carretosgroup_responder": "1"})
+    client.post(f"/equipa/{uid}/acessos", data=data, follow_redirects=False)
     ana = users.load(uid)
     assert ana.level("ig_carretosgroup") == "aprovar" and ana.level("li_carretosgroup") == "nenhum"
-    assert ana.level("ig_carretoclips") == "criar"                            # grupo A não foi tocado
+    assert ana.level("ig_carretoclips") == before.level("ig_carretoclips")
+    assert ana.can_reply("fb_carretosgroup") and ana.level("fb_carretosgroup") == "ver"      # responder inclui ver
+    assert not ana.can_reply("ig_carretosgroup") and not ana.can_approve("fb_carretosgroup")  # opções separadas
 
 
 def test_user_limit_and_temporary_password(client):
@@ -2456,7 +2462,7 @@ def test_team_full_access_toggle(client):
     _setup_admin(client)
     _login(client, "david", "segredo123")
     uid = users.create("ana", "Ana", "senha-ana-1")
-    page = client.get("/equipa").text
+    page = client.get(f"/equipa/{uid}/acessos").text
     assert "Dar acesso total" in page
     r = client.post(f"/equipa/{uid}", data={"action": "total_on"}, follow_redirects=False)
     assert r.status_code == 303 and "total_on" in r.headers["location"] and users.load(uid).is_admin
@@ -2466,7 +2472,7 @@ def test_team_full_access_toggle(client):
     david = users.authenticate("david", "segredo123").id
     assert client.post(f"/equipa/{uid}", data={"action": "total_off"}).status_code == 403   # não muda o seu próprio
     # o David é o dono: a Ana (com acesso total) não lhe tira o acesso, não o desativa, nem lhe repõe a senha/email
-    assert "Dono do Carretos Studio" in client.get("/equipa").text
+    assert "Dono do Carretos Studio" in client.get(f"/equipa/{david}/acessos").text
     for action in ("total_off", "desativar", "senha", "email"):
         assert client.post(f"/equipa/{david}", data={"action": action, "email": "x@y.pt"}).status_code == 403
     assert users.load(david).is_admin and users.authenticate("david", "segredo123")
@@ -2730,3 +2736,26 @@ def test_notice_examples_one_by_one(client, monkeypatch):
     client.post("/configurar/exemplo-aviso/auto")
     assert sent[-1][3] is True                                            # «só informação»: sem som
     assert "Isto é um exemplo" in client.get("/exemplo-aviso?botao=aprovar").text
+
+
+def test_reply_permission_is_separate(client, monkeypatch):
+    from carretos_social.web import users
+    from carretos_social import inbox
+    from carretos_social.db import connect
+    _setup_admin(client)
+    uid = users.create("rita", "Rita", "senha-rita-1")
+    users.set_account_perms(uid, {"fb_carretosgroup": {"aprovar"}})          # aprova publicações, não responde
+    with connect() as conn:
+        iid = conn.execute("INSERT INTO inbox(account_id, network, kind, external_id, author, text, context, status, "
+                           "reply, created_at) VALUES ('fb_carretosgroup','facebook','comment','rp1','Ana','Olá',"
+                           "'222_1','proposta','Olá Ana!','2026-11-29')").lastrowid
+    monkeypatch.setattr(inbox, "approve", lambda *a, **k: "respondido")
+    _login(client, "rita", "senha-rita-1")
+    assert client.post(f"/mensagens/item/{iid}", data={"acao": "aprovar"}).status_code == 403
+    assert client.post("/mensagens/conta/fb_carretosgroup", data={"modo": "simples"}).status_code == 403  # só acesso total
+    users.set_account_perms(uid, {"fb_carretosgroup": {"responder"}})        # só responde
+    r = client.post(f"/mensagens/item/{iid}", data={"acao": "aprovar"}, follow_redirects=False)
+    assert r.status_code == 303 and "resposta%20enviada" in r.headers["location"]
+    u = users.load(uid)
+    assert u.can_see("fb_carretosgroup") and not u.can_create("fb_carretosgroup")
+    assert users.summary(u) == "Só ver em 1 conta · Responder em 1 conta"

@@ -10,7 +10,7 @@
  'email_ok': ('#3fb950', '✓ Email atualizado.'),
  'convite_enviado': ('#3fb950', '✓ Utilizador ' ~ quem ~ ' criado. Foi enviado um convite por email para definir a palavra-passe.'),
  'total_on': ('#3fb950', '✓ ' ~ quem ~ ' passou a ter acesso total (todas as contas, Equipa, Contas e ⚙).'),
- 'total_off': ('#3fb950', '✓ ' ~ quem ~ ' deixou de ter acesso total: volta às permissões das tabelas.'),
+ 'total_off': ('#3fb950', '✓ ' ~ quem ~ ' deixou de ter acesso total: volta às permissões escolhidas na sua ficha.'),
  'ultimo_admin': ('#f85149', 'Tem de ficar pelo menos um utilizador com acesso total.'),
  'reposicao_enviada': ('#3fb950', '✓ Foi enviado a ' ~ quem ~ ' um email para repor a palavra-passe.'),
 } %}
@@ -22,58 +22,26 @@ Palavra-passe <b>temporária</b>: <b class="gold" style="font-size:18px">{{ senh
 {% if not email_ok %}(Configura o envio de email no ⚙ para os convites e reposições irem automaticamente por email.){% endif %}</span></div>{% endif %}
 
 <form method="post" action="/equipa/novo" class="card" style="margin:12px 0" autocomplete="off"><b>Convidar utilizador</b>
-<p class="muted" style="font-size:13px;margin:4px 0">Fica <b>sem acesso</b> a todas as contas até lhe dares permissões nas tabelas abaixo.</p>
+<p class="muted" style="font-size:13px;margin:4px 0">Fica <b>sem acesso</b> a todas as contas até lhe dar permissões na ficha da pessoa (carregue no nome, em «Pessoas»).</p>
 <div class="row"><div style="flex:1;min-width:140px"><label>Nome</label><input name="name" required placeholder="Ex.: Ana Silva" autocomplete="off"></div>
 <div style="flex:1;min-width:120px"><label>Utilizador</label><input name="username" required autocapitalize="none" placeholder="ana" autocomplete="off"></div>
 <div style="flex:1.4;min-width:180px"><label>Email</label><input type="email" name="email" required placeholder="ana@exemplo.pt" autocomplete="off"></div></div>
 <p><button class="btn gold" {{ 'disabled' if ativos >= max_users }}>Convidar</button>
 {% if ativos >= max_users %}<span class="muted" style="font-size:13px"> Limite de {{ max_users }} atingido.</span>{% endif %}</p></form>
 
-{% for g, accs, pessoas in tabelas %}
-<h2 id="grupo-{{ g.id }}">{{ g.name }}</h2>
-<form method="post" action="/equipa/permissoes/{{ g.id }}" class="card" style="overflow-x:auto">
-<table class="perm" data-grupo="{{ g.id }}">
-<tr><th style="text-align:left">Utilizador</th>
-{% for a in accs %}<th title="{{ a.name }}">{{ ICON.get(a.platform,'') }}<br><span style="font-weight:500">{{ a.name.split('(')[-1].rstrip(')') if '(' in a.name else a.name }}</span>{% if not a.connected %}<br><span class="muted" style="font-size:10px">por ligar</span>{% endif %}</th>{% endfor %}
-<th>Todas</th></tr>
-{% for p in pessoas %}<tr>
-<td style="text-align:left;white-space:nowrap"><b>{{ p.name }}</b><br><span class="muted" style="font-size:12px">{{ p.username }}</span></td>
-{% if p.is_admin %}{% for a in accs %}<td><span class="gold" style="font-size:12px">Total</span></td>{% endfor %}<td></td>
-{% else %}
-{% for a in accs %}{% set cur = p.u.level(a.id) if p.u else 'nenhum' %}
-<td><select name="lvl_{{ p.id }}_{{ a.id }}" class="lvl lvl-{{ cur }}" autocomplete="off">
-{% for l in LEVELS %}<option value="{{ l }}" {{ 'selected' if l == cur }}>{{ LEVEL_LABELS[l] }}</option>{% endfor %}</select></td>{% endfor %}
-<td><select class="todas" autocomplete="off"><option value="">—</option>{% for l in LEVELS %}<option value="{{ l }}">{{ LEVEL_LABELS[l] }}</option>{% endfor %}</select></td>
-{% endif %}</tr>{% endfor %}
-</table>
-<p class="muted" style="font-size:12px">Total = acesso total (dá-se em «Utilizadores», abaixo) · Ver = agenda e métricas · Criar = criar e editar rascunhos, enviar para aprovação · Aprovar = aprovar/rejeitar e agendar (inclui Criar e Ver).</p>
-<button class="btn gold">Guardar permissões — {{ g.short }}</button>
-</form>
-{% endfor %}
-
-<h2>Utilizadores</h2>
+<h2>Pessoas</h2>
+<p class="muted" style="font-size:13px;margin:4px 0 8px">Carregue numa pessoa para ver e mudar tudo o que ela pode fazer, conta a conta.</p>
 {% for p in people %}
-<div class="card" style="margin-bottom:10px">
-<div class="row" style="justify-content:space-between"><b>{{ p.name }} <span class="muted">({{ p.username }})</span></b>
-<span>{% if p.id == owner %}<span class="pill gold" style="border-color:currentColor">Dono · acesso total</span>{% elif p.is_admin %}<span class="pill gold" style="border-color:currentColor">Acesso total</span>{% elif not p.active %}<span class="pill" style="color:#f85149;border-color:currentColor">Desativado</span>{% elif p.must_change %}<span class="pill" style="color:#d29922;border-color:currentColor">Por ativar</span>{% endif %}</span></div>
-{% if p.id == owner and me.id != owner %}<p class="muted" style="font-size:13px;margin:8px 0 0">🔒 Dono do Carretos Studio: só ele pode alterar os seus dados e o seu acesso.</p>
-{% else %}<form method="post" action="/equipa/{{ p.id }}" class="row" style="margin-top:8px" autocomplete="off">
-<input type="email" name="email" value="{{ p.email or '' }}" placeholder="email" style="flex:1;min-width:200px" autocomplete="off">
-<button class="btn" name="action" value="email">Guardar email</button>
-{% if p.active and p.id != me.id %}{% if p.is_admin %}<button class="btn" name="action" value="total_off" onclick="return confirm('Tirar o acesso total a este utilizador? Fica só com as permissões das tabelas.')">Tirar acesso total</button>
-{% else %}<button class="btn gold" name="action" value="total_on" onclick="return confirm('Dar acesso total a este utilizador? Passa a ver e fazer tudo em todas as contas e a gerir a Equipa, as Contas e o ⚙ (como o David).')">Dar acesso total</button>{% endif %}{% endif %}
-{% if p.id != me.id %}
-{% if p.active %}<button class="btn" name="action" value="senha">Repor palavra-passe</button>
-<button class="btn red" name="action" value="desativar">Desativar</button>
-{% else %}<button class="btn" name="action" value="ativar">Reativar</button>{% endif %}
-{% endif %}</form>{% endif %}
-</div>{% endfor %}
-
-<script>
-document.querySelectorAll('select.todas').forEach(s => s.addEventListener('change', () => {
-  if (!s.value) return;
-  s.closest('tr').querySelectorAll('select.lvl').forEach(x => { x.value = s.value; x.className = 'lvl lvl-' + s.value; });
-}));
-document.querySelectorAll('select.lvl').forEach(x => x.addEventListener('change', () => x.className = 'lvl lvl-' + x.value));
-</script>
+<a href="/equipa/{{ p.id }}/acessos" class="card" style="display:block;margin-bottom:8px;text-decoration:none;color:inherit">
+ <div class="row" style="justify-content:space-between;align-items:center">
+  <div><b style="font-size:16px">{{ p.name }}</b> <span class="muted">({{ p.username }})</span><br>
+   <span class="muted" style="font-size:13px">{{ p.email or 'sem email' }}</span><br>
+   <span style="font-size:13px">{{ p.resumo }}</span></div>
+  <div style="text-align:right">{% if p.id == owner %}<span class="pill gold" style="border-color:currentColor">🔒 Dono · acesso total</span>
+   {% elif p.is_admin %}<span class="pill gold" style="border-color:currentColor">Acesso total</span>
+   {% elif not p.active %}<span class="pill" style="color:#f85149;border-color:currentColor">Desativado</span>
+   {% elif p.must_change %}<span class="pill" style="color:#d29922;border-color:currentColor">Por ativar</span>{% endif %}
+   <br><span class="gold" style="font-size:13px">Abrir ›</span></div>
+ </div></a>
+{% endfor %}
 {% endblock %}

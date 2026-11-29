@@ -1,0 +1,73 @@
+{% extends "base.html" %}{% block body %}
+<p><a class="muted" href="/equipa">‹ Equipa</a></p>
+<h1>{{ p.name }} <span class="muted" style="font-size:15px">({{ p.username }})</span></h1>
+{% set avisos = {'guardado': '✓ Permissões guardadas.', 'total_on': '✓ Passou a ter acesso total.',
+                 'total_off': '✓ Deixou de ter acesso total: escolha abaixo o que pode fazer.'} %}
+{% if msg in avisos %}<div class="card" style="border-color:#3fb950;margin-bottom:12px">{{ avisos[msg] }}</div>{% endif %}
+{% set is_owner = p.id == owner %}{% set locked = is_owner and me.id != owner %}
+
+<div class="card" style="margin-bottom:12px">
+ <p style="margin:0 0 6px">{% if is_owner %}<span class="pill gold" style="border-color:currentColor">🔒 Dono · acesso total</span>
+ {% elif p.is_admin %}<span class="pill gold" style="border-color:currentColor">Acesso total</span>
+ {% elif not p.active %}<span class="pill" style="color:#f85149;border-color:currentColor">Desativado</span>
+ {% elif p.must_change %}<span class="pill" style="color:#d29922;border-color:currentColor">Por ativar</span>{% endif %}</p>
+ {% if locked %}<p class="muted" style="font-size:13px;margin:0">🔒 Dono do Carretos Studio: só ele pode alterar os seus dados e o seu acesso.</p>
+ {% else %}
+ <form method="post" action="/equipa/{{ p.id }}" class="row" style="gap:6px;align-items:center" autocomplete="off">
+  <input type="email" name="email" value="{{ p.email or '' }}" placeholder="email" style="flex:1;min-width:200px" autocomplete="off">
+  <button class="btn" name="action" value="email">Guardar email</button>
+ </form>
+ {% if p.active and p.id != me.id %}
+ <div class="kb-form" style="margin-top:10px"><b>Acesso total</b>
+  <p class="muted" style="font-size:13px;margin:4px 0">Vê e faz tudo em todas as contas e gere a Equipa, as Contas, o ⚙ e o modo das respostas automáticas.</p>
+  <form method="post" action="/equipa/{{ p.id }}" style="margin:0">{% if p.is_admin %}
+   <button class="btn" name="action" value="total_off" onclick="return confirm('Tirar o acesso total? Fica só com as permissões escolhidas abaixo.')">Tirar acesso total</button>
+  {% else %}<button class="btn gold" name="action" value="total_on" onclick="return confirm('Dar acesso total? Passa a ver e fazer tudo, como o David.')">Dar acesso total</button>{% endif %}</form>
+ </div>{% endif %}
+ {% endif %}
+</div>
+
+{% if p.is_admin %}
+<div class="card"><b>Permissões</b><p class="muted" style="margin:6px 0 0">Com acesso total tem todas as permissões em todas as contas.</p></div>
+{% elif u %}
+<form method="post" action="/equipa/{{ p.id }}/acessos" class="card" id="perms">
+ <b>Permissões por conta</b>
+ <p class="muted" style="font-size:12px;margin:4px 0 10px">{% for k, label, desc in PERMS %}<b>{{ label }}</b>: {{ desc }}{{ ' · ' if not loop.last }}{% endfor %}.<br>
+ Aprovar inclui Criar e Ver; Criar inclui Ver; Responder inclui Ver (para ver os comentários dessa conta).</p>
+ {% for g, accs in grupos %}
+ <div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px" data-grupo="{{ g.id }}">
+  <div class="row" style="justify-content:space-between;align-items:center"><b>{{ g.name }}</b>
+   <span style="font-size:12px" class="muted">todas deste grupo: {% for k, label, desc in PERMS %}<label style="margin-left:6px"><input type="checkbox" class="all" data-k="{{ k }}" style="width:auto"> {{ label }}</label>{% endfor %}</span></div>
+  {% for a in accs %}{% set have = u.perms_of(a.id) %}
+  <div class="row" style="justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)">
+   <span>{{ ICON.get(a.platform,'') }} {{ a.name }}{% if not a.connected %} <span class="muted" style="font-size:11px">por ligar</span>{% endif %}</span>
+   <span style="font-size:13px">{% for k, label, desc in PERMS %}
+    <label style="margin-left:10px;white-space:nowrap"><input type="checkbox" name="p_{{ a.id }}_{{ k }}" value="1" data-k="{{ k }}" data-acc="{{ a.id }}" class="pk" {{ 'checked' if k in have }} style="width:auto"> {{ label }}</label>{% endfor %}</span>
+  </div>{% endfor %}
+ </div>{% endfor %}
+ <p style="margin-top:12px"><button class="btn gold">Guardar permissões</button></p>
+</form>
+<script>
+const needs = {criar: ['ver'], aprovar: ['criar', 'ver'], responder: ['ver']};
+const feeds = {ver: ['criar', 'aprovar', 'responder'], criar: ['aprovar']};
+function box(acc, k) { return document.querySelector(`input.pk[data-acc="${acc}"][data-k="${k}"]`); }
+document.querySelectorAll('input.pk').forEach(c => c.addEventListener('change', () => {
+  const acc = c.dataset.acc, k = c.dataset.k;
+  if (c.checked) (needs[k] || []).forEach(n => box(acc, n).checked = true);
+  else (feeds[k] || []).forEach(n => box(acc, n).checked = false);
+}));
+document.querySelectorAll('input.all').forEach(a => a.addEventListener('change', () => {
+  a.closest('[data-grupo]').querySelectorAll(`input.pk[data-k="${a.dataset.k}"]`).forEach(c => {
+    c.checked = a.checked; c.dispatchEvent(new Event('change')); });
+}));
+</script>
+{% endif %}
+
+{% if not locked and p.id != me.id %}
+<div class="card" style="margin-top:12px"><b>Conta</b>
+ <form method="post" action="/equipa/{{ p.id }}" class="row" style="gap:6px;margin-top:8px">
+ {% if p.active %}<button class="btn" name="action" value="senha">Repor palavra-passe</button>
+ <button class="btn red" name="action" value="desativar" onclick="return confirm('Desativar esta pessoa? Deixa de conseguir entrar.')">Desativar</button>
+ {% else %}<button class="btn" name="action" value="ativar">Reativar</button>{% endif %}
+ </form></div>{% endif %}
+{% endblock %}

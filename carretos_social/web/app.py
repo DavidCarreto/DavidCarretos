@@ -1474,8 +1474,8 @@ def inbox_toggle(request: Request, acc_id: str, enabled: str = Form(""), private
     from .. import inbox
     from ..db import now as _now
     me = request.state.user
-    if not me.can_approve(acc_id):
-        return _forbidden("Ligar respostas automáticas é para quem aprova nesta conta.")
+    if not me.is_admin:
+        return _forbidden("O modo das respostas automáticas só é mudado por quem tem acesso total.")
     before = inbox.account_settings(acc_id)
     fields = {"enabled": bool(enabled), "private": bool(private)}
     if modo in ("propor", "simples"):
@@ -1511,7 +1511,7 @@ def inbox_linkedin_existing(request: Request):
     from urllib.parse import quote
     from .. import linkedin_inbox
     me = request.state.user
-    if not me.can_approve(linkedin_inbox.ORG_ACCOUNT):
+    if not me.can_reply(linkedin_inbox.ORG_ACCOUNT):
         return _forbidden()
     try:
         lines = linkedin_inbox.poll(include_old=True)
@@ -1568,7 +1568,7 @@ def inbox_item(request: Request, iid: int, acao: str = ""):
     return _render(request, "mensagem_item.html", {"r": dict(row), "acao": acao, "page": "mensagens", "approver": approver,
                                                    "acc": accounts().get(row["account_id"]),
                                                    "link": inbox.post_link(row),
-                                                   "can_approve": me.can_approve(row["account_id"] or ""),
+                                                   "can_approve": me.can_reply(row["account_id"] or ""),
                                                    "name_reason": inbox.name_reason(row["author_id"] or "")
                                                    if me.is_admin and row["kind"] == "message" and not row["author"]
                                                    else ""})
@@ -1582,8 +1582,8 @@ def inbox_item_action(request: Request, iid: int, acao: str = Form(...), texto: 
     me = request.state.user
     with connect() as conn:
         row = conn.execute("SELECT * FROM inbox WHERE id=?", (iid,)).fetchone()
-    if not row or not me.can_approve(row["account_id"] or ""):
-        return _forbidden("Aprovar respostas é para quem aprova nesta conta.")
+    if not row or not me.can_reply(row["account_id"] or ""):
+        return _forbidden("Responder a comentários e mensagens é para quem tem a permissão «Responder» nesta conta.")
     try:
         if acao == "ignorar":
             inbox.ignore(iid)
@@ -1843,6 +1843,8 @@ def team_page(request: Request, msg: str = "", senha: str = "", quem: str = ""):
     people = [{**r, "u": users.load(r["id"]) if r["active"] else None} for r in rows]
     ativos = sum(1 for r in rows if r["active"])
     tabelas = [(g, accs, [p for p in people if p["active"]]) for g, accs in accounts_by_group()]
+    for p in people:
+        p["resumo"] = users.summary(p["u"]) if p["u"] else "desativado"
     return _render(request, "team.html", {"people": people, "tabelas": tabelas, "msg": msg, "senha": senha,
                                           "quem": quem, "ativos": ativos, "max_users": users.MAX_USERS,
                                           "email_ok": mailer.configured(), "page": "team",
@@ -1884,6 +1886,35 @@ async def team_levels(request: Request, grupo: str):
     return RedirectResponse(f"/equipa?msg=permissoes#grupo-{grupo}", 303)
 
 
+@app.get("/equipa/{uid}/acessos", response_class=HTMLResponse)
+def team_person(request: Request, uid: int, msg: str = ""):
+    me = request.state.user
+    if not me.is_admin:
+        return _forbidden()
+    with connect() as conn:
+        r = conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not r:
+        return RedirectResponse("/equipa", 303)
+    return _render(request, "team_person.html", {
+        "p": dict(r), "u": users.load(uid) if r["active"] else None, "grupos": accounts_by_group(),
+        "PERMS": users.PERMS, "owner": users.owner_id(), "msg": msg, "page": "team",
+        "email_ok": mailer.configured()})
+
+
+@app.post("/equipa/{uid}/acessos")
+async def team_person_save(request: Request, uid: int):
+    me = request.state.user
+    if not me.is_admin:
+        return _forbidden()
+    target = users.load(uid)
+    if not target or target.is_admin:
+        return RedirectResponse(f"/equipa/{uid}/acessos", 303)       # acesso total: não há o que escolher
+    form = await request.form()
+    perms = {acc: {k for k, _, _ in users.PERMS if form.get(f"p_{acc}_{k}")} for acc in accounts()}
+    users.set_account_perms(uid, perms)
+    return RedirectResponse(f"/equipa/{uid}/acessos?msg=guardado", 303)
+
+
 @app.post("/equipa/{uid}")
 async def team_update(request: Request, uid: int):
     me = request.state.user
@@ -1917,7 +1948,7 @@ async def team_update(request: Request, uid: int):
             users.set_admin(uid, action == "total_on")
         except ValueError:
             return RedirectResponse("/equipa?msg=ultimo_admin", 303)
-        return RedirectResponse(f"/equipa?msg={action}&quem={target.username}", 303)
+        return RedirectResponse(f"/equipa/{uid}/acessos?msg={action}", 303)
     if action == "email":
         email = str(form.get("email", ""))
         if not users.valid_email(email):
