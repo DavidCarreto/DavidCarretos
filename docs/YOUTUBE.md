@@ -1,6 +1,7 @@
 # YouTube no Carretos Studio (decisão do David, 29/11/2026)
 
-> **Estado:** ligado a 29/11/2026 20:51 (canal @carretosgroup). Falta: verificação da app e auditoria da API.
+> **Estado:** ligado a 29/11/2026 20:51 (canal @carretosgroup). Teste completo a 29/11/2026: ligar ✓ · enviar Short
+> privado ✓ · aviso no Telegram ✓ · apagar ✓. Falta: verificação da app e auditoria da API.
 
 - **Projeto Google Cloud PRÓPRIO:** `carretos-studio-youtube`, na conta Google carretoshoprepair@gmail.com (dona do
   canal). **Nunca** abrir nem mudar o `carretos-reviews` (sistema de avaliações) nem outros projetos existentes
