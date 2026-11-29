@@ -77,7 +77,8 @@ def _tema(pillar) -> str:
 
 tpl.env.globals.update(STATUS=STATUS, ICON=ICON, accounts=accounts, tema=_tema, groups=groups,
                        accounts_by_group=accounts_by_group, group_of=group_of,
-                       LEVELS=users.LEVELS, LEVEL_LABELS=users.LEVEL_LABELS)
+                       LEVELS=users.LEVELS, LEVEL_LABELS=users.LEVEL_LABELS,
+                       NOTICE_EXAMPLES=__import__("carretos_social.notice_examples", fromlist=["x"]).EXAMPLES)
 tpl.env.filters["quando"] = _quando
 
 
@@ -2150,6 +2151,29 @@ def _admin_only(request: Request):
         return None
     request.state.user = me
     return me
+
+
+@app.post("/configurar/exemplo-aviso/{key}")
+def notice_example_send(request: Request, key: str):
+    from urllib.parse import quote
+    from .. import notice_examples
+    if not _admin_only(request):
+        return _forbidden("Só o administrador.")
+    try:
+        label = notice_examples.send_example(key)
+    except Exception as exc:  # noqa: BLE001
+        from ..redact import redact
+        return RedirectResponse("/configurar?aviso=" + quote("✕ " + redact(str(exc))[:200]) + "#exemplos", 303)
+    return RedirectResponse("/configurar?aviso=" + quote(f"✓ Enviado ao Telegram: {label}") + "#exemplos", 303)
+
+
+@app.get("/exemplo-aviso", response_class=HTMLResponse)
+def notice_example_page(request: Request, botao: str = ""):
+    return HTMLResponse("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                        "<body style='background:#000;color:#eee;font:17px/1.5 system-ui;padding:24px'>"
+                        "<h2 style='color:#D4AF37'>Isto é um exemplo</h2><p>Este botão (" + _esc(botao) + ") é de um aviso "
+                        "de EXEMPLO: não aprova, não apaga e não abre nada. Nos avisos verdadeiros faz a ação "
+                        "indicada.</p><p><a style='color:#D4AF37' href='/mensagens'>Ir para Mensagens</a></p></body>")
 
 
 @app.post("/configurar/atualizar")

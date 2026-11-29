@@ -2710,3 +2710,22 @@ def test_personal_invite_never_email(monkeypatch, tmp_path):
         "reply": "Envia-me os detalhes para davidcarreto@carretos.pt e vejo com atenção"})
     r = inbox.compose(accounts()["ig_davidcarreto"], "comment", "Entrevista na rádio?", "rui")
     assert "@carretos.pt" not in r["reply"] and "Envia-me mensagem por Direct" in r["reply"]
+
+
+def test_notice_examples_one_by_one(client, monkeypatch):
+    from carretos_social import notice_examples, notify
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda text, buttons=None, html=False, silent=False, per_row=0:
+                        sent.append((text, buttons, html, silent)))
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    page = client.get("/configurar").text
+    assert "Exemplos do formato novo" in page and page.count("/configurar/exemplo-aviso/") == len(notice_examples.EXAMPLES)
+    r = client.post("/configurar/exemplo-aviso/aprovar", follow_redirects=False)
+    assert r.status_code == 303 and len(sent) == 1                      # um de cada vez
+    text, buttons, html, silent = sent[0]
+    assert text.startswith("[EXEMPLO]") and html and not silent and len(buttons) == 4
+    assert all("/exemplo-aviso?botao=" in u for _, u in buttons)          # os botões não fazem nada
+    client.post("/configurar/exemplo-aviso/auto")
+    assert sent[-1][3] is True                                            # «só informação»: sem som
+    assert "Isto é um exemplo" in client.get("/exemplo-aviso?botao=aprovar").text

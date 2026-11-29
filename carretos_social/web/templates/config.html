@@ -99,5 +99,11 @@ Os outros campos foram guardados.</div>{% endif %}
 <a class="btn" href="/verificacao">🔎 Verificar duplicados</a>
 <a class="btn" href="/configurar/registos">📋 Registos (publicações que falharam)</a>
 <form method="post" action="/configurar/post-teste" onsubmit="return confirm('Criar um post de TESTE (carrossel de 3 frases, sem data)?')"><button class="btn">Criar post de teste (carrossel)</button></form>
+</div>
+<div id="exemplos" class="kb-form" style="margin-top:12px"><b>📨 Exemplos do formato novo dos avisos do Telegram</b>
+ <p class="muted" style="font-size:13px;margin:4px 0">Cada botão envia <b>um</b> exemplo (marcado [EXEMPLO]). Os avisos verdadeiros não mudam até aprovar o formato novo. Os botões dos exemplos não fazem nada.</p>
+ {% if request.query_params.get('aviso') %}<p style="margin:6px 0">{{ request.query_params.get('aviso') }}</p>{% endif %}
+ <div class="row" style="gap:6px;flex-wrap:wrap">{% for k, label, silent, text, b in NOTICE_EXAMPLES %}
+ <form method="post" action="/configurar/exemplo-aviso/{{ k }}" style="margin:0"><button class="btn">{{ label }}</button></form>{% endfor %}</div>
 </div></div>{% endif %}
 {% endblock %}

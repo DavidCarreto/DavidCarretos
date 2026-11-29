@@ -24,9 +24,11 @@ def _api(method: str) -> str:
     return f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/{method}"
 
 
-def send(text: str, buttons: list[tuple[str, str]] | None = None) -> None:
+def send(text: str, buttons: list[tuple[str, str]] | None = None, html: bool = False, silent: bool = False,
+         per_row: int = 0) -> None:
     """buttons: [(texto, link)] → botões por baixo da mensagem (abrem o dashboard). Os botões de link só são
-    aceites pelo Telegram com endereços https públicos: se não for o caso, a mensagem segue sem botões."""
+    aceites pelo Telegram com endereços https públicos: se não for o caso, a mensagem segue sem botões.
+    html: o texto usa <b>…</b> (o resto já vem escapado). silent: chega sem som. per_row: botões por linha."""
     if not enabled():
         print(f"[notificação] {text}")
         if buttons is not None:
@@ -36,9 +38,15 @@ def send(text: str, buttons: list[tuple[str, str]] | None = None) -> None:
         buttons = [(t, u) for t, u in buttons if u.startswith("https://") and "localhost" not in u
                    and "127.0.0.1" not in u] or None
     data = {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": (PREFIX + text)[:4000]}
+    if html:
+        data["parse_mode"] = "HTML"
+    if silent:
+        data["disable_notification"] = "true"
     if buttons:
         import json
-        data["reply_markup"] = json.dumps({"inline_keyboard": [[{"text": t, "url": u} for t, u in buttons]]})
+        keys = [{"text": t, "url": u} for t, u in buttons]
+        rows = [keys[i:i + per_row] for i in range(0, len(keys), per_row)] if per_row else [keys]
+        data["reply_markup"] = json.dumps({"inline_keyboard": rows})
     request("POST", _api("sendMessage"), data=data)
 
 
