@@ -36,3 +36,9 @@
   outras redes da Carretos («Responder sozinho ao simples», limite 50/dia).
 - Até à verificação/auditoria da Google os vídeos saem privados (aviso no Telegram para os tornar públicos).
 - Projetos existentes que NÃO se tocam: carretos-reviews, carretos-redes-sociais, Resposta-auto-reviews-carretos.
+
+## 29/11/2026 · YouTube: auditoria da API enviada
+- Vídeo de demonstração Não listado: https://youtu.be/90VWztApzR8. Auditoria «YouTube API Services» enviada pelo David
+  (sem quota extra). Verificação OAuth não submetida (uso interno, ≤100 utilizadores): a app funciona em produção com o
+  aviso «app não verificada» no login.
+- Quando a Google aprovar a auditoria: ⚙ YT_PUBLICO = sim (os vídeos passam a sair públicos).

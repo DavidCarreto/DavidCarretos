@@ -1,5 +1,11 @@
 # YouTube · Verificação da app (Google) e auditoria da API do YouTube
 
+> **Estado (29/11/2026):** vídeo de demonstração https://youtu.be/90VWztApzR8 (Não listado), ligado em "Acesso a
+> dados". **Verificação OAuth NÃO submetida:** questionário da Google = uso pessoal/interno (≤100 utilizadores), por
+> isso a app fica em produção sem revisão, com o aviso "app não verificada" só no login da equipa. **Auditoria da API
+> do YouTube ENVIADA** pelo David (manter a quota de 10 000, sem quota extra; contacto davidcarreto@carretos.pt).
+> Depois da aprovação: ⚙ "YouTube · os vídeos saem públicos?" = sim.
+
 Projeto Google Cloud: **carretos-studio-youtube** (conta carretoshoprepair@gmail.com). Nunca o carretos-reviews,
 o carretos-redes-sociais nem o Resposta-auto-reviews-carretos. Usar sempre URLs com `?project=carretos-studio-youtube`.
 
