@@ -1229,6 +1229,36 @@ def tiktok_callback(request: Request, code: str = "", state: str = "", error: st
     return r
 
 
+@app.post("/contas/{acc_id}/youtube-teste")
+def youtube_test_upload(request: Request, acc_id: str):
+    me = request.state.user
+    if not me.is_admin or acc_id not in accounts() or accounts()[acc_id].platform != "youtube":
+        return _forbidden()
+    jobs.enqueue("youtube-teste", ["--account", acc_id], f"Short de teste (privado) · {accounts()[acc_id].name}",
+                 user_id=me.id)
+    return RedirectResponse("/tarefas", 303)
+
+
+@app.post("/contas/{acc_id}/youtube-teste-apagar")
+def youtube_test_delete(request: Request, acc_id: str):
+    from urllib.parse import quote
+    from .. import youtube_connect as yc
+    from ..config import account_overrides, save_account_override
+    me = request.state.user
+    if not me.is_admin or acc_id not in accounts() or accounts()[acc_id].platform != "youtube":
+        return _forbidden()
+    vid = (account_overrides().get(acc_id) or {}).get("yt_test_video")
+    if not vid:
+        return RedirectResponse("/contas?erro=" + quote("Não há Short de teste para apagar."), 303)
+    try:
+        yc.delete_video(accounts()[acc_id], vid)
+    except Exception as exc:  # noqa: BLE001
+        from ..redact import redact
+        return RedirectResponse("/contas?erro=" + quote("Não foi possível apagar o Short de teste: " + redact(str(exc))[:300]), 303)
+    save_account_override(acc_id, yt_test_video=None)
+    return RedirectResponse("/contas?msg=" + quote("Short de teste apagado do YouTube."), 303)
+
+
 # ---------------- YouTube (projeto Google Cloud próprio: carretos-studio-youtube)
 @app.get("/contas/youtube/ligar")
 def youtube_login(request: Request, conta: str = "yt_carretosgroup"):

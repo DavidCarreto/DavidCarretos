@@ -121,3 +121,8 @@ def unlink(acc: Account) -> dict[str, str]:
     _CACHE.pop(acc.id, None)
     save_account_override(acc.id, status="desligada", linked_at=None, meta_name=None, yt_missing_scopes=None)
     return {env: "" for env in acc.credentials.values()}
+
+
+def delete_video(acc: Account, video_id: str) -> None:
+    """Apaga um vídeo do canal (usado só para o Short de TESTE)."""
+    _http.request("DELETE", f"{API}/videos", params={"id": video_id}, headers=headers(acc))

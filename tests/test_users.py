@@ -2893,3 +2893,38 @@ def test_youtube_connect_publish_comments_metrics(client, monkeypatch, tmp_path)
     # política de privacidade com o YouTube
     page = client.get("/privacidade").text
     assert "youtube.com/t/terms" in page and "security.google.com/settings/security/permissions" in page
+
+
+def test_youtube_test_short_is_always_private(client, monkeypatch, tmp_path):
+    import json as _json
+    from carretos_social import youtube_connect
+    import carretos_social.config as cfg
+    import carretos_social.http as http
+    from carretos_social.config import accounts, save_account_override
+    from carretos_social.publishers.base import PublishRequest
+    from carretos_social.publishers.youtube import YouTubePublisher
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    monkeypatch.setenv("YT_PUBLICO", "sim")                                # mesmo com os vídeos públicos ligados
+    monkeypatch.setattr(youtube_connect, "headers", lambda acc: {"Authorization": "Bearer x"})
+    calls = []
+    class R:
+        def __init__(self, d, h=None): self._d, self.headers = d, h or {}
+        def json(self): return self._d
+    def fake(m, u, **k):
+        calls.append((m, u, k))
+        return R({}, {"Location": "https://up/s"}) if u == youtube_connect.UPLOAD else R({"id": "T1"})
+    monkeypatch.setattr(http, "request", fake)
+    v = tmp_path / "t.mp4"; v.write_bytes(b"x")
+    acc = accounts()["yt_carretosgroup"]
+    YouTubePublisher().publish(PublishRequest(account=acc, format="reel", caption="t", media=[str(v)], private=True))
+    meta = _json.loads(next(k["data"] for m, u, k in calls if u == youtube_connect.UPLOAD))
+    assert meta["status"]["privacyStatus"] == "private"
+    # botões em Contas e apagar o teste
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    monkeypatch.setenv("YT_CARRETOSGROUP_REFRESH_TOKEN", "RT"); monkeypatch.setenv("YT_CARRETOSGROUP_CHANNEL_ID", "UC1")
+    save_account_override("yt_carretosgroup", yt_test_video="T1")
+    page = client.get("/contas").text
+    assert "Enviar Short de teste (privado)" in page and "Apagar o Short de teste" in page
+    r = client.post("/contas/yt_carretosgroup/youtube-teste-apagar", follow_redirects=False)
+    assert r.status_code == 303 and any(m == "DELETE" and k["params"]["id"] == "T1" for m, u, k in calls)

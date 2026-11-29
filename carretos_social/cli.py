@@ -513,6 +513,51 @@ def cmd_example_carousel(a):
     print(f"Criada publicação de teste #{pid}: carrossel com 3 imagens, Para aprovar, sem data.")
 
 
+def cmd_youtube_test(a):
+    """Envia para o canal de YouTube um Short de TESTE de 5 s, sempre PRIVADO (ninguém o vê; pode ser apagado)."""
+    import html as _html
+    import subprocess
+    from PIL import Image, ImageDraw
+    from . import notify
+    from .config import save_account_override
+    from .media import image_gen
+    from .publishers.base import PublishRequest
+    from .publishers.youtube import YouTubePublisher
+    acc = account(a.account)
+    out = _out_dir("teste_youtube", acc.id)
+    frames = []
+    for i in (1, 2):
+        im = Image.new("RGB", (1080, 1920), (17, 17, 17))
+        d = ImageDraw.Draw(im)
+        d.rectangle([60, 60, 1020, 1860], outline=(212, 175, 55), width=12)
+        big, small = image_gen._font(True, 120), image_gen._font(False, 52)
+        for text, font, y, fill in ((f"[TESTE] {i}/2", big, 820, (255, 255, 255)),
+                                    ("Carretos Studio · YouTube", small, 1000, (212, 175, 55))):
+            w = d.textlength(text, font=font)
+            d.text(((1080 - w) / 2, y), text, font=font, fill=fill)
+        f = out / f"teste_youtube_{i}.jpg"
+        im.save(f, quality=92)
+        frames.append(str(f))
+    video = out / "teste_youtube.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", "2.5", "-i", frames[0], "-loop", "1", "-t", "2.5",
+                    "-i", frames[1], "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                    "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0,scale=1080:1920,fps=30,format=yuv420p[v]",
+                    "-map", "[v]", "-map", "2:a", "-shortest", "-c:v", "libx264", "-c:a", "aac", str(video)], check=True)
+    res = YouTubePublisher().publish(PublishRequest(
+        account=acc, format="reel", media=[str(video)], private=True, title="[TESTE] Carretos Studio",
+        caption="Teste automático do Carretos Studio (vídeo privado: ninguém o vê). Pode ser apagado."))
+    save_account_override(acc.id, yt_test_video=res.remote_id)
+    print(f"✔ Short de TESTE enviado como PRIVADO: {res.url} (id {res.remote_id})")
+    try:
+        notify.send(f"✅ <b>Short de teste enviado</b> · <b>{_html.escape(acc.name.split('(')[0].strip())}</b> · "
+                    "<b>YouTube</b>\n<b>Privado</b>: ninguém o vê. Confirme no YouTube Studio e depois apague-o "
+                    "(Studio → Contas → «Apagar o Short de teste»).",
+                    buttons=[("▶️ Ver no YouTube Studio", f"https://studio.youtube.com/video/{res.remote_id}/edit")],
+                    html=True, silent=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def cmd_tiktok_test(a):
     """Envia para os rascunhos do TikTok um vídeo curto e um carrossel de 2 fotos de TESTE (nada é publicado)."""
     import subprocess
@@ -1024,6 +1069,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = add("legenda-ia", cmd_caption_ai, "a IA escreve a legenda de uma publicação"); s.add_argument("post", type=int)
     add("exemplo-carrossel", cmd_example_carousel, "cria um carrossel de TESTE (sem data) para experimentar")
     s = add("tiktok-teste", cmd_tiktok_test, "envia um vídeo e um carrossel de TESTE para os rascunhos do TikTok")
+    s.add_argument("--account", required=True)
+    s = add("youtube-teste", cmd_youtube_test, "envia um Short de TESTE (privado) para o canal de YouTube")
     s.add_argument("--account", required=True)
     s = add("repor", cmd_restore, "repõe a imagem/vídeo de uma publicação (ficheiro ou histórico)")
     s.add_argument("post", type=int); s.add_argument("--ficheiro")
