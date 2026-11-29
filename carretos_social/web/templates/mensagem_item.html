@@ -21,13 +21,13 @@
  <textarea name="texto" rows="4" {{ 'autofocus' if acao == 'editar' }}>{{ r.reply or '' }}</textarea>
  <p class="muted" style="font-size:12px;margin:4px 0">Pode editar o texto antes de enviar. Sai {{ ('como resposta à mensagem privada' if r.kind == 'message' else ('no fio do comentário, como página Carretos Group' if r.network == 'linkedin' else 'no fio do comentário')) }}.</p>
  <div class="row" style="gap:8px">
-  <button class="btn gold" name="acao" value="aprovar" onclick="return confirm('Enviar esta resposta agora? Fica publicada {{ 'como resposta à mensagem' if r.kind == 'message' else 'no comentário' }}.')">✓ Aprovar e enviar</button>
-  <button class="btn" name="acao" value="ignorar" onclick="return confirm('Ignorar este comentário (não responde)?')">✕ Ignorar</button>
+  <button class="btn gold" name="acao" value="aprovar" data-confirm="Enviar esta resposta agora? Fica publicada {{ 'como resposta à mensagem' if r.kind == 'message' else 'no comentário' }}.">✓ Aprovar e enviar</button>
+  <button class="btn" name="acao" value="ignorar" data-confirm="Ignorar este comentário (não responde)?">✕ Ignorar</button>
  </div>
 </form>
 {% elif r.reply %}<div class="card" style="margin-top:12px"><b>Resposta{{ ' (enviada sozinha)' if r.approved_via == 'auto' }}</b><p>{{ r.reply }}</p>
- {% if r.status == 'respondido' and r.reply_id and r.kind == 'comment' and r.network in ('facebook', 'instagram') and can_approve %}
- <form method="post"><button class="btn red" name="acao" value="apagar" {{ 'autofocus' if acao == 'apagar' }} onclick="return confirm('Apagar esta resposta da rede social? O comentário da pessoa fica; só a nossa resposta é apagada.')">🗑 Apagar a resposta</button></form>
+ {% if r.status == 'respondido' and r.reply_id and r.kind == 'comment' and r.network in ('facebook', 'instagram', 'youtube') and can_approve %}
+ <form method="post"><button class="btn red" name="acao" value="apagar" {{ 'autofocus' if acao == 'apagar' }} data-confirm="Apagar esta resposta da rede social? O comentário da pessoa fica; só a nossa resposta é apagada.">🗑 Apagar a resposta</button></form>
  {% elif r.status == 'respondido' and r.approved_via == 'auto' %}<p class="muted" style="font-size:12px">As mensagens privadas e as respostas no LinkedIn não se apagam pelo Studio: apague na própria rede, se for preciso.</p>{% endif %}
 </div>{% endif %}
 {% if r.category %}<p class="muted" style="font-size:12px;margin-top:8px">Categoria: {{ r.category }}</p>{% endif %}

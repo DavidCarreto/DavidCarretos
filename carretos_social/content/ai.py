@@ -407,7 +407,10 @@ categoria (escolhe UMA; na dúvida usa "incerto"):
 - emoji_positivo / humor (😂🤣) / emoji_ambiguo (🤔👀) / emoji_negativo (👎🤮🤡💩😡, troça): comentários só com emojis
 - pergunta_simples: preço, orçamento, horário, localização, como marcar
 - duvida_tecnica: problema no carro, avaria, erro, manutenção, se fazem uma reparação
-- politica_pergunta: pergunta DIRETA se aceitam um carro (idade, quilómetros, modelo antigo)
+- politica_pergunta: SÓ quando o comentário fala da IDADE do carro, do ANO, dos QUILÓMETROS ou de ser ANTIGO
+  (ex.: "aceitam carros antigos?", "o meu é de 2008, posso levar?", "tem 450 mil km"). Uma pergunta só sobre um
+  MODELO ("fazem o GLE 350d?", "trabalham com Classe A?") é pergunta_simples: responde que sim, que somos
+  especialistas Mercedes-Benz, e encaminha para o WhatsApp, SEM falar de anos nem de quilómetros.
 - elogio_equipa: elogio a um funcionário (pelo nome) e/ou a uma oficina
 - reclamacao: cliente insatisfeito · polemica: debate/opinião sobre combustíveis, críticas à marca, comparações
   entre oficinas · garantia_legal: garantia, avaria depois de reparação, acidente, questões legais

@@ -2293,7 +2293,7 @@ def test_approval_records_user_and_origin_token_hidden_404(client, monkeypatch):
                            "'Olá','222_1','proposta','Obrigado!','2026-11-27')").lastrowid
     page = client.get(f"/mensagens/item/{iid}?acao=aprovar").text
     assert 'name="origem" value="telegram"' in page and "autofocus" not in page.split("Aprovar e enviar")[0][-300:]
-    assert "confirm('Enviar esta resposta agora?" in page
+    assert 'data-confirm="Enviar esta resposta agora?' in page
     client.post(f"/mensagens/item/{iid}", data={"acao": "aprovar", "texto": "", "origem": "telegram"})
     with connect() as conn:
         r = conn.execute("SELECT status, approved_by, approved_via, note FROM inbox WHERE id=?", (iid,)).fetchone()
@@ -2967,3 +2967,23 @@ def test_google_verification_pages_and_youtube_retention(client, monkeypatch):
         left = {r[0] for r in conn.execute("SELECT external_id FROM inbox WHERE external_id IN ('y1','f1')")}
     assert left == {"f1"}                                                    # YouTube: 30 dias; resto: 12 meses
     assert "apagados automaticamente ao fim de 30 dias" in client.get("/privacidade").text
+
+
+def test_policy_only_when_age_or_km_and_inpage_confirm(client, monkeypatch, tmp_path):
+    from carretos_social import autoreply, inbox
+    import carretos_social.config as cfg
+    from carretos_social.config import accounts
+    from carretos_social.content import ai
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(ai, "inbox_reply", lambda a, kind, text, author, wa, **k: {
+        "intent": "pergunta", "categoria": "politica_pergunta", "confianca": "alta", "lang": "en",
+        "reply": "We specialise in Mercedes-Benz up to 15 anos and 400.000 km."})
+    yt = accounts()["yt_carretosgroup"]
+    r = inbox.compose(yt, "comment", "Do you service the GLE 350d?", "@rui")
+    assert r["categoria"] == "pergunta_simples" and autoreply.decide(yt, "comment", r)[0] == "aprovacao"
+    r = inbox.compose(yt, "comment", "Do you accept a 2008 C220?", "@rui")
+    assert r["categoria"] == "politica_pergunta" and not r.get("politica_sem_pergunta")
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    assert "confirm(" not in client.get("/equipa").text and "data-confirm" in client.get("/contas").text

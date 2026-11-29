@@ -147,6 +147,8 @@ def decide(acc: Account, kind: str, res: dict, *, limit_reached: bool = False) -
         return "aprovacao", "sem resposta proposta"
     if res.get("repetida"):
         return "aprovacao", "a resposta repetia uma anterior nesta publicação"
+    if res.get("politica_sem_pergunta"):
+        return "aprovacao", "a resposta falava da política (15 anos/400.000 km) sem o comentário perguntar por idade ou km"
     if res.get("voz_empresa"):
         return "aprovacao", "conta pessoal com voz da empresa (\"nós\", \"connosco\"): espera pela aprovação"
     if limit_reached:

@@ -18,7 +18,7 @@
     <button class="btn" name="action" value="mover" onclick="this.form.dir.value=-1" {{ 'disabled' if loop.first }} title="Mover para a esquerda">◀</button>
     <button class="btn" name="action" value="mover" onclick="this.form.dir.value=1" {{ 'disabled' if loop.last }} title="Mover para a direita">▶</button>
     <input type="hidden" name="dir" value="0">
-    <button class="btn red" name="action" value="retirar" title="Retirar do carrossel (o ficheiro fica guardado)" onclick="return confirm('Retirar esta imagem do carrossel? O ficheiro fica guardado e pode ser reposto no Histórico.')">🗑</button>
+    <button class="btn red" name="action" value="retirar" title="Retirar do carrossel (o ficheiro fica guardado)" data-confirm="Retirar esta imagem do carrossel? O ficheiro fica guardado e pode ser reposto no Histórico.">🗑</button>
    </form>{% endif %}
   </div>
   {% if it %}{% for n in it.notes %}<p class="fmt-line {{ it.verdict }}">{{ n }}</p>{% endfor %}{% endif %}

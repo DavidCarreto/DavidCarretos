@@ -447,6 +447,8 @@ _INTENT_OF = {"elogio": "elogio", "emoji_positivo": "elogio", "humor": "elogio",
               "candidatura": "candidatura", "parceria": "parceria"}
 
 
+_AGE_KM = re.compile(r"\b(19|20)\d{2}\b|\bkm\b|quil[óo]metr|\bmil\b|antig|\banos?\b|idade|old|years?|mileage|miles",
+                     re.I)
 _COMPANY_VOICE = re.compile(r"\b(n[óo]s\b|envie-nos|contacte-nos|fale connosco|connosco|a nossa equipa|nossa equipa|"
                             r"nossas oficinas|nossa oficina|os nossos|as nossas|temos|estamos c[áa]|agradecemos|"
                             r"fale com o nosso|o nosso assistente|somos|trabalhamos|aceitamos|fazemos|"
@@ -526,6 +528,11 @@ def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str
         res["reply"] = f"{res['reply']} https://m.me/{acc.secret('page_id_env')}"   # Página: link para o Messenger
     if personal and res["reply"] and _COMPANY_VOICE.search(res["reply"]):
         res["voz_empresa"] = True                    # conta pessoal a falar como a empresa: fica para aprovação
+    if res["reply"] and _re.search(r"15 anos|400[.\s]?000|400 mil", res["reply"], _re.I) \
+            and not _AGE_KM.search(text or ""):
+        # a política só se diz quando o comentário fala de idade, ano ou quilómetros (decisão do David, 29/11/2026)
+        res["categoria"], res["confianca"] = "pergunta_simples", "baixa"
+        res["politica_sem_pergunta"] = True
     if cat in AUTO and res["reply"] and any(_norm(res["reply"]) == _norm(a) for a in avoid):
         res["repetida"] = True                       # nunca a mesma resposta seguida na mesma publicação
     return personalize(acc, kind, author, res)

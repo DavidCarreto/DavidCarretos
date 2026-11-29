@@ -14,5 +14,5 @@
  <form method="post" action="/post/{{ p.id }}" class="row" style="margin-top:8px">
   {% if me.can_approve(p.account_id) %}<button class="btn gold" name="action" value="aprovar">✓ Aprovar</button>{% endif %}
   <a class="btn" href="/post/{{ p.id }}">{{ '✎ Editar' if me.can_create(p.account_id) else 'Ver' }}</a>
-  {% if me.can_approve(p.account_id) %}<button class="btn red" name="action" value="rejeitar" style="margin-left:auto" title="Rejeitar" onclick="return confirm('Rejeitar #{{ p.id }}? Pode ser reposto no Histórico.')">✕ Rejeitar</button>{% endif %}</form></div></div></div>
+  {% if me.can_approve(p.account_id) %}<button class="btn red" name="action" value="rejeitar" style="margin-left:auto" title="Rejeitar" data-confirm="Rejeitar #{{ p.id }}? Pode ser reposto no Histórico.">✕ Rejeitar</button>{% endif %}</form></div></div></div>
 {% endfor %}{% endfor %}<script src="/static/carousel.js"></script>{% endblock %}

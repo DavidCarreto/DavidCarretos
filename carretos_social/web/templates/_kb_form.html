@@ -17,5 +17,5 @@
  {% if marca != 'todas' and accs %}<label>Contas onde se aplica <span class="muted">(nenhuma marcada = todas desta marca)</span></label>
  <div class="kb-accs">{% for aid, a in accs.items() %}<label><input type="checkbox" name="accounts" value="{{ aid }}" {{ 'checked' if i and aid in i.accounts }}> {{ a.name }}</label>{% endfor %}</div>{% endif %}
  <div class="row" style="margin-top:10px;gap:8px"><button class="btn gold">{{ 'Guardar' if i else 'Acrescentar' }}</button>
- {% if i %}<button class="btn red" name="acao" value="apagar" onclick="return confirm('Apagar esta ficha? Fica registado no histórico.')">Apagar</button>{% endif %}</div>
+ {% if i %}<button class="btn red" name="acao" value="apagar" data-confirm="Apagar esta ficha? Fica registado no histórico.">Apagar</button>{% endif %}</div>
 </form>
