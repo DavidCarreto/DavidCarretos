@@ -1520,7 +1520,10 @@ def inbox_item(request: Request, iid: int, acao: str = ""):
     return _render(request, "mensagem_item.html", {"r": dict(row), "acao": acao, "page": "mensagens", "approver": approver,
                                                    "acc": accounts().get(row["account_id"]),
                                                    "link": inbox.post_link(row),
-                                                   "can_approve": me.can_approve(row["account_id"] or "")})
+                                                   "can_approve": me.can_approve(row["account_id"] or ""),
+                                                   "name_reason": inbox.name_reason(row["author_id"] or "")
+                                                   if me.is_admin and row["kind"] == "message" and not row["author"]
+                                                   else ""})
 
 
 @app.post("/mensagens/item/{iid}")

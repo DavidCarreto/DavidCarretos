@@ -5,6 +5,8 @@
 <div class="card">
  <p class="muted" style="margin:0 0 6px">{{ acc.name if acc else r.account_id }} · {{ r.created_at[:16].replace('T',' ') }}{% if r.intent %} · categoria: <b>{{ r.intent }}</b>{% endif %} ·
   <span class="pill" style="font-size:11px">{{ r.status }}</span> · <a class="gold" href="{{ link }}" target="_blank" rel="noopener">ver a publicação</a></p>
+ <p style="margin:0 0 4px">De: <b>{{ r.author or 'nome não disponível' }}</b></p>
+ {% if name_reason %}<p class="muted" style="font-size:12px;margin:0 0 4px">Porque não há nome (resposta da Meta): {{ name_reason }}</p>{% endif %}
  <p>«{{ r.text }}»</p>
  {% if r.note %}<p class="muted" style="font-size:12px">{{ r.note }}</p>{% endif %}
 </div>

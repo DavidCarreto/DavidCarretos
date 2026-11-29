@@ -482,31 +482,48 @@ def _names_path():
     return _cfg.DATA_DIR / "nomes_mensagens.json"
 
 
+def _names_cache() -> dict:
+    try:
+        return json.loads(_names_path().read_text(encoding="utf-8")) if _names_path().exists() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def name_reason(sender_id: str) -> str:
+    """Porque é que não há nome (o que a Meta respondeu na última tentativa), para o diagnóstico."""
+    return _names_cache().get("_motivo:" + (sender_id or ""), "")
+
+
 def sender_name(acc: Account, sender_id: str) -> str:
     """Nome de quem enviou uma mensagem privada (a Meta não o manda no aviso). 1.º o perfil (User Profile API);
-    se vier vazio, os participantes da conversa. Guardado em cache. "" se a Meta não o der."""
+    se vier vazio, os participantes da conversa. Guardado em cache (e o motivo, se falhar). "" se a Meta não o der."""
     if not sender_id or not acc or acc.platform not in ("facebook_page", "instagram"):
         return ""
-    try:
-        cache = json.loads(_names_path().read_text(encoding="utf-8")) if _names_path().exists() else {}
-    except (OSError, ValueError):
-        cache = {}
+    cache = _names_cache()
     if cache.get(sender_id):
         return cache[sender_id]
     from .http import request
     from .meta_connect import graph
+    from .redact import redact
     token = acc.secret("access_token_env")
     if not token:
         return ""
     ig = acc.platform == "instagram"
-    name = ""
+    name, why = "", []
+
+    def _err(step, exc):
+        body = getattr(getattr(exc, "response", None), "text", "") or str(exc)
+        why.append(f"{step}: {redact(body)[:200]}")
+
     try:
         d = request("GET", f"{graph()}/{sender_id}", retries=0, params={
             "fields": "name,username" if ig else "name,first_name,last_name", "access_token": token}).json()
         name = (("@" + d["username"]) if ig and d.get("username") else d.get("name")
                 or " ".join(x for x in (d.get("first_name"), d.get("last_name")) if x))
-    except Exception:  # noqa: BLE001
-        pass
+        if not name:
+            why.append("perfil: a Meta respondeu sem nome")
+    except Exception as exc:  # noqa: BLE001
+        _err("perfil", exc)
     if not name:
         try:
             owner = acc.secret("user_id_env") if ig else page_id_for(acc)
@@ -517,12 +534,17 @@ def sender_name(acc: Account, sender_id: str) -> str:
                 for prt in (conv.get("participants") or {}).get("data", []):
                     if str(prt.get("id")) == sender_id:
                         name = ("@" + prt["username"]) if ig and prt.get("username") else prt.get("name", "")
-        except Exception:  # noqa: BLE001
-            pass
+            if not name:
+                why.append(f"conversa: {len(data)} conversa(s), sem o nome desta pessoa")
+        except Exception as exc:  # noqa: BLE001
+            _err("conversa", exc)
     if name:
         cache[sender_id] = name
-        _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
-        _names_path().write_text(json.dumps(dict(list(cache.items())[-2000:]), ensure_ascii=False), encoding="utf-8")
+        cache.pop("_motivo:" + sender_id, None)
+    else:
+        cache["_motivo:" + sender_id] = " · ".join(why)
+    _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _names_path().write_text(json.dumps(dict(list(cache.items())[-2000:]), ensure_ascii=False), encoding="utf-8")
     return name
 
 
