@@ -760,8 +760,6 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
         _notify_spam(acc, row, item_id)
     else:
         _notify(acc, row, res, status, note, contacts, item_id)
-    if res.get("categoria") == "elogio_equipa" and status in ("respondido", "proposta"):
-        _notify_praise(acc, row, res, item_id)
     return status
 
 
@@ -837,10 +835,8 @@ def mark_deleted(item_id: int, acc: Account, row) -> None:
     with connect() as conn:
         conn.execute("UPDATE inbox SET status='apagado', note=? WHERE id=?", ("apagado pelo autor", item_id))
     try:
-        from . import notify
-        rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
-        notify.send(f"🗑 Comentário #{item_id} apagado pelo autor · {acc.name} ({rede}): «{(row['text'] or '')[:200]}»\n"
-                    "Já não precisa de decidir nada.")
+        _tg("\n".join([_head("🗑", "Apagado pelo autor", acc, row), *_body(row, 200),
+                       "Já não precisa de decidir nada."]), silent=True)
     except Exception:  # noqa: BLE001
         pass
     _log_aviso(item_id, acc.name, NETWORK_NAME.get(row["network"] or "", ""), "apagado pelo autor", True)
@@ -925,43 +921,91 @@ def _who(row) -> str:
     return f"@{a.lstrip('@')}" if row["network"] == "instagram" else a
 
 
-def _notify(acc: Account, row, res: dict, status: str, note, contacts: bool, item_id: int) -> None:
-    """Um aviso no Telegram por CADA comentário novo (todas as categorias, spam incluído), com os botões
-    Aprovar / Editar / Ignorar quando está à espera de decisão. Parcerias: também o email de aviso."""
+# ------------------------------------------------------------------ avisos no Telegram (formato aprovado a 29/11/2026)
+# 1.ª linha: o que tem de fazer + conta + rede a negrito; 2.ª linha: o tipo (comentário / mensagem privada) a negrito.
+# Tocam só os que pedem ação (✋ aprovar, ⚠️ reclamação, ✉️ mensagem privada pessoal); o resto chega sem som.
+def _h(s) -> str:
+    import html as _html
+    return _html.escape(str(s or ""), quote=False)
+
+
+def _short(acc: Account) -> str:
+    return acc.name.split("(")[0].strip() or acc.name
+
+
+def _kind_line(row) -> str:
+    if row["kind"] != "message":
+        return "Comentário a uma publicação"
+    return {"facebook": "Mensagem privada (Messenger)", "instagram": "Mensagem privada (Direct)"}.get(
+        row["network"] or "", "Mensagem privada")
+
+
+def _head(icon: str, title: str, acc: Account, row, extra: str = "") -> str:
+    rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
+    return (f"{icon} <b>{_h(title)}</b> · <b>{_h(_short(acc))}</b> · <b>{_h(rede)}</b>"
+            + (f" · {_h(extra)}" if extra else "") + f"\n<b>{_kind_line(row)}</b>")
+
+
+def _body(row, limit: int = 300) -> list[str]:
+    text = (row["text"] or "").strip()
+    return [f"👤 {_h(_who(row))}", f"💬 «{_h(text[:limit])}{'…' if len(text) > limit else ''}»"]
+
+
+def _view_link(row, item_id: int) -> str:
+    from .routine import dashboard_url
+    if row["network"] == "facebook" and row["kind"] == "comment" and row["external_id"]:
+        return f"https://www.facebook.com/{row['external_id']}"
+    if row["network"] == "linkedin":
+        return post_link(row)
+    return dashboard_url(f"/mensagens/item/{item_id}")
+
+
+def _tg(text: str, buttons=None, silent: bool = False) -> None:
     from . import notify
+    try:
+        notify.send(text, buttons=buttons, html=True, silent=silent, per_row=2)
+    except TypeError:                                  # simulações antigas de notify.send (testes)
+        notify.send(text, buttons=buttons)
+
+
+def _notify(acc: Account, row, res: dict, status: str, note, contacts: bool, item_id: int) -> None:
+    """Aviso de cada comentário/mensagem que NÃO saiu sozinho: à espera de aprovação (toca) ou só informação."""
+    from .autoreply import CATEGORIES
     from .routine import dashboard_url
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
     intent = res.get("intent") or "outro"
-    from .autoreply import CATEGORIES
+    catkey = res.get("categoria")
     cat = "spam (proposta: ignorar)" if intent == "spam" else (
-        CATEGORIES[res["categoria"]][1] if res.get("categoria") in CATEGORIES else INTENT_NAME.get(intent, intent))
+        CATEGORIES[catkey][1] if catkey in CATEGORIES else INTENT_NAME.get(intent, intent))
     item_url = dashboard_url(f"/mensagens/item/{item_id}")
-    buttons = [("✓ Aprovar", item_url + "?acao=aprovar"), ("✎ Editar", item_url + "?acao=editar"),
-               ("✕ Ignorar", item_url + "?acao=ignorar")] if status in ("proposta", "erro") else None
-    head = {"candidatura": "🧑‍🔧 Candidatura", "parceria": "🤝 Pedido de parceria", "reclamacao": "⚠️ Reclamação",
-            "spam": "🚫 Spam"}.get(intent, "💬 Comentário novo")
-    if res.get("categoria") == "contacto_pessoal":
-        head = "📨 Convite/assunto pessoal"
-    lines = [f"{head} · {acc.name} ({rede})",
-             f"Quem: {_who(row)}",
-             f"Comentário: «{(row['text'] or '')[:500]}»",
-             f"Categoria: {cat}"]
+    waiting = status in ("proposta", "erro")
+    if waiting:
+        title = {"parceria": "APROVAR · Pedido de parceria", "candidatura": "APROVAR · Candidatura"}.get(intent, "APROVAR")
+        if catkey == "elogio_equipa":
+            title = f"APROVAR · Elogio a {res['elogiado']}" if res.get("elogiado") else "APROVAR · Elogio à equipa"
+        elif catkey == "contacto_pessoal":
+            title = "APROVAR · Convite/assunto pessoal"
+        icon = "⚠️" if intent == "reclamacao" or res.get("alert") else "✋"
+        if status == "erro":
+            icon, title = "⚠️", "FALHOU · tente outra vez"
+    else:
+        icon, title = "ℹ️", "Comentário recebido"
+    lines = [_head(icon, title, acc, row), *_body(row), f"🏷 {_h(cat)}"]
     if contacts:
         lines.append("⚠️ Tem telefone/email: não é repetido na resposta.")
-    if status == "respondido":
-        lines.append(f"Resposta já enviada (conta em «Responder sozinho»): {res.get('reply')}")
-    elif intent == "spam" or not res.get("reply"):
-        lines.append("Proposta: ignorar (não responder)")
+    if intent == "spam" or not res.get("reply"):
+        lines.append("✍️ <b>Proposta:</b> ignorar (não responder)")
     else:
-        lines.append(f"Resposta proposta: {res.get('reply')}")
+        lines.append(f"✍️ <b>Proposta:</b> {_h(res.get('reply'))}")
     if status == "erro":
-        lines.append(f"Erro: {note}")
-    elif status == "proposta" and note and res.get("categoria"):
-        lines.append(f"Porquê aprovação: {note}")
-    lines.append(f"Publicação: {post_link(row)}")
+        lines.append(f"Erro: {_h(note)}")
+    elif waiting and note and catkey:
+        lines.append(f"<i>Porquê aprovação: {_h(note)}</i>")
+    buttons = ([("✓ Aprovar", item_url + "?acao=aprovar"), ("✎ Editar", item_url + "?acao=editar"),
+                ("✕ Ignorar", item_url + "?acao=ignorar")] if waiting else []) + [("🔗 Ver", _view_link(row, item_id))]
     ok, err = True, ""
     try:
-        notify.send("\n".join(lines), buttons=buttons)
+        _tg("\n".join(lines), buttons=buttons, silent=not waiting)
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)
     _log_aviso(item_id, acc.name, rede, cat, ok, err)
@@ -970,80 +1014,70 @@ def _notify(acc: Account, row, res: dict, status: str, note, contacts: bool, ite
 
 
 def _notify_elsewhere(acc: Account, row, item_id: int, other: str) -> None:
-    """Houve resposta fora do Carretos Studio: avisa (sem botões) para o David saber."""
-    from . import notify
+    """Houve resposta fora do Carretos Studio: só informação (sem som)."""
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
     ok, err = True, ""
     try:
-        notify.send(f"ℹ️ Já respondido fora do Carretos Studio · {acc.name} ({rede})\nQuem: {_who(row)}\n"
-                    f"Comentário: «{(row['text'] or '')[:400]}»\n"
-                    f"Resposta publicada por outra automação/pessoa: «{(other or '(não foi possível ler o texto)')[:400]}»\n"
-                    f"Publicação: {post_link(row)}")
+        _tg("\n".join([_head("ℹ️", "Já respondido fora do Studio", acc, row), *_body(row),
+                       f"↩️ {_h((other or '(não foi possível ler o texto)')[:300])}"]),
+            buttons=[("🔗 Ver", _view_link(row, item_id))], silent=True)
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)
     _log_aviso(item_id, acc.name, rede, "já respondido fora do Studio", ok, err)
 
 
 def _notify_dm(acc: Account, row, item_id: int) -> None:
-    from . import notify
+    """Mensagem privada numa conta pessoal: só aviso (toca), sem resposta automática."""
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
     ok, err = True, ""
     try:
-        notify.send(f"✉️ Tens uma mensagem privada em {acc.name} ({rede})\nQuem: {_who(row)}\n"
-                    f"«{(row['text'] or '')[:500]}»\n(Conta pessoal: sem resposta automática; responde na app.)")
+        _tg("\n".join([_head("✉️", "Tens uma mensagem privada", acc, row, "sem resposta automática"), *_body(row, 500),
+                       "Responde na app."]), buttons=[("🔗 Abrir no Studio", _view_link(row, item_id))])
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)
     _log_aviso(item_id, acc.name, rede, "mensagem privada (só aviso)", ok, err)
 
 
 def _notify_auto(acc: Account, row, res: dict, item_id: int, deletable: bool) -> None:
-    """Cada resposta automática enviada: aviso com o que chegou, o que saiu e o botão para APAGAR."""
-    from . import notify
+    """Cada resposta automática enviada: o que chegou, o que saiu e o botão para APAGAR. Sem som, exceto
+    reclamações/assuntos sensíveis (já respondidos com o WhatsApp, mas convém ver)."""
     from .autoreply import CATEGORIES, SERIOUS
     from .routine import dashboard_url
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
     cat = res.get("categoria") or ""
-    serious = cat in SERIOUS or (bool(res.get("alert")) and cat != "contacto_pessoal")
-    head = (f"📨 Convite/assunto pessoal · respondido sozinho · {acc.name} ({rede})" if cat == "contacto_pessoal"
-            else f"⚠️ Reclamação/assunto sensível · respondido sozinho com o WhatsApp · {acc.name} ({rede})" if serious
-            else f"🤖 Respondido sozinho · {acc.name} ({rede})")
-    lines = [head, f"Quem: {_who(row)}", f"{'Comentário' if row['kind'] == 'comment' else 'Mensagem'}: "
-             f"«{(row['text'] or '')[:400]}»", f"Categoria: {CATEGORIES.get(cat, ('', cat))[1]}",
-             f"Resposta enviada: {res.get('reply')}"]
-    buttons = None
-    if deletable:
-        buttons = [("🗑 Apagar resposta", dashboard_url(f"/mensagens/item/{item_id}?acao=apagar"))]
+    serious = cat in SERIOUS or (bool(res.get("alert")) and cat not in ("contacto_pessoal", "elogio_equipa"))
+    if cat == "contacto_pessoal":
+        head = _head("📨", "Convite/assunto pessoal", acc, row, "respondido sozinho")
+    elif cat == "elogio_equipa":
+        head = _head("👏", f"Elogio a {res['elogiado']}" if res.get("elogiado") else "Elogio à equipa", acc, row,
+                     "respondido sozinho")
+    elif serious:
+        head = _head("⚠️", "Reclamação", acc, row, "já respondido com o WhatsApp")
+    else:
+        head = _head("🤖", "Respondido sozinho", acc, row)
+    lines = [head, *_body(row), f"↩️ {_h(res.get('reply'))}"]
+    if serious:
+        lines.append("👀 <b>Convém ver pessoalmente.</b>")
+    elif cat == "elogio_equipa":
+        lines.append("<i>Para reencaminhar à equipa.</i>")
+    buttons = ([("🗑 Apagar resposta", dashboard_url(f"/mensagens/item/{item_id}?acao=apagar"))] if deletable else []) \
+        + [("🔗 Ver", _view_link(row, item_id))]
     ok, err = True, ""
     try:
-        notify.send("\n".join(lines), buttons=buttons)
+        _tg("\n".join(lines), buttons=buttons, silent=not serious)
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)
-    _log_aviso(item_id, acc.name, rede, f"respondido sozinho ({cat})", ok, err)
-
-
-def _notify_praise(acc: Account, row, res: dict, item_id: int) -> None:
-    from . import notify
-    from .routine import dashboard_url
-    rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
-    who = (res.get("elogiado") or "a equipa").strip()
-    link = (f"https://www.facebook.com/{row['external_id']}" if row["network"] == "facebook"
-            else dashboard_url(f"/mensagens/item/{item_id}"))
-    try:
-        notify.send(f"👏 Elogio a {who} em {rede} · {acc.name}\nQuem: {_who(row)}\n«{(row['text'] or '')[:400]}»\n"
-                    f"Comentário: {link}\n(Para reencaminhar à equipa.)")
-    except Exception:  # noqa: BLE001
-        pass
+    _log_aviso(item_id, acc.name, rede, f"respondido sozinho ({CATEGORIES.get(cat, ('', cat))[1]})", ok, err)
 
 
 def _notify_spam(acc: Account, row, item_id: int) -> None:
-    """Ofensa/spam no modo «Responder sozinho ao simples»: sem resposta, fica registado e chega um aviso curto
-    (para apagar na rede, se for preciso)."""
-    from . import notify
+    """Ofensa/spam: sem resposta, fica registado e chega um aviso curto, sem som."""
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
     ok, err = True, ""
     try:
-        notify.send(f"🚫 Ofensa/spam (sem resposta) · {acc.name} ({rede})\nQuem: {_who(row)}\n"
-                    f"«{(row['text'] or '')[:300]}»\nSe quiser, apague ou oculte o comentário na própria rede.")
+        _tg("\n".join([_head("🚫", "Spam / ofensa", acc, row, "sem resposta"), *_body(row),
+                       "Se quiser, apague ou oculte na rede."]), buttons=[("🔗 Ver", _view_link(row, item_id))],
+            silent=True)
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)
     _log_aviso(item_id, acc.name, rede, "ofensa/spam (registado, sem resposta)", ok, err)
@@ -1055,7 +1089,6 @@ def _limit_path():
 
 def _notify_limit(acc: Account, limit: int) -> None:
     """Uma vez por dia e por conta: chegou ao limite de respostas automáticas (tudo passa a aprovação)."""
-    from . import notify
     day = datetime.now().strftime("%Y-%m-%d")
     try:
         data = json.loads(_limit_path().read_text(encoding="utf-8")) if _limit_path().exists() else {}
@@ -1067,19 +1100,18 @@ def _notify_limit(acc: Account, limit: int) -> None:
     _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
     _limit_path().write_text(json.dumps(data), encoding="utf-8")
     try:
-        notify.send(f"⏸ {acc.name}: atingido o limite de {limit} respostas automáticas hoje. Até amanhã, tudo passa "
-                    "a esperar pela sua aprovação.")
+        _tg(f"⏸ <b>Limite atingido</b> · <b>{_h(_short(acc))}</b>\n{limit} respostas automáticas hoje. Até amanhã, "
+            "tudo passa a esperar pela sua aprovação.")
     except Exception:  # noqa: BLE001
         pass
 
 
 def _notify_group(acc: Account, row, item_id: int) -> None:
-    from . import notify
     ok, err = True, ""
     try:
-        notify.send(f"👥 Comentário num Grupo do Facebook · {acc.name}\nQuem: {_who(row)}\n«{(row['text'] or '')[:500]}»\n"
-                    f"Publicação: https://www.facebook.com/{row['context']}\n"
-                    "(A Meta não deixa a app responder em grupos: sem proposta; responda no Facebook se quiser.)")
+        _tg("\n".join([_head("👥", "Comentário num Grupo do Facebook", acc, row, "sem resposta"), *_body(row, 500),
+                       "A Meta não deixa a app responder em grupos: responda no Facebook se quiser."]),
+            buttons=[("🔗 Ver publicação", f"https://www.facebook.com/{row['context']}")], silent=True)
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)
     _log_aviso(item_id, acc.name, "Facebook", "comentário em grupo (só aviso)", ok, err)
@@ -1365,8 +1397,8 @@ def daily_summary_text(day: str) -> str:
             per_cat[c] = per_cat.get(c, 0) + 1
         elif r["status"] in ("proposta", "erro"):
             prop += 1
-    lines = [f"📊 Respostas automáticas · resumo de {day}",
-             f"Enviadas sozinhas: {auto} · à espera de aprovação: {prop} · total recebido: {len(rows)}"]
+    lines = [f"📊 <b>Resumo de {day}</b> · respostas automáticas",
+             f"🤖 Enviadas sozinhas: <b>{auto}</b> · ✋ à espera de aprovação: <b>{prop}</b> · recebidos: {len(rows)}"]
     if per_acc:
         lines.append("Por conta: " + "; ".join(f"{names.get(k, k)} {v}" for k, v in sorted(per_acc.items(), key=lambda x: -x[1])))
     if per_cat:
@@ -1387,7 +1419,8 @@ def maybe_send_daily_summary(local_now: datetime) -> bool:
         return False
     from . import notify
     try:
-        notify.send(daily_summary_text(day))
+        _tg(daily_summary_text(day), buttons=[("🔗 Ver as automáticas", __import__("carretos_social.routine",
+            fromlist=["x"]).dashboard_url("/mensagens?auto=1"))], silent=True)
     except Exception as exc:  # noqa: BLE001
         print("resumo das respostas automáticas:", exc)
         return False

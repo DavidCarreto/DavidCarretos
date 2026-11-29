@@ -1253,7 +1253,8 @@ def test_inbox_webhook_auto_replies_and_safeguards(client, monkeypatch):
     assert client.post("/webhooks/meta", content=body, headers=_signed(body, secret)).text == "ok"
     with connect() as conn:
         assert conn.execute("SELECT status FROM inbox WHERE external_id='222_1_c1'").fetchone()[0] == "proposta"
-    assert not sent and "Comentário: «Quanto custa a revisão?»" in alerts[-1] and "Quem: Cliente" in alerts[-1]
+    assert not sent and "💬 «Quanto custa a revisão?»" in alerts[-1] and "👤 Cliente" in alerts[-1] \
+        and "<b>Comentário a uma publicação</b>" in alerts[-1] and "<b>Facebook</b>" in alerts[-1]
     # «Responder sozinho ao simples»: a IA classifica (aqui simulada) e o simples sai sozinho
     from carretos_social.content import ai as _ai
     monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "x")
@@ -1880,11 +1881,11 @@ def test_linkedin_comments_categories_modes_and_approval(client, monkeypatch):
     assert "912" not in rows["12"]["reply"] and "telefone/email" in rows["12"]["note"]
     assert rows["13"]["status"] == "proposta" and "davidcarreto@carretos.pt" in rows["13"]["reply"]
     assert state["replies"] == []                                          # nada foi publicado
-    assert len(sent) == 3 and all(b and [x for x, _ in b] == ["✓ Aprovar", "✎ Editar", "✕ Ignorar"] for _, b in sent)
+    assert len(sent) == 3 and all(b and [x for x, _ in b] == ["✓ Aprovar", "✎ Editar", "✕ Ignorar", "🔗 Ver"] for _, b in sent)
     texts = " ".join(t for t, _ in sent)
-    assert "🧑‍🔧 Candidatura · Carretos Group" in texts and "🤝 Pedido de parceria" in texts
-    assert "Quem: um membro do LinkedIn" in texts and "Categoria: elogio" in texts and "Resposta proposta:" in texts
-    assert "Publicação: https://www.linkedin.com/feed/update/urn:li:share:1/" in texts
+    assert "APROVAR · Candidatura" in texts and "APROVAR · Pedido de parceria" in texts and "<b>LinkedIn</b>" in texts
+    assert "👤 um membro do LinkedIn" in texts and "🏷 elogio" in texts and "<b>Proposta:</b>" in texts
+    assert all(b[-1] == ("🔗 Ver", "https://www.linkedin.com/feed/update/urn:li:share:1/") for _, b in sent)
     from carretos_social import inbox as _ib
     assert len([a for a in _ib.avisos_log() if a["ok"]]) == 3
     # aprovar com texto editado
@@ -2106,7 +2107,7 @@ def test_comment_from_other_own_account_is_proposed_not_ignored(monkeypatch):
     inbox.receive({}, background=False)
     with connect() as conn:
         row = conn.execute("SELECT status FROM inbox WHERE external_id='own-x1'").fetchone()
-    assert row["status"] == "proposta" and "Quem: @davidcarretos" in sent[0][0] and sent[0][1]
+    assert row["status"] == "proposta" and "👤 @davidcarretos" in sent[0][0] and sent[0][1]
 
 
 
@@ -2128,7 +2129,7 @@ def test_personal_dm_only_notice_language_and_deleted(client, monkeypatch):
     inbox.receive({}, background=False)
     with connect() as conn:
         assert conn.execute("SELECT status FROM inbox WHERE external_id='dm-1'").fetchone()[0] == "aviso"
-    assert not called and "✉️ Tens uma mensagem privada" in sent[-1][0] and sent[-1][1] is None
+    assert not called and "✉️ <b>Tens uma mensagem privada</b>" in sent[-1][0] and "Abrir no Studio" in sent[-1][1][0][0]
     # 2) conta pessoal: sem WhatsApp da empresa fora de assuntos de oficina
     acc = accounts()["ig_davidcarreto"]
     monkeypatch.setattr(ai, "inbox_reply", lambda *a: {"intent": "pergunta", "reply": "Obrigado!", "alert": False, "lang": "pt"})
@@ -2148,7 +2149,7 @@ def test_personal_dm_only_notice_language_and_deleted(client, monkeypatch):
         inbox.approve(iid)
     with connect() as conn:
         assert conn.execute("SELECT status FROM inbox WHERE id=?", (iid,)).fetchone()[0] == "apagado"
-    assert "apagado pelo autor" in sent[-1][0]
+    assert "Apagado pelo autor" in sent[-1][0]
     _setup_admin(client)
     _login(client, "david", "segredo123")
     assert "Apagado pelo autor" in client.get(f"/mensagens/item/{iid}").text
@@ -2262,7 +2263,7 @@ def test_linkedin_suggestions_not_alerted_and_elsewhere_notice_and_counts(client
     with connect() as conn:
         row = conn.execute("SELECT status, reply FROM inbox WHERE external_id='fb-x9'").fetchone()
     assert row["status"] == "ignorado" and "preço depende" in row["reply"]
-    assert "Já respondido fora do Carretos Studio" in sent[-1][0] and "«Quanto custa?»" in sent[-1][0] and sent[-1][1] is None
+    assert "Já respondido fora do Studio" in sent[-1][0] and "«Quanto custa?»" in sent[-1][0] and sent[-1][1][0][0] == "🔗 Ver"
     assert any("já respondido fora do Studio" in a["linha"] and a["ok"] for a in inbox.avisos_log())
     # contagem: o total nunca é menor do que a parte dos comentários
     monkeypatch.setattr(linkedin_inbox, "calls_today", lambda: 51)
@@ -2688,7 +2689,7 @@ def test_personal_page_no_direct_and_daily_summary(monkeypatch, tmp_path, client
     (tmp_path / "resumo_automaticas.json").write_text('{"start": "2026-11-30T09:00:00"}')
     assert not inbox.maybe_send_daily_summary(datetime(2026, 11, 30, 20, 0))     # antes das 21:30
     assert inbox.maybe_send_daily_summary(datetime(2026, 11, 30, 21, 31))
-    assert "Enviadas sozinhas: 1" in sent[-1] and "elogio" in sent[-1]
+    assert "Enviadas sozinhas: <b>1</b>" in sent[-1] and "elogio" in sent[-1]
     assert not inbox.maybe_send_daily_summary(datetime(2026, 11, 30, 22, 0))     # uma vez por dia
     assert inbox.maybe_send_daily_summary(datetime(2026, 12, 1, 21, 40))
     assert not inbox.maybe_send_daily_summary(datetime(2026, 12, 2, 21, 40))     # passaram as 48 h
