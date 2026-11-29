@@ -20,7 +20,9 @@ Não alterar, não apagar, não reutilizar e não mudar definições de:
   uma chave **própria e separada** (sugestão de nome: "carretos-redes-sociais").
 
 **Google**
-- O projeto Google Cloud "carretos-reviews": não usar para outros fins.
+- O projeto Google Cloud "carretos-reviews": não usar para outros fins. O YouTube do Studio usa o projeto próprio
+  "carretos-studio-youtube" (mesma conta Google carretoshoprepair@gmail.com, projeto separado): nunca abrir nem mudar
+  o "carretos-reviews" nem outros projetos existentes (ex.: "carretos-redes-sociais").
 - A palavra-passe de aplicação "carretos-avaliacoes" do Gmail das oficinas.
 - Fichas Google das oficinas: **este sistema NÃO responde a avaliações Google**, para evitar respostas duplicadas.
 
@@ -42,7 +44,7 @@ Não alterar, não apagar, não reutilizar e não mudar definições de:
 | Repositório / branch | `DavidCarretos` · `claude/social-media-management-system-goj30w` | `carretos-avaliacoes` |
 | Chave da IA | `SOCIAL_ANTHROPIC_API_KEY` ("carretos-redes-sociais") | `ANTHROPIC_API_KEY` ("carretos-github") |
 | Notificações | Telegram "📣 Carretos Studio · "; emails "Carretos Studio · …" (conta própria) | Email "[Carretos] …" |
-| Google | não usa nenhuma API Google | Business Profile, projeto "carretos-reviews" |
+| Google | só as APIs do YouTube (Data e Analytics) no projeto Google Cloud PRÓPRIO **carretos-studio-youtube** (decisão do David, 29/11/2026); nunca o "carretos-reviews" nem outro projeto existente | Business Profile, projeto "carretos-reviews" |
 
 ## Voz e gravações do David
 Ler `docs/VOZ.md` antes de usar qualquer áudio ou vídeo de voz. As gravações servem só para a voz;

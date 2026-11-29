@@ -84,8 +84,8 @@ def brand_name(acc: Account) -> str:
 
 
 def network_name(acc: Account) -> str:
-    return {"instagram": "Instagram", "facebook_page": "Facebook"}.get(acc.platform, "LinkedIn"
-                                                                       if acc.platform.startswith("linkedin") else "")
+    return {"instagram": "Instagram", "facebook_page": "Facebook", "youtube": "YouTube"}.get(
+        acc.platform, "LinkedIn" if acc.platform.startswith("linkedin") else "")
 
 
 def _de(brand: str) -> str:

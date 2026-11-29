@@ -2808,3 +2808,88 @@ def test_manage_team_permission(client):
     # pode convidar e apagar quem não tem acesso total
     assert client.post(f"/equipa/{other}", data={"action": "apagar"}, follow_redirects=False).status_code == 303
     assert users.load(other) is None
+
+
+def test_youtube_connect_publish_comments_metrics(client, monkeypatch, tmp_path):
+    import json as _json
+    from carretos_social import inbox, notify, youtube_connect, youtube_inbox
+    import carretos_social.config as cfg
+    import carretos_social.http as http
+    from carretos_social.analytics import connectors
+    from carretos_social.config import accounts
+    from carretos_social.content import ai
+    from carretos_social.db import connect
+    from carretos_social.publishers import get_publisher
+    from carretos_social.publishers.base import PublishRequest
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    monkeypatch.setenv("YT_CLIENT_ID", "123-abc.apps.googleusercontent.com"); monkeypatch.setenv("YT_CLIENT_SECRET", "s" * 24)
+    acc = accounts()["yt_carretosgroup"]
+    assert "youtube.force-ssl" in youtube_connect.login_url("https://x/cb", "st") and "access_type=offline" in \
+        youtube_connect.login_url("https://x/cb", "st")
+    calls, alerts = [], []
+    class R:
+        def __init__(self, d, h=None): self._d, self.headers = d, h or {}
+        def json(self): return self._d
+    def fake(m, u, **k):
+        calls.append((m, u, k))
+        if u == youtube_connect.TOKEN:
+            return R({"access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "scope": " ".join(youtube_connect.SCOPES)})
+        if u.endswith("/channels"):
+            return R({"items": [{"id": "UC1", "snippet": {"title": "Carretos Group", "customUrl": "@carretosgroup"},
+                                 "statistics": {"subscriberCount": "900"},
+                                 "contentDetails": {"relatedPlaylists": {"uploads": "UU1"}}}]})
+        if u == youtube_connect.UPLOAD:
+            return R({}, {"Location": "https://upload/session1"})
+        if u == "https://upload/session1":
+            return R({"id": "VID1"})
+        if u.endswith("/commentThreads"):
+            return R({"items": [{"snippet": {"videoId": "VID1", "topLevelComment": {"id": "C1", "snippet": {
+                "authorDisplayName": "@rui_m", "authorChannelId": {"value": "UCx"}, "textOriginal": "Que máquina! 🔥🔥",
+                "publishedAt": "2099-01-01T10:00:00Z"}}}}]})
+        if u.endswith("/comments") and m == "POST":
+            return R({"id": "R1"})
+        if u.endswith("/comments"):
+            return R({"items": []})
+        if u.endswith("/playlistItems"):
+            return R({"items": [{"contentDetails": {"videoId": "VID1"}}]})
+        if u.endswith("/videos"):
+            return R({"items": [{"id": "VID1", "snippet": {"title": "Short", "publishedAt": "2026-11-29T10:00:00Z",
+                                                          "description": "Um AMG GT acabado de lavar"},
+                                 "statistics": {"viewCount": "100", "likeCount": "9", "commentCount": "2"},
+                                 "contentDetails": {"duration": "PT45S"}}]})
+        return R({})
+    monkeypatch.setattr(http, "request", fake)
+    monkeypatch.setattr(connectors, "request", fake)
+    monkeypatch.setattr(notify, "send", lambda t, buttons=None, html=False, silent=False, per_row=0: alerts.append((t, buttons)))
+    env = youtube_connect.link(acc, youtube_connect.exchange("code", "https://x/cb"))
+    assert env == {"YT_CARRETOSGROUP_REFRESH_TOKEN": "RT", "YT_CARRETOSGROUP_CHANNEL_ID": "UC1"}
+    monkeypatch.setenv("YT_CARRETOSGROUP_REFRESH_TOKEN", "RT"); monkeypatch.setenv("YT_CARRETOSGROUP_CHANNEL_ID", "UC1")
+    assert youtube_connect.test(accounts()["yt_carretosgroup"])[0]
+    # publicar: privado até à auditoria, com aviso para tornar público
+    video = tmp_path / "v.mp4"; video.write_bytes(b"x" * 100)
+    res = get_publisher(acc).publish(PublishRequest(account=acc, format="reel", caption="Revisão rápida #mercedes",
+                                                    media=[str(video)], title="Revisão rápida"))
+    meta = _json.loads(next(k["data"] for m, u, k in calls if u == youtube_connect.UPLOAD))
+    assert res.remote_id == "VID1" and meta["status"]["privacyStatus"] == "private" and "#Shorts" in meta["snippet"]["title"]
+    assert "Falta tornar público" in alerts[-1][0] and "studio.youtube.com/video/VID1" in alerts[-1][1][0][1]
+    # comentários: mesmas regras (modo «simples» por omissão no YouTube)
+    assert inbox.account_settings("yt_carretosgroup")["mode"] == "simples"
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(ai, "inbox_reply", lambda a, kind, text, author, wa, **k: {
+        "intent": "elogio", "categoria": "emoji_positivo", "confianca": "alta", "reply": "Obrigado! 🔥", "lang": "pt"})
+    lines = youtube_inbox.poll(force=True)
+    assert "1 comentário(s) novo(s)" in lines[0]
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM inbox WHERE external_id='C1'").fetchone()
+    assert row["status"] == "respondido" and row["approved_via"] == "auto" and row["reply_id"] == "R1"
+    sent = next(k["json"] for m, u, k in calls if m == "POST" and u.endswith("/comments"))
+    assert sent["snippet"]["parentId"] == "C1" and sent["snippet"]["textOriginal"].startswith("@rui_m")
+    assert "<b>YouTube</b>" in alerts[-1][0] and any("Apagar" in b for b, _ in alerts[-1][1])
+    inbox.delete_reply(row["id"], "David")
+    assert any(m == "DELETE" and k["params"]["id"] == "R1" for m, u, k in calls)
+    # métricas
+    data = connectors.fetch(acc)
+    assert data["followers"] == 900 and data["posts"][0]["views"] == 100 and data["posts"][0]["format"] == "reel"
+    # política de privacidade com o YouTube
+    page = client.get("/privacidade").text
+    assert "youtube.com/t/terms" in page and "security.google.com/settings/security/permissions" in page

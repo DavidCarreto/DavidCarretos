@@ -997,6 +997,11 @@ def accounts_page(request: Request, msg: str = "", erro: str = ""):
                                                      "redirect": _base_url(request) + "/contas/linkedin/callback"},
                                               "tt": {"configured": tc.configured(),
                                                      "redirect": _base_url(request) + "/contas/tiktok/callback"},
+                                              "yt": {"configured": __import__("carretos_social.youtube_connect",
+                                                                              fromlist=["x"]).configured(),
+                                                     "public": __import__("carretos_social.youtube_connect",
+                                                                          fromlist=["x"]).public_uploads(),
+                                                     "redirect": _base_url(request) + "/contas/youtube/callback"},
                                               "redirect": _base_url(request) + "/contas/meta/callback",
                                               "msg": msg, "erro": erro, "page": "contas"})
 
@@ -1100,6 +1105,9 @@ def account_unlink(request: Request, acc_id: str):
     if acc.platform == "tiktok":
         from .. import tiktok_connect as tc
         envfile.set_env(tc.unlink(acc), root=ROOT)
+    elif acc.platform == "youtube":
+        from .. import youtube_connect as yc
+        envfile.set_env(yc.unlink(acc), root=ROOT)
     else:
         envfile.set_env(mc.unlink(acc), root=ROOT)
     return RedirectResponse(f"/contas?msg={quote(accounts()[acc_id].name + ': desligada.')}", 303)
@@ -1221,13 +1229,54 @@ def tiktok_callback(request: Request, code: str = "", state: str = "", error: st
     return r
 
 
+# ---------------- YouTube (projeto Google Cloud próprio: carretos-studio-youtube)
+@app.get("/contas/youtube/ligar")
+def youtube_login(request: Request, conta: str = "yt_carretosgroup"):
+    from .. import youtube_connect as yc
+    if not request.state.user.is_admin:
+        return _forbidden("Só o administrador liga as contas.")
+    if conta not in accounts() or accounts()[conta].platform != "youtube":
+        return _forbidden("Conta YouTube desconhecida.")
+    if not yc.configured():
+        return RedirectResponse("/contas?erro=Primeiro+preencha+o+Client+ID+e+o+Client+secret+do+YouTube+em+⚙+Configurar", 303)
+    state = secrets.token_urlsafe(24)
+    r = RedirectResponse(yc.login_url(_base_url(request) + "/contas/youtube/callback", state), 303)
+    r.set_cookie("yt_state", f"{state}|{conta}", max_age=900, httponly=True, samesite="lax",
+                 secure=os.environ.get("DASHBOARD_HTTPS", "") == "1")
+    return r
+
+
+@app.get("/contas/youtube/callback")
+def youtube_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    from urllib.parse import quote
+    from .. import envfile
+    from .. import youtube_connect as yc
+    if not request.state.user.is_admin:
+        return _forbidden("Só o administrador liga as contas.")
+    if error or not code:
+        return RedirectResponse(f"/contas?erro={quote('A Google não autorizou: ' + (error or 'cancelado'))}", 303)
+    saved_state, _, conta = request.cookies.get("yt_state", "").partition("|")
+    if not state or not hmac.compare_digest(state, saved_state) or conta not in accounts():
+        return RedirectResponse("/contas?erro=Pedido+expirado:+carregue+outra+vez+em+Ligar+o+YouTube", 303)
+    acc = accounts()[conta]
+    try:
+        envfile.set_env(yc.link(acc, yc.exchange(code, _base_url(request) + "/contas/youtube/callback")), root=ROOT)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("youtube callback")
+        from ..redact import redact
+        return RedirectResponse(f"/contas?erro={quote('Não foi possível ligar ' + acc.name + ': ' + redact(str(exc))[:300])}", 303)
+    r = RedirectResponse(f"/contas?msg={quote(acc.name + ' ligado. Os comentários seguem as regras das outras redes da Carretos.')}", 303)
+    r.delete_cookie("yt_state")
+    return r
+
+
 _LEGAL = {
     "privacidade": ("Política de privacidade", [
         "O Carretos Studio é a ferramenta interna da Carretos Group (ANTÓNIO DAVID GROU CARRETO, UNIPESSOAL, LDA) para "
         "criar, agendar e publicar conteúdos nas suas próprias contas de redes sociais e para gerir os comentários e as "
         "mensagens que essas contas recebem.",
         "Que dados tratamos: quando alguém comenta ou envia uma mensagem a uma conta nossa (Facebook, Instagram, "
-        "LinkedIn), recebemos o texto, o nome público ou nome de utilizador, o identificador da conta e a data. Usamos "
+        "LinkedIn, YouTube), recebemos o texto, o nome público ou nome de utilizador, o identificador da conta e a data. Usamos "
         "estes dados só para mostrar o comentário ou a mensagem à nossa equipa e responder (cada resposta é aprovada por "
         "uma pessoa). Não os vendemos e não os usamos para publicidade.",
         "#Prestadores de serviços",
@@ -1248,6 +1297,15 @@ _LEGAL = {
         "aplicações de cada rede social; ao desligar, as chaves dessa conta são apagadas do servidor.",
         "Guardamos os comentários e as mensagens enquanto forem úteis para o atendimento e no máximo 12 meses; depois são "
         "apagados automaticamente.",
+        "#YouTube",
+        "O Carretos Studio usa os Serviços da API do YouTube (YouTube API Services) para publicar vídeos no nosso canal, "
+        "ler e responder aos comentários desse canal e ver as estatísticas dos nossos vídeos. Ao interagir com o nosso "
+        "canal aplicam-se os Termos de Utilização do YouTube (https://www.youtube.com/t/terms) e a Política de "
+        "Privacidade da Google (https://policies.google.com/privacy). Dos comentários guardamos o nome do canal de quem "
+        "comenta, o identificador desse canal, o texto e a data, com as mesmas regras e prazos dos outros comentários. "
+        "A autorização dada ao Carretos Studio pode ser retirada a qualquer momento em "
+        "https://security.google.com/settings/security/permissions; os dados obtidos pela API do YouTube são apagados "
+        "no prazo de 30 dias depois de a autorização ser retirada ou a pedido.",
         "#Eliminação de dados",
         "Pode pedir a eliminação dos seus dados (comentários e mensagens) enviando um email para davidcarreto@carretos.pt "
         "com o assunto \"Eliminar dados\" e a conta ou rede em causa. Apagamos no prazo de 30 dias e confirmamos por "
@@ -1257,8 +1315,8 @@ _LEGAL = {
         "Carretos Studio is the internal tool of Carretos Group (ANTÓNIO DAVID GROU CARRETO, UNIPESSOAL, LDA) to create, "
         "schedule and publish content on its own social media accounts and to manage the comments and messages those "
         "accounts receive.",
-        "Data we process: when someone comments on or messages one of our accounts (Facebook, Instagram, LinkedIn), we "
-        "receive the text, the public name or username, the account ID and the date. We use this data only to show the "
+        "Data we process: when someone comments on or messages one of our accounts (Facebook, Instagram, LinkedIn, "
+        "YouTube), we receive the text, the public name or username, the account ID and the date. We use this data only to show the "
         "comment or message to our team and to reply (every reply is approved by a person). We do not sell it and do not "
         "use it for advertising.",
         "#Service providers",
@@ -1279,6 +1337,14 @@ _LEGAL = {
         "deleted from our server.",
         "We keep comments and messages while useful for customer support, for a maximum of 12 months; after that they are "
         "deleted automatically.",
+        "#YouTube (English)",
+        "Carretos Studio uses YouTube API Services to publish videos on our channel, read and reply to comments on that "
+        "channel and view the statistics of our videos. By interacting with our channel you are bound by the YouTube "
+        "Terms of Service (https://www.youtube.com/t/terms); see also the Google Privacy Policy "
+        "(https://policies.google.com/privacy). From comments we store the commenter's channel name, channel ID, text and "
+        "date, under the same rules and retention as other comments. You can revoke Carretos Studio's access at any time "
+        "at https://security.google.com/settings/security/permissions; data obtained through the YouTube API is deleted "
+        "within 30 days after access is revoked or upon request.",
         "#Data deletion",
         "You can request deletion of your data by emailing davidcarreto@carretos.pt with the subject \"Delete my data\" "
         "and the account or network concerned. We delete it within 30 days and confirm by email. You can also delete your "
@@ -1289,7 +1355,8 @@ _LEGAL = {
         "pessoais protegidas por palavra-passe.",
         "Só publica nas contas de redes sociais da própria Carretos Group, do David Carreto e das marcas do grupo, e "
         "apenas depois de aprovação de um responsável.",
-        "A utilização das redes sociais através do Carretos Studio respeita os termos de cada rede (Meta, LinkedIn e TikTok).",
+        "A utilização das redes sociais através do Carretos Studio respeita os termos de cada rede (Meta, LinkedIn, TikTok e "
+        "YouTube: https://www.youtube.com/t/terms).",
         "Contacto: WhatsApp 211 45 46 46."]),
 }
 
@@ -1303,7 +1370,8 @@ def legal_page(request: Request):
             t = p[1:]
             anchor = {"Eliminação de dados": "eliminacao", "Data deletion": "data-deletion",
                       "Privacy policy (English)": "english",
-                      "Prestadores de serviços": "prestadores", "Service providers": "service-providers"}.get(t, "")
+                      "Prestadores de serviços": "prestadores", "Service providers": "service-providers",
+                      "YouTube": "youtube", "YouTube (English)": "youtube-en"}.get(t, "")
             return f"<h2 id='{anchor}' style='color:#D4AF37;font-size:20px;margin-top:28px'>{_esc(t)}</h2>"
         return f"<p>{_esc(p)}</p>"
     body = "".join(_block(p) for p in paras)
@@ -2059,6 +2127,10 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     # TikTok (ver docs/GUIA_TIKTOK.md)
     ("TIKTOK_CLIENT_KEY", "TikTok · Client key", False),
     ("TIKTOK_CLIENT_SECRET", "TikTok · Client secret", True),
+    ("YT_CLIENT_ID", "YouTube · Client ID (projeto Google Cloud «carretos-studio-youtube»)", False),
+    ("YT_CLIENT_SECRET", "YouTube · Client secret", True),
+    ("YT_PUBLICO", "YouTube · os vídeos saem públicos? (sim só depois de a Google auditar a app; até lá ficam privados)", False),
+    ("YT_COMMENTS_MINUTES", "YouTube · ler os comentários de quantos em quantos minutos (por omissão 15)", False),
     ("TIKTOK_CAPTION_EMAIL", "TikTok · email para onde vão as legendas dos vídeos (rascunhos)", False),
     ("TIKTOK_PULL_FROM_URL", "TikTok · domínio verificado na TikTok? (sim/não; com sim, os vídeos vão pelo endereço público)", False),
     ("TIKTOK_VERIFY_FILE", "TikTok · nome do ficheiro de verificação do domínio (ex.: tiktokAbC123.txt)", False),
@@ -2101,6 +2173,10 @@ KEY_FORMATS = {
     "LINKEDIN_HEADLINE": (_re.compile(r"^[^\n\r\"'=#]{2,120}$"), "texto simples, até 120 caracteres, sem aspas"),
     "TIKTOK_CLIENT_KEY": (_re.compile(r"^[A-Za-z0-9]{10,40}$"), "letras e números, sem espaços"),
     "TIKTOK_CLIENT_SECRET": (_re.compile(r"^[A-Za-z0-9_\-]{16,80}$"), "letras e números, sem espaços"),
+    "YT_CLIENT_ID": (_re.compile(r"^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$"), "termina em .apps.googleusercontent.com"),
+    "YT_CLIENT_SECRET": (_re.compile(r"^[A-Za-z0-9_\-]{20,60}$"), "letras e números, sem espaços"),
+    "YT_PUBLICO": (_re.compile(r"^(sim|não|nao)$", _re.I), "escreva sim ou não"),
+    "YT_COMMENTS_MINUTES": (_re.compile(r"^[0-9]{1,3}$"), "um número de minutos"),
     "TIKTOK_CAPTION_EMAIL": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(,[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),
                              "um email (ou vários separados por vírgula)"),
     "TIKTOK_PULL_FROM_URL": (_re.compile(r"^(sim|não|nao)$", _re.I), "escreva sim ou não"),

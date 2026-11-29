@@ -20,6 +20,9 @@ def get_publisher(acc: Account) -> Publisher:
     if acc.platform == "tiktok":
         from .tiktok import TikTokPublisher
         return TikTokPublisher()
+    if acc.platform == "youtube":
+        from .youtube import YouTubePublisher
+        return YouTubePublisher()
     if acc.platform in ("linkedin_member", "linkedin_org"):
         from .linkedin import LinkedInPublisher
         return LinkedInPublisher()

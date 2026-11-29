@@ -33,6 +33,9 @@ def tester(acc: Account):
         return linkedin_connect.test
     if acc.platform in ("instagram", "facebook_page"):
         return meta_connect.test
+    if acc.platform == "youtube":
+        from . import youtube_connect
+        return youtube_connect.test
     return None
 
 

@@ -80,7 +80,10 @@ def set_meta_on(on: bool, by: str = "") -> None:
 def account_settings(acc_id: str) -> dict:
     """enabled: responder (ou propor) nesta conta; mode: "propor" (eu aprovo) ou "auto" (responde sozinho)."""
     # regra do David: todos os comentários vão ao Telegram e nada é publicado sem aprovação
-    return {"enabled": True, "private": True, "mode": "propor", **(settings().get(acc_id) or {})}
+    base = {"enabled": True, "private": True, "mode": "propor"}
+    if acc_id.startswith("yt_"):                    # YouTube: mesmas regras das redes da Carretos (decisão 29/11/2026)
+        base.update(mode="simples", limit=50)
+    return {**base, **(settings().get(acc_id) or {})}
 
 
 def save_account_settings(acc_id: str, **fields) -> None:
@@ -92,7 +95,7 @@ def save_account_settings(acc_id: str, **fields) -> None:
 
 def eligible_accounts() -> list[Account]:
     return [a for a in accounts().values()
-            if a.platform in ("instagram", "facebook_page", "linkedin_org") and a.has_credentials]
+            if a.platform in ("instagram", "facebook_page", "linkedin_org", "youtube") and a.has_credentials]
 
 
 # ------------------------------------------------------------------ respostas fixas (candidaturas e parcerias)
@@ -140,7 +143,7 @@ def has_contacts(text: str) -> bool:
                 or re.search(r"\b2\d(?:[\s.-]?\d){7}\b", t))
 
 
-NETWORK_NAME = {"instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn"}
+NETWORK_NAME = {"instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn", "youtube": "YouTube"}
 
 
 def post_link(row) -> str:
@@ -360,6 +363,9 @@ def answered_elsewhere(acc: Account, row) -> str | None:
     if acc.platform.startswith("linkedin"):
         from .linkedin_inbox import page_reply_text
         return page_reply_text(acc, row["external_id"])
+    if acc.platform == "youtube":
+        from .youtube_inbox import answered_elsewhere as yt_elsewhere
+        return yt_elsewhere(acc, row)
     from .http import request
     from .meta_connect import graph
     token = acc.secret("access_token_env")
@@ -406,6 +412,9 @@ def _previous_replies(context: str, acc_id: str, limit: int = 5) -> list[str]:
 def fetch_post_text(acc: Account, context: str) -> str:
     """Texto da publicação comentada (para a IA perceber o tom: leve ou séria). "" se não der."""
     post = (context or "").split("|", 1)[0]
+    if acc.platform == "youtube" and post:
+        from .youtube_inbox import video_text
+        return video_text(acc, {"context": context, "external_id": ""})
     if not post or acc.platform not in ("facebook_page", "instagram"):
         return ""
     from .http import request
@@ -548,6 +557,7 @@ def personalize(acc: Account, kind: str, author: str, res: dict) -> dict:
     (Facebook: a API deixa uma Página mencionar outras Páginas, não pessoas; por isso usa-se o primeiro nome.)"""
     if res.get("intent") == "spam" or not res.get("reply"):
         return {**res, "reply": "", "private_reply": ""}
+    at_handle = (author or "").strip().startswith("@")
     author = (author or "").strip().lstrip("@")
     if acc.platform == "instagram" and author:
         body = _re.sub(rf"^\s*@{_re.escape(author)}\b[\s,:]*", "", res["reply"], flags=_re.I)
@@ -559,7 +569,12 @@ def personalize(acc: Account, kind: str, author: str, res: dict) -> dict:
         res["reply"] = _GREETING.sub("", res["reply"], count=1)
         res["reply"] = res["reply"][:1].upper() + res["reply"][1:]
         hello = _hello(res.get("lang"))
-    elif acc.platform == "facebook_page":
+    elif acc.platform == "youtube" and kind == "comment" and at_handle and author:
+        hello = _hello(res.get("lang"))
+        body = _re.sub(rf"^\s*@{_re.escape(author)}\b[\s,:]*", "", res["reply"], flags=_re.I)
+        body = _GREETING.sub("", body, count=1)
+        res["reply"] = f"@{author} {body[:1].upper() + body[1:]}".strip()
+    elif acc.platform in ("facebook_page", "youtube"):
         name = first_name(author)
         hello = _hello(res.get("lang"), name)
         if kind == "comment":
@@ -755,7 +770,7 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
                       now() if status == "respondido" else None, via, reply_id, item_id))
     if auto_sent:
         _notify_auto(acc, row, res, item_id, deletable=bool(reply_id) and row["kind"] == "comment"
-                     and not acc.platform.startswith("linkedin"))
+                     and acc.platform in ("facebook_page", "instagram", "youtube"))
     elif status == "ignorado" and res.get("categoria") == "spam" and mode in ("simples", "auto"):
         _notify_spam(acc, row, item_id)
     else:
@@ -815,6 +830,9 @@ def comment_exists(acc: Account, row) -> bool | None:
         if acc.platform.startswith("linkedin"):
             from .linkedin_inbox import comment_exists as li_exists
             return li_exists(acc, row["external_id"], row["context"] or "")
+        if acc.platform == "youtube":
+            from .youtube_inbox import comment_exists as yt_exists
+            return yt_exists(acc, row)
         from .http import ApiError, request
         from .meta_connect import graph
         try:
@@ -865,6 +883,9 @@ def _send(acc: Account, row, res: dict) -> str:
         from .linkedin_inbox import reply as li_reply
         ctx = row["context"] or ""
         return li_reply(acc, row["external_id"], res["reply"], parent=ctx.split("|", 1)[1] if "|" in ctx else "") or ""
+    if acc.platform == "youtube":
+        from .youtube_inbox import reply as yt_reply
+        return yt_reply(acc, row, res["reply"])
     from .http import request
     from .meta_connect import graph
     token = acc.secret("access_token_env")
@@ -898,9 +919,13 @@ def delete_reply(item_id: int, user_name: str = "") -> None:
     if not row or row["status"] != "respondido" or not row["reply_id"]:
         raise ValueError("Não há resposta publicada que se possa apagar.")
     acc = accounts().get(row["account_id"])
-    if not acc or row["kind"] != "comment" or acc.platform not in ("facebook_page", "instagram"):
+    if not acc or row["kind"] != "comment" or acc.platform not in ("facebook_page", "instagram", "youtube"):
         raise ValueError("Esta resposta não se pode apagar pelo Studio: apague-a na própria rede.")
-    request("DELETE", f"{graph()}/{row['reply_id']}", params={"access_token": acc.secret("access_token_env")})
+    if acc.platform == "youtube":
+        from .youtube_inbox import delete as yt_delete
+        yt_delete(acc, row["reply_id"])
+    else:
+        request("DELETE", f"{graph()}/{row['reply_id']}", params={"access_token": acc.secret("access_token_env")})
     with connect() as conn:
         conn.execute("UPDATE inbox SET status='retirado', note=? WHERE id=?",
                      (f"resposta apagada por {user_name or '?'} em {now()[:16].replace('T', ' ')}", item_id))
@@ -957,6 +982,9 @@ def _view_link(row, item_id: int) -> str:
         return f"https://www.facebook.com/{row['external_id']}"
     if row["network"] == "linkedin":
         return post_link(row)
+    if row["network"] == "youtube":
+        from .youtube_inbox import view_link
+        return view_link(row)
     return dashboard_url(f"/mensagens/item/{item_id}")
 
 

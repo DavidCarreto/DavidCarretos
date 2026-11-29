@@ -51,6 +51,20 @@
  <p class="muted" style="font-size:12px;margin:6px 0 0">Na app em developers.tiktok.com pode retirar o "Direct Post" e o scope <code>video.publish</code>: já não são usados.</p>
  <p class="muted" style="font-size:12px;margin:8px 0 0">Endereço de retorno: <code>{{ tt.redirect }}</code></p>
 </div>
+
+<div class="card">
+ <b>▶ YouTube</b>
+ {% if not yt.configured %}
+  <p class="muted" style="font-size:13px">Primeiro crie o projeto Google Cloud <b>carretos-studio-youtube</b> (nunca o carretos-reviews) e preencha o
+  <b>Client ID</b> e o <b>Client secret</b> em <a class="gold" href="/configurar">⚙ Configurar</a> (guia: <code>docs/YOUTUBE.md</code>).</p>
+ {% else %}
+  <p class="muted" style="font-size:13px;margin:4px 0 6px">Canal da Carretos Group: Shorts e vídeos, comentários (mesmas regras das outras redes da
+  Carretos) e métricas. Ligue com a conta Google dona do canal.</p>
+ {% endif %}
+ {% if not yt.public %}<p class="fmt-line ajustar" style="margin:4px 0 0">ℹ Até a Google auditar a app, os vídeos enviados pelo Studio ficam
+ <b>privados</b>: chega um aviso no Telegram para os tornar públicos no YouTube Studio.</p>{% endif %}
+ <p class="muted" style="font-size:12px;margin:8px 0 0">Endereço de retorno: <code>{{ yt.redirect }}</code></p>
+</div>
 </div>
 
 <form method="post" action="/contas/verificar" style="margin:0 0 12px"><button class="btn">🩺 Verificar todas as ligações agora</button>
@@ -69,7 +83,7 @@
   {% if a.mode == 'draft' %}<span class="pill" style="color:#25F4EE;border-color:#25F4EE">Rascunhos no TikTok</span> <span class="muted" style="font-size:12px">Vai para os rascunhos da app TikTok; publica-se lá.</span>
   {% elif a.assist_reason %}<span class="pill" style="color:#a371f7;border-color:#a371f7">Modo assistido</span> <span class="muted" style="font-size:12px">{{ a.assist_reason }}</span>
   {% elif not a.has_credentials %}<span class="pill" style="color:#7d8590;border-color:#7d8590">Por ligar</span>
-   {% if a.platform == 'youtube' %}<span class="muted" style="font-size:12px">YouTube: ligação numa próxima fase.</span>
+   {% if a.platform == 'youtube' %}<span class="muted" style="font-size:12px">Use "▶ Ligar o YouTube" abaixo.</span>
    {% elif a.platform == 'linkedin_member' %}<span class="muted" style="font-size:12px">Use "Ligar o perfil pessoal" acima.</span>{% endif %}
   {% endif %}
  </div>
@@ -78,10 +92,13 @@
    <button class="btn" formaction="/contas/{{ a.id }}/testar">Testar</button>
    {% if a.platform == 'tiktok' %}<button class="btn" formaction="/contas/{{ a.id }}/tiktok-teste" onclick="return confirm('Enviar um vídeo curto e um carrossel de 2 fotos de TESTE para os rascunhos do TikTok de {{ a.name }}?')">Testar envio de rascunho</button>
    <a class="btn" href="/contas/tiktok/ligar?conta={{ a.id }}">Voltar a ligar</a>{% endif %}
+   {% if a.platform == 'youtube' %}<a class="btn" href="/contas/youtube/ligar?conta={{ a.id }}">Voltar a ligar</a>{% endif %}
    <button class="btn red" formaction="/contas/{{ a.id }}/desligar" onclick="return confirm('Desligar {{ a.name }}? Deixa de publicar automaticamente.')">Desligar</button>
   {% elif it.meta and a.platform != 'facebook_profile' %}
    {% if it.options %}<select name="acc_{{ a.id }}"><option value="">— escolher —</option>{% for o in it.options %}<option value="{{ o.value }}" {{ 'selected' if o.value == it.suggest }}>{{ o.label }}</option>{% endfor %}</select>
    {% elif found.at %}<span class="muted" style="font-size:12px">{{ 'Nenhum Instagram profissional autorizado com este nome.' if a.platform == 'instagram' else 'Nenhuma Página autorizada.' }}</span>{% endif %}
+  {% elif a.platform == 'youtube' and yt.configured %}
+   <a class="btn gold" href="/contas/youtube/ligar?conta={{ a.id }}">▶ Ligar o YouTube</a>
   {% elif a.platform == 'tiktok' and tt.configured %}
    <a class="btn gold" href="/contas/tiktok/ligar?conta={{ a.id }}">♪ Ligar esta conta</a>
   {% elif a.platform == 'linkedin_org' and li.org and li.saved.orgs %}
