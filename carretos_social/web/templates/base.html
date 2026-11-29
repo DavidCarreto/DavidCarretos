@@ -17,7 +17,7 @@
 {% for e in expiring %}<br>{{ e.name }}: {{ 'expirou a ' ~ e.until if e.days < 0 else 'expira a ' ~ e.until ~ ' (faltam ' ~ e.days ~ ' dias)' }}{% endfor %}
 <br><a class="gold" href="/contas">Voltar a ligar em Contas</a></div>{% endif %}{% block body %}{% endblock %}</main><script>
 /* Confirmação dentro da página (sem a janela do browser, que bloqueia o Claude no Chrome): 1.º clique mostra a
-   pergunta e arma o botão; 2.º clique (em 10 s) confirma. */
+   pergunta e arma o botão; 2.º clique (em 30 s) confirma. */
 (function () {
   function arm(el, btn) {
     if (el.dataset.armed === "1") return true;
@@ -28,7 +28,7 @@
     note.textContent = "⚠ " + el.dataset.confirm + " Carregue outra vez para confirmar.";
     (btn || el).insertAdjacentElement("afterend", note);
     if (btn) { btn.dataset.label = btn.textContent; btn.textContent = "✓ Confirmar"; }
-    setTimeout(() => { el.dataset.armed = ""; note.remove(); if (btn && btn.dataset.label) btn.textContent = btn.dataset.label; }, 10000);
+    setTimeout(() => { el.dataset.armed = ""; note.remove(); if (btn && btn.dataset.label) btn.textContent = btn.dataset.label; }, 30000);
     return false;
   }
   document.addEventListener("click", e => {
