@@ -2670,7 +2670,7 @@ def test_personal_page_no_direct_and_daily_summary(monkeypatch, tmp_path, client
         "intent": "outro", "categoria": "contacto_pessoal", "confianca": "alta", "lang": "pt",
         "reply": "Obrigado pelo convite! Envia-me mensagem por Direct e falamos 👊"})
     r = inbox.compose(accounts()["fb_davidpagina"], "comment", "Entrevista na rádio?", "Rui Costa")
-    assert "Direct" not in r["reply"] and "por mensagem privada" in r["reply"]
+    assert "Direct" not in r["reply"] and "pelo Messenger" in r["reply"]
     r = inbox.compose(accounts()["ig_davidcarreto"], "comment", "Entrevista na rádio?", "rui")
     assert "por Direct" in r["reply"]
     monkeypatch.setattr(ai, "inbox_reply", lambda acc, kind, text, author, wa, **k: {
@@ -2696,3 +2696,17 @@ def test_personal_page_no_direct_and_daily_summary(monkeypatch, tmp_path, client
     _login(client, "david", "segredo123")
     page = client.get("/configurar").text
     assert "Sim, atualizar agora" in page and "Atualizar o Carretos Studio agora?" not in page   # sem janela do browser
+
+
+def test_personal_invite_never_email(monkeypatch, tmp_path):
+    from carretos_social import inbox
+    import carretos_social.config as cfg
+    from carretos_social.config import accounts
+    from carretos_social.content import ai
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(ai, "inbox_reply", lambda acc, kind, text, author, wa, **k: {
+        "intent": "outro", "categoria": "contacto_pessoal", "confianca": "alta", "lang": "pt", "alert": True,
+        "reply": "Envia-me os detalhes para davidcarreto@carretos.pt e vejo com atenção"})
+    r = inbox.compose(accounts()["ig_davidcarreto"], "comment", "Entrevista na rádio?", "rui")
+    assert "@carretos.pt" not in r["reply"] and "Envia-me mensagem por Direct" in r["reply"]

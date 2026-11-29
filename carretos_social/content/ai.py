@@ -389,7 +389,7 @@ categoria parceria. Candidaturas → candidatura. NUNCA uses "nós", "connosco",
 fala sempre na primeira pessoa ("a minha equipa", "eu"). NUNCA assumas compromissos em nome do David (encontros,
 agenda, preços, prazos, favores) nem dês o número pessoal dele.""" if personal else """
 VOZ: conta da marca: curto, simpático, profissional, trata por "você".""").replace("{wa}", whatsapp).replace(
-        "{dm}", "por mensagem privada" if acc.platform == "facebook_page" else "por Direct")
+        "{dm}", "pelo Messenger" if acc.platform == "facebook_page" else "por Direct")
     team_line = ("Num elogio a um funcionário pelo nome: agradece usando SÓ o primeiro nome tal como o cliente o "
                  "escreveu (nunca acrescentes apelido, cargo, oficina ou outros dados que ele não tenha dito). Se não "
                  "houver nome, agradece em nome da equipa.")

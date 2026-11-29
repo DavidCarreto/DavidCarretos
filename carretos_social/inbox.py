@@ -504,10 +504,14 @@ def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str
             res["reply"] = f"{res['reply']} {wa}"
         elif wants_wa and "wa.me/" in res["reply"] and "?text=" not in res["reply"] and "wa.me/" in wa:
             res["reply"] = _re.sub(r"https?://wa\.me/\S+", wa, res["reply"], count=1)
+    if personal and cat == "contacto_pessoal" and (not res["reply"] or "@" in res["reply"].replace(f"@{author}", "")
+                                                   or "mensagem" not in res["reply"].lower()):
+        # convites/media nas redes pessoais: sempre "manda-me mensagem", nunca um email
+        res["reply"] = "Obrigado pelo convite! Envia-me mensagem por Direct e falamos 👊"
     if personal and acc.platform == "facebook_page" and res["reply"]:
         # Página do Facebook: «Direct» é do Instagram; aqui é mensagem privada (Messenger)
-        res["reply"] = _re.sub(r"\b(?:pelo|por|no|via) Direct\b", "por mensagem privada", res["reply"], flags=_re.I)
-        res["reply"] = _re.sub(r"\bDirect\b", "mensagem privada", res["reply"])
+        res["reply"] = _re.sub(r"\b(?:pelo|por|no|via) Direct\b", "pelo Messenger", res["reply"], flags=_re.I)
+        res["reply"] = _re.sub(r"\bDirect\b", "Messenger", res["reply"])
     if personal and cat == "contacto_pessoal" and res["reply"] and acc.platform == "facebook_page" \
             and "m.me/" not in res["reply"] and acc.secret("page_id_env"):
         res["reply"] = f"{res['reply']} https://m.me/{acc.secret('page_id_env')}"   # Página: link para o Messenger
@@ -999,9 +1003,9 @@ def _notify_auto(acc: Account, row, res: dict, item_id: int, deletable: bool) ->
     from .routine import dashboard_url
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
     cat = res.get("categoria") or ""
-    serious = cat in SERIOUS or bool(res.get("alert"))
-    head = (f"⚠️ Reclamação/assunto sensível · respondido sozinho com o WhatsApp · {acc.name} ({rede})" if serious
-            else f"📨 Convite/assunto pessoal · respondido sozinho · {acc.name} ({rede})" if cat == "contacto_pessoal"
+    serious = cat in SERIOUS or (bool(res.get("alert")) and cat != "contacto_pessoal")
+    head = (f"📨 Convite/assunto pessoal · respondido sozinho · {acc.name} ({rede})" if cat == "contacto_pessoal"
+            else f"⚠️ Reclamação/assunto sensível · respondido sozinho com o WhatsApp · {acc.name} ({rede})" if serious
             else f"🤖 Respondido sozinho · {acc.name} ({rede})")
     lines = [head, f"Quem: {_who(row)}", f"{'Comentário' if row['kind'] == 'comment' else 'Mensagem'}: "
              f"«{(row['text'] or '')[:400]}»", f"Categoria: {CATEGORIES.get(cat, ('', cat))[1]}",
