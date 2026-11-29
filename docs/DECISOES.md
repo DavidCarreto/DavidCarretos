@@ -19,3 +19,12 @@
 - Directs do Instagram: responder na app do Instagram / Meta Business Suite, com resposta instantânea para o WhatsApp.
 - O David não quer ser Fornecedor de Tecnologia (irreversível). Interruptor geral em Mensagens para desligar o
   Facebook/Instagram no Studio.
+
+## 29/11/2026 · Respostas automáticas ligadas («Responder sozinho ao simples»)
+- As 9 contas estão no modo novo, com limite de 50 por dia: as 7 da Carretos (Carretos Group IG/FB/LinkedIn,
+  AURON IG/FB, Carreto Clips IG/FB) e as 2 pessoais do David (Instagram @davidcarretos e Página «David Carreto
+  Especialista Mercedes»). Ativadas pelo David a 29/11/2026.
+- Mensagens privadas das redes pessoais: só aviso no Telegram, sem resposta (em qualquer modo).
+- Resumo diário das respostas automáticas no Telegram às 21:30 nos 2 primeiros dias (29 e 30/11/2026).
+- Oficinas: 5 (Almada, Cacém, Lisboa, Mafra, Santarém) + Coimbra em franchising. Sem lista de nomes da equipa.
+- Ofensas/spam: sem resposta, registadas e com aviso no Telegram.
