@@ -1282,7 +1282,7 @@ def youtube_test_delete(request: Request, acc_id: str):
 
 # ---------------- YouTube (projeto Google Cloud próprio: carretos-studio-youtube)
 @app.get("/contas/youtube/ligar")
-def youtube_login(request: Request, conta: str = "yt_carretosgroup"):
+def youtube_login(request: Request, conta: str = "yt_carretosgroup", demo: str = "", email: str = ""):
     from .. import youtube_connect as yc
     if not request.state.user.is_admin:
         return _forbidden("Só o administrador liga as contas.")
@@ -1291,7 +1291,23 @@ def youtube_login(request: Request, conta: str = "yt_carretosgroup"):
     if not yc.configured():
         return RedirectResponse("/contas?erro=Primeiro+preencha+o+Client+ID+e+o+Client+secret+do+YouTube+em+⚙+Configurar", 303)
     state = secrets.token_urlsafe(24)
-    r = RedirectResponse(yc.login_url(_base_url(request) + "/contas/youtube/callback", state), 303)
+    hint = email.strip() if users.valid_email(email) else ""
+    url = yc.login_url(_base_url(request) + "/contas/youtube/callback", state, english=bool(demo), hint=hint)
+    if demo:
+        # página de preparação para o vídeo da verificação: mostra o endereço da Google (com o client_id) em letra
+        # grande, porque a gravação do browser não apanha a barra de endereço
+        r = HTMLResponse(
+            "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+            "<body style='background:#000;color:#eee;font:18px/1.6 system-ui;max-width:1100px;margin:0 auto;padding:24px'>"
+            "<h2 style='color:#D4AF37'>Connect YouTube · Carretos Studio</h2>"
+            "<p>Google OAuth request (client ID of the app «Carretos Studio», project carretos-studio-youtube):</p>"
+            f"<p style='word-break:break-all;background:#111;padding:12px;border:1px solid #333;font:15px monospace'>{_esc(url)}</p>"
+            f"<p><b>client_id</b> = {_esc(os.environ.get('YT_CLIENT_ID', ''))}<br><b>scopes</b> = youtube.upload · "
+            "youtube.force-ssl · yt-analytics.readonly</p>"
+            f"<p><a href='{_esc(url)}' style='display:inline-block;background:#D4AF37;color:#000;padding:12px 20px;"
+            "border-radius:8px;text-decoration:none;font-weight:700'>Continue to Google ›</a></p></body>")
+    else:
+        r = RedirectResponse(url, 303)
     r.set_cookie("yt_state", f"{state}|{conta}", max_age=900, httponly=True, samesite="lax",
                  secure=os.environ.get("DASHBOARD_HTTPS", "") == "1")
     return r

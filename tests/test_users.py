@@ -2987,3 +2987,13 @@ def test_policy_only_when_age_or_km_and_inpage_confirm(client, monkeypatch, tmp_
     _setup_admin(client)
     _login(client, "david", "segredo123")
     assert "confirm(" not in client.get("/equipa").text and "data-confirm" in client.get("/contas").text
+
+
+def test_youtube_demo_connect_page(client, monkeypatch):
+    monkeypatch.setenv("YT_CLIENT_ID", "123-abc.apps.googleusercontent.com"); monkeypatch.setenv("YT_CLIENT_SECRET", "s" * 24)
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    r = client.get("/contas/youtube/ligar?conta=yt_carretosgroup&demo=1&email=canal@exemplo.pt", follow_redirects=False)
+    assert r.status_code == 200 and "client_id=123-abc.apps.googleusercontent.com" in r.text
+    assert "hl=en" in r.text and "login_hint=canal%40exemplo.pt" in r.text and "Continue to Google" in r.text
+    assert client.get("/contas/youtube/ligar?conta=yt_carretosgroup", follow_redirects=False).status_code == 303

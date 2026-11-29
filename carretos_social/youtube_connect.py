@@ -42,11 +42,17 @@ def public_uploads() -> bool:
     return os.environ.get("YT_PUBLICO", "").strip().lower() in ("sim", "s", "yes", "1", "true")
 
 
-def login_url(redirect_uri: str, state: str) -> str:
-    return AUTH + "?" + urlencode({
-        "client_id": os.environ["YT_CLIENT_ID"], "redirect_uri": redirect_uri, "response_type": "code",
-        "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true",
-        "state": state})
+def login_url(redirect_uri: str, state: str, english: bool = False, hint: str = "") -> str:
+    """english: ecrã da Google em inglês (vídeo da verificação); hint: conta Google já escolhida (sem a lista de
+    contas, para não aparecerem emails de outras pessoas na gravação)."""
+    q = {"client_id": os.environ["YT_CLIENT_ID"], "redirect_uri": redirect_uri, "response_type": "code",
+         "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true",
+         "state": state}
+    if english:
+        q["hl"] = "en"
+    if hint:
+        q["login_hint"] = hint
+    return AUTH + "?" + urlencode(q)
 
 
 def _token(data: dict) -> dict:
