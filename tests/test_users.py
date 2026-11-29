@@ -2759,3 +2759,22 @@ def test_reply_permission_is_separate(client, monkeypatch):
     u = users.load(uid)
     assert u.can_see("fb_carretosgroup") and not u.can_create("fb_carretosgroup")
     assert users.summary(u) == "Só ver em 1 conta · Responder em 1 conta"
+
+
+def test_delete_user(client):
+    from carretos_social.web import users
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    uid = users.create("tiago", "Tiago", "senha-tiago-1")
+    users.set_account_perms(uid, {"fb_carretosgroup": {"responder"}})
+    assert "Apagar utilizador" in client.get(f"/equipa/{uid}/acessos").text
+    r = client.post(f"/equipa/{uid}", data={"action": "apagar"}, follow_redirects=False)
+    assert r.status_code == 303 and "apagado" in r.headers["location"] and users.load(uid) is None
+    assert users.authenticate("tiago", "senha-tiago-1") is None
+    david = users.authenticate("david", "segredo123").id
+    assert client.post(f"/equipa/{david}", data={"action": "apagar"}).status_code == 403   # nem a si nem o dono
+    other = users.create("rui", "Rui", "senha-rui-12")
+    users.set_admin(other, True)
+    _login(client, "rui", "senha-rui-12")
+    assert client.post(f"/equipa/{david}", data={"action": "apagar"}).status_code == 403   # o dono nunca
+    assert "Apagar utilizador" not in client.get(f"/equipa/{david}/acessos").text

@@ -216,6 +216,25 @@ def set_password(user_id: int, password: str, must_change: bool = False) -> None
                      (hash_pw(password), int(must_change), user_id))
 
 
+def delete(user_id: int) -> str:
+    """Apaga o utilizador (e as suas permissões e códigos de reposição). As publicações e respostas que ele
+    criou/aprovou ficam, com «utilizador apagado» no histórico. Nunca apaga o dono nem o último com acesso total.
+    Devolve o nome apagado."""
+    if user_id == owner_id():
+        raise OwnerError("O dono não pode ser apagado.")
+    with connect() as conn:
+        r = conn.execute("SELECT name, username, is_admin FROM users WHERE id=?", (user_id,)).fetchone()
+        if not r:
+            raise ValueError("Esse utilizador já não existe.")
+        if r["is_admin"] and not conn.execute("SELECT COUNT(*) FROM users WHERE is_admin=1 AND active=1 AND id<>?",
+                                              (user_id,)).fetchone()[0]:
+            raise ValueError("Tem de ficar pelo menos um utilizador com acesso total.")
+        conn.execute("DELETE FROM user_accounts WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM password_resets WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM users WHERE id=?", (user_id,))
+    return r["name"] or r["username"]
+
+
 def set_active(user_id: int, active: bool) -> None:
     if not active and user_id == owner_id():
         raise OwnerError("O dono não pode ser desativado.")

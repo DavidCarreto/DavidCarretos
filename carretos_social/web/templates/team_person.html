@@ -69,5 +69,15 @@ document.querySelectorAll('input.all').forEach(a => a.addEventListener('change',
  {% if p.active %}<button class="btn" name="action" value="senha">Repor palavra-passe</button>
  <button class="btn red" name="action" value="desativar" onclick="return confirm('Desativar esta pessoa? Deixa de conseguir entrar.')">Desativar</button>
  {% else %}<button class="btn" name="action" value="ativar">Reativar</button>{% endif %}
- </form></div>{% endif %}
+ </form>
+ <div style="margin-top:10px">
+  <button type="button" class="btn red" id="del-ask" onclick="document.getElementById('del-confirm').style.display='block';this.style.display='none'">🗑 Apagar utilizador</button>
+  <form method="post" action="/equipa/{{ p.id }}" id="del-confirm" style="display:none" class="kb-form">
+   <p style="margin:0 0 6px">Apagar <b>{{ p.name }}</b> de vez? Deixa de conseguir entrar e as permissões são apagadas. As publicações e
+   respostas que criou ou aprovou ficam no histórico. <b>Não se pode desfazer.</b> (Para tirar o acesso só por um tempo, use «Desativar».)</p>
+   <button class="btn red" name="action" value="apagar">✓ Sim, apagar</button>
+   <button type="button" class="btn" onclick="document.getElementById('del-confirm').style.display='none';document.getElementById('del-ask').style.display=''">Cancelar</button>
+  </form>
+ </div>
+</div>{% endif %}
 {% endblock %}

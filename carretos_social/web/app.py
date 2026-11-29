@@ -1923,6 +1923,15 @@ async def team_update(request: Request, uid: int):
     form = await request.form()
     action = form.get("action", "")
     target = users.load(uid)
+    if action == "apagar":
+        if uid == me.id:
+            return _forbidden("Não se pode apagar a si próprio.")
+        try:
+            name = users.delete(uid)
+        except ValueError as exc:
+            return _forbidden(str(exc))
+        from urllib.parse import quote
+        return RedirectResponse(f"/equipa?msg=apagado&quem={quote(name)}", 303)
     if uid == users.owner_id() and uid != me.id and action in ("senha", "desativar", "total_off", "email"):
         return _forbidden("O dono do Carretos Studio só pode ser alterado por ele próprio.")
     if action == "senha":
