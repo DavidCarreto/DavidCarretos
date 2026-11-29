@@ -1987,7 +1987,6 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("PARCERIAS_AVISOS_EMAILS", "Respostas · avisos de parcerias por email (separados por vírgula; davidcarreto@carretos.pt e marcia.palmeirao@carretos.pt por omissão)", False),
     ("LINKEDIN_EMAILS_MINUTES", "LinkedIn · ler a caixa dos avisos de mensagens de quantos em quantos minutos (10 por omissão; não gasta pedidos do LinkedIn)", False),
     ("LINKEDIN_EMAILS_ATIVO", "LinkedIn · avisar no Telegram as mensagens privadas (pelos emails do LinkedIn reencaminhados)? (sim/não)", False),
-    ("EQUIPA_NOMES", "Respostas automáticas · primeiros nomes da equipa das oficinas, separados por vírgulas (para agradecer elogios pelo nome; vazio = agradecimento genérico)", False),
     ("LINKEDIN_EMAILS_CAIXA", "Microsoft 365 · caixa que recebe os emails do LinkedIn (ex.: studio@carretos.pt)", False),
     ("MS_TENANT_ID", "Microsoft 365 · ID do diretório (inquilino) da app \"Carretos Studio\"", False),
     ("MS_CLIENT_ID", "Microsoft 365 · ID da aplicação (cliente) da app \"Carretos Studio\"", False),

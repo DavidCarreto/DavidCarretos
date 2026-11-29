@@ -104,12 +104,6 @@ def whatsapp_target(acc: Account, kind: str, base_link: str) -> str:
     return f"https://wa.me/{digits}?text={quote(msg)}"
 
 
-# ------------------------------------------------------------------ equipa (para os elogios)
-def team_names() -> list[str]:
-    raw = os.environ.get("EQUIPA_NOMES", "")
-    return [n.strip() for n in raw.replace(";", ",").split(",") if n.strip()]
-
-
 # ------------------------------------------------------------------ limite diário
 def daily_limit(settings: dict) -> int:
     try:
@@ -156,6 +150,9 @@ def decide(acc: Account, kind: str, res: dict, *, limit_reached: bool = False) -
     if limit_reached:
         return "aprovacao", "limite diário de respostas automáticas atingido"
     return "auto", CATEGORIES[cat][1]
+
+
+# (sem lista de nomes da equipa, por decisão do David: a resposta usa o primeiro nome que o cliente escreveu)
 
 
 # exemplos do ponto 10 (página «Testar respostas»): (texto, publicação, grupo esperado)

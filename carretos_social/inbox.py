@@ -439,7 +439,7 @@ def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str
     """Classificação + resposta (IA; sem chave ou com erro: categoria «incerto», que fica para aprovação).
     Não envia nada. O WhatsApp vai como NÚMERO nos comentários do Instagram e como LINK com a origem no resto."""
     import random
-    from .autoreply import AUTO, WITH_WHATSAPP, emoji_only, team_names, whatsapp_target
+    from .autoreply import AUTO, WITH_WHATSAPP, emoji_only, whatsapp_target
     from .content.guard import sanitize
     base = whatsapp_link(acc)
     wa = whatsapp_target(acc, kind, base)
@@ -449,7 +449,7 @@ def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str
         try:
             from .content.ai import inbox_reply
             try:
-                res = inbox_reply(acc, kind, text, author, wa, post_text=post_text, avoid=avoid, team=team_names())
+                res = inbox_reply(acc, kind, text, author, wa, post_text=post_text, avoid=avoid)
             except TypeError:                         # versões/simulações antigas sem os parâmetros novos
                 res = inbox_reply(acc, kind, text, author, wa)
         except Exception as exc:  # noqa: BLE001
@@ -731,7 +731,7 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
         _notify_auto(acc, row, res, item_id, deletable=bool(reply_id) and row["kind"] == "comment"
                      and not acc.platform.startswith("linkedin"))
     elif status == "ignorado" and res.get("categoria") == "spam" and mode in ("simples", "auto"):
-        _log_aviso(item_id, acc.name, NETWORK_NAME.get(row["network"] or "", ""), "ofensa/spam (só registado)", True)
+        _notify_spam(acc, row, item_id)
     else:
         _notify(acc, row, res, status, note, contacts, item_id)
     if res.get("categoria") == "elogio_equipa" and status in ("respondido", "proposta"):
@@ -1002,6 +1002,20 @@ def _notify_praise(acc: Account, row, res: dict, item_id: int) -> None:
                     f"Comentário: {link}\n(Para reencaminhar à equipa.)")
     except Exception:  # noqa: BLE001
         pass
+
+
+def _notify_spam(acc: Account, row, item_id: int) -> None:
+    """Ofensa/spam no modo «Responder sozinho ao simples»: sem resposta, fica registado e chega um aviso curto
+    (para apagar na rede, se for preciso)."""
+    from . import notify
+    rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
+    ok, err = True, ""
+    try:
+        notify.send(f"🚫 Ofensa/spam (sem resposta) · {acc.name} ({rede})\nQuem: {_who(row)}\n"
+                    f"«{(row['text'] or '')[:300]}»\nSe quiser, apague ou oculte o comentário na própria rede.")
+    except Exception as exc:  # noqa: BLE001
+        ok, err = False, str(exc)
+    _log_aviso(item_id, acc.name, rede, "ofensa/spam (registado, sem resposta)", ok, err)
 
 
 def _limit_path():

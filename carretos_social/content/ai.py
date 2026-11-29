@@ -367,7 +367,7 @@ INTENTS = ["pergunta", "preco", "marcacao", "elogio", "candidatura", "parceria",
 
 
 def inbox_reply(acc: Account, kind: str, text: str, author: str, whatsapp: str, post_text: str = "",
-                avoid: list[str] | None = None, team: list[str] | None = None) -> dict:
+                avoid: list[str] | None = None) -> dict:
     """Classificação (categorias a–q) e resposta a um comentário ou mensagem. Não envia nada: quem decide o que sai
     sozinho é carretos_social.autoreply.decide (na dúvida, aprovação)."""
     from ..autoreply import CATEGORIES
@@ -385,9 +385,9 @@ equipa ajuda-te já no WhatsApp: {wa}". Assunto pessoal, convite, parceria, medi
 contacto_pessoal e resposta "Envia-me mensagem por Direct" (ou "por mensagem privada"). NUNCA assumas compromissos
 em nome do David (encontros, agenda, preços, prazos, favores) nem dês o número pessoal dele.""" if personal else """
 VOZ: conta da marca: curto, simpático, profissional, trata por "você".""").replace("{wa}", whatsapp)
-    team_line = (f"Nomes da equipa conhecidos: {', '.join(team)}." if team else
-                 "Não há lista de nomes da equipa: num elogio a alguém pelo nome, agradece de forma genérica "
-                 "(\"A equipa agradece 🙌\"), sem repetir o nome desse funcionário.")
+    team_line = ("Num elogio a um funcionário pelo nome: agradece usando SÓ o primeiro nome tal como o cliente o "
+                 "escreveu (nunca acrescentes apelido, cargo, oficina ou outros dados que ele não tenha dito). Se não "
+                 "houver nome, agradece em nome da equipa.")
     prompt = f"""{_account_line(acc)}
 Recebemos este {where} de "{author or 'alguém'}":
 \"\"\"{text[:1500]}\"\"\"
