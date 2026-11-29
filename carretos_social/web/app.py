@@ -1247,16 +1247,18 @@ def youtube_test_delete(request: Request, acc_id: str):
     me = request.state.user
     if not me.is_admin or acc_id not in accounts() or accounts()[acc_id].platform != "youtube":
         return _forbidden()
-    vid = (account_overrides().get(acc_id) or {}).get("yt_test_video")
-    if not vid:
-        return RedirectResponse("/contas?erro=" + quote("Não há Short de teste para apagar."), 303)
+    acc = accounts()[acc_id]
     try:
-        yc.delete_video(accounts()[acc_id], vid)
+        ids = yc.test_videos(acc)            # só vídeos «[TESTE] Carretos Studio» e privados, criados pelo Studio
+        for vid in ids:
+            yc.delete_video(acc, vid)
     except Exception as exc:  # noqa: BLE001
         from ..redact import redact
         return RedirectResponse("/contas?erro=" + quote("Não foi possível apagar o Short de teste: " + redact(str(exc))[:300]), 303)
     save_account_override(acc_id, yt_test_video=None)
-    return RedirectResponse("/contas?msg=" + quote("Short de teste apagado do YouTube."), 303)
+    if not ids:
+        return RedirectResponse("/contas?msg=" + quote("Não há Shorts de teste no canal (nada apagado)."), 303)
+    return RedirectResponse("/contas?msg=" + quote(f"Apagado(s) do YouTube: {len(ids)} Short(s) de teste ({', '.join(ids)})."), 303)
 
 
 # ---------------- YouTube (projeto Google Cloud próprio: carretos-studio-youtube)

@@ -89,15 +89,29 @@ class Account:
         return self.name + ("" if self.connected else " · por ligar")
 
 
-@lru_cache
+_OVERRIDES: dict = {"key": None, "data": {}}
+
+
 def account_overrides() -> dict:
-    """Dados das contas ligadas no dashboard (data/contas.json): handle e estado vindos da Meta, etc."""
+    """Dados das contas ligadas no dashboard (data/contas.json): handle e estado vindos da Meta, etc.
+    Volta a ler o ficheiro quando ele muda (as tarefas em segundo plano e o agendador também o escrevem)."""
     import json
     p = DATA_DIR / "contas.json"
     try:
-        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
-    except (OSError, ValueError):
-        return {}
+        st = p.stat()
+        key = (str(p), st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = (str(p), None, None)
+    if _OVERRIDES["key"] != key:
+        try:
+            data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        except (OSError, ValueError):
+            data = {}
+        _OVERRIDES.update(key=key, data=data)
+    return _OVERRIDES["data"]
+
+
+account_overrides.cache_clear = lambda: _OVERRIDES.update(key=None)      # compatibilidade com o código antigo
 
 
 def save_account_override(account_id: str, **fields) -> None:

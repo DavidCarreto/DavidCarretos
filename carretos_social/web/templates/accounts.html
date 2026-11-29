@@ -93,7 +93,7 @@
    {% if a.platform == 'tiktok' %}<button class="btn" formaction="/contas/{{ a.id }}/tiktok-teste" onclick="return confirm('Enviar um vídeo curto e um carrossel de 2 fotos de TESTE para os rascunhos do TikTok de {{ a.name }}?')">Testar envio de rascunho</button>
    <a class="btn" href="/contas/tiktok/ligar?conta={{ a.id }}">Voltar a ligar</a>{% endif %}
    {% if a.platform == 'youtube' %}<button class="btn" formaction="/contas/{{ a.id }}/youtube-teste">▶ Enviar Short de teste (privado)</button>
-   {% if it.over.yt_test_video %}<button class="btn" formaction="/contas/{{ a.id }}/youtube-teste-apagar">🗑 Apagar o Short de teste</button>{% endif %}
+   <button class="btn" formaction="/contas/{{ a.id }}/youtube-teste-apagar" title="Apaga só os vídeos «[TESTE] Carretos Studio» privados do canal">🗑 Apagar o Short de teste</button>
    <a class="btn" href="/contas/youtube/ligar?conta={{ a.id }}">Voltar a ligar</a>{% endif %}
    <button class="btn red" formaction="/contas/{{ a.id }}/desligar" onclick="return confirm('Desligar {{ a.name }}? Deixa de publicar automaticamente.')">Desligar</button>
   {% elif it.meta and a.platform != 'facebook_profile' %}

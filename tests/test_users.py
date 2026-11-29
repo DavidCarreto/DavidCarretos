@@ -2912,7 +2912,17 @@ def test_youtube_test_short_is_always_private(client, monkeypatch, tmp_path):
         def json(self): return self._d
     def fake(m, u, **k):
         calls.append((m, u, k))
-        return R({}, {"Location": "https://up/s"}) if u == youtube_connect.UPLOAD else R({"id": "T1"})
+        if u == youtube_connect.UPLOAD:
+            return R({}, {"Location": "https://up/s"})
+        if u.endswith("/channels"):
+            return R({"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UU1"}}}]})
+        if u.endswith("/playlistItems"):
+            return R({"items": [{"contentDetails": {"videoId": "T1"}}, {"contentDetails": {"videoId": "REAL"}}]})
+        if u.endswith("/videos") and m == "GET":
+            return R({"items": [{"id": "T1", "snippet": {"title": "[TESTE] Carretos Studio #Shorts"},
+                                 "status": {"privacyStatus": "private"}},
+                                {"id": "REAL", "snippet": {"title": "Revisão Classe C"}, "status": {"privacyStatus": "public"}}]})
+        return R({"id": "T1"})
     monkeypatch.setattr(http, "request", fake)
     v = tmp_path / "t.mp4"; v.write_bytes(b"x")
     acc = accounts()["yt_carretosgroup"]
@@ -2927,4 +2937,10 @@ def test_youtube_test_short_is_always_private(client, monkeypatch, tmp_path):
     page = client.get("/contas").text
     assert "Enviar Short de teste (privado)" in page and "Apagar o Short de teste" in page
     r = client.post("/contas/yt_carretosgroup/youtube-teste-apagar", follow_redirects=False)
-    assert r.status_code == 303 and any(m == "DELETE" and k["params"]["id"] == "T1" for m, u, k in calls)
+    deleted = [k["params"]["id"] for m, u, k in calls if m == "DELETE"]
+    assert r.status_code == 303 and deleted == ["T1"]                      # nunca apaga vídeos reais
+    # o ficheiro das contas escrito por outro processo é relido (sem cache presa)
+    import json as _j
+    (tmp_path / "contas.json").write_text(_j.dumps({"yt_carretosgroup": {"yt_test_video": "NOVO"}}))
+    from carretos_social.config import account_overrides
+    assert account_overrides()["yt_carretosgroup"]["yt_test_video"] == "NOVO"

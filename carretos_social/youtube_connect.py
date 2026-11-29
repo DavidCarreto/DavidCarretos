@@ -126,3 +126,24 @@ def unlink(acc: Account) -> dict[str, str]:
 def delete_video(acc: Account, video_id: str) -> None:
     """Apaga um vídeo do canal (usado só para o Short de TESTE)."""
     _http.request("DELETE", f"{API}/videos", params={"id": video_id}, headers=headers(acc))
+
+
+TEST_TITLE = "[TESTE] Carretos Studio"
+
+
+def test_videos(acc: Account) -> list[str]:
+    """Ids dos Shorts de TESTE do Studio no canal (título «[TESTE] Carretos Studio» e privados). Só estes se apagam."""
+    h = headers(acc)
+    ch = _http.request("GET", f"{API}/channels", headers=h, params={"part": "contentDetails", "mine": "true"}).json()
+    uploads = (((ch.get("items") or [{}])[0].get("contentDetails") or {}).get("relatedPlaylists") or {}).get("uploads")
+    if not uploads:
+        return []
+    items = _http.request("GET", f"{API}/playlistItems", headers=h, params={
+        "part": "contentDetails", "playlistId": uploads, "maxResults": 50}).json().get("items", [])
+    ids = [i["contentDetails"]["videoId"] for i in items]
+    if not ids:
+        return []
+    vids = _http.request("GET", f"{API}/videos", headers=h, params={"part": "snippet,status", "id": ",".join(ids)}
+                         ).json().get("items", [])
+    return [v["id"] for v in vids if (v.get("snippet") or {}).get("title", "").startswith(TEST_TITLE)
+            and (v.get("status") or {}).get("privacyStatus") == "private"]
