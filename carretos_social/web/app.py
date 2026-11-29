@@ -1228,7 +1228,17 @@ _LEGAL = {
         "Que dados tratamos: quando alguém comenta ou envia uma mensagem a uma conta nossa (Facebook, Instagram, "
         "LinkedIn), recebemos o texto, o nome público ou nome de utilizador, o identificador da conta e a data. Usamos "
         "estes dados só para mostrar o comentário ou a mensagem à nossa equipa e responder (cada resposta é aprovada por "
-        "uma pessoa). Não os vendemos, não os partilhamos com terceiros e não os usamos para publicidade.",
+        "uma pessoa). Não os vendemos e não os usamos para publicidade.",
+        "#Prestadores de serviços",
+        "Para funcionar, o Carretos Studio usa estes prestadores, que tratam os dados só por nossa conta e para o fim "
+        "indicado: Hetzner Online GmbH (Alemanha e Finlândia), onde está o nosso servidor e são guardados os dados; "
+        "Anthropic PBC (EUA), o serviço de inteligência artificial que recebe o texto do comentário ou da mensagem (e, "
+        "quando necessário, o nome ou nome de utilizador) para sugerir uma resposta, que é sempre revista por uma pessoa; "
+        "segundo os termos comerciais da Anthropic, estes dados não são usados para treinar modelos; Telegram FZ-LLC "
+        "(Emirados Árabes Unidos e Países Baixos), que entrega à nossa equipa o aviso de cada comentário ou mensagem novo "
+        "(nome ou nome de utilizador, texto e conta); Google LLC (Gmail, EUA), usado para enviar emails internos à nossa "
+        "equipa (por exemplo, avisos de pedidos de parceria, com o nome e o texto do comentário) e para ler os avisos de "
+        "mensagens do LinkedIn. Não partilhamos estes dados com mais ninguém.",
         "Das nossas próprias contas lemos também a lista de Páginas e contas profissionais que gerimos (incluindo as dos "
         "portefólios empresariais), as nossas publicações e as estatísticas agregadas dessas publicações (alcance, "
         "visualizações, gostos, comentários, partilhas), para planear e avaliar os conteúdos.",
@@ -1248,8 +1258,18 @@ _LEGAL = {
         "accounts receive.",
         "Data we process: when someone comments on or messages one of our accounts (Facebook, Instagram, LinkedIn), we "
         "receive the text, the public name or username, the account ID and the date. We use this data only to show the "
-        "comment or message to our team and to reply (every reply is approved by a person). We do not sell or share it "
-        "with third parties and do not use it for advertising.",
+        "comment or message to our team and to reply (every reply is approved by a person). We do not sell it and do not "
+        "use it for advertising.",
+        "#Service providers",
+        "To work, Carretos Studio uses these service providers, which process the data only on our behalf and for the "
+        "stated purpose: Hetzner Online GmbH (Germany and Finland), which hosts our server and stores the data; Anthropic "
+        "PBC (USA), the artificial intelligence service that receives the text of the comment or message (and, when "
+        "needed, the name or username) to suggest a reply, which is always reviewed by a person; under Anthropic's "
+        "commercial terms this data is not used to train models; Telegram FZ-LLC (United Arab Emirates and the "
+        "Netherlands), which delivers to our team the notification of each new comment or message (name or username, "
+        "text and account); Google LLC (Gmail, USA), used to send internal emails to our team (for example, notices of "
+        "partnership requests, with the commenter's name and text) and to read LinkedIn message notifications. We do not "
+        "share this data with anyone else.",
         "From our own accounts we also read the list of Pages and professional accounts we manage (including those in our "
         "business portfolios), our own posts and their aggregated statistics (reach, views, likes, comments, shares), to "
         "plan and evaluate our content.",
@@ -1281,7 +1301,8 @@ def legal_page(request: Request):
         if p.startswith("#"):                       # subtítulo (com âncora: #eliminacao, #data-deletion…)
             t = p[1:]
             anchor = {"Eliminação de dados": "eliminacao", "Data deletion": "data-deletion",
-                      "Privacy policy (English)": "english"}.get(t, "")
+                      "Privacy policy (English)": "english",
+                      "Prestadores de serviços": "prestadores", "Service providers": "service-providers"}.get(t, "")
             return f"<h2 id='{anchor}' style='color:#D4AF37;font-size:20px;margin-top:28px'>{_esc(t)}</h2>"
         return f"<p>{_esc(p)}</p>"
     body = "".join(_block(p) for p in paras)

@@ -169,6 +169,9 @@ na app, ex.: uma conta pessoal secundária) e aprovar as respostas; escolher a c
 
 ## 5. Política de privacidade (APROVADA pelo David a 28/11/2026 e publicada em /privacidade)
 
+> 29/11/2026: acrescentada a secção "Prestadores de serviços" / "Service providers" (Hetzner, Anthropic, Telegram,
+> Google/Gmail), para coincidir com a Manipulação de dados da revisão da Meta. O texto em vigor é o de /privacidade.
+
 **PT**
 1. O Carretos Studio é a ferramenta interna da Carretos Group (ANTÓNIO DAVID GROU CARRETO, UNIPESSOAL, LDA) para criar,
    agendar e publicar conteúdos nas suas próprias contas de redes sociais e para gerir os comentários e as mensagens
@@ -176,7 +179,7 @@ na app, ex.: uma conta pessoal secundária) e aprovar as respostas; escolher a c
 2. Que dados tratamos: quando alguém comenta ou envia uma mensagem a uma conta nossa (Facebook, Instagram, LinkedIn),
    recebemos o texto, o nome público ou nome de utilizador, o identificador da conta e a data. Usamos estes dados só
    para mostrar o comentário/mensagem à nossa equipa e responder (cada resposta é aprovada por uma pessoa). Não os
-   vendemos, não os partilhamos com terceiros e não os usamos para publicidade.
+   vendemos e não os usamos para publicidade (prestadores: ver /privacidade#prestadores).
 3. As autorizações das redes sociais (chaves de acesso) ficam guardadas só no nosso servidor e não são partilhadas.
 4. Guardamos os comentários e mensagens enquanto forem úteis para o atendimento e no máximo 12 meses.
 5. Eliminação de dados: pode pedir a eliminação dos seus dados (comentários/mensagens) enviando um email para

@@ -2492,3 +2492,11 @@ def test_sender_name_profile_then_participants(client, monkeypatch, tmp_path):
     assert inbox.sender_name(acc, "psid9") == "Flávia M." and len(calls) == n      # cache
     monkeypatch.setattr(http, "request", lambda m, u, **k: R({"name": "Rui Costa"}))
     assert inbox.sender_name(acc, "psid10") == "Rui Costa"
+
+
+def test_privacy_lists_service_providers(client):
+    page = client.get("/privacidade").text
+    for name in ("Hetzner", "Anthropic", "Telegram", "Google LLC"):
+        assert page.count(name) >= 2                                     # PT e EN
+    assert "id='prestadores'" in page and "id='service-providers'" in page
+    assert "não os partilhamos com terceiros" not in page and "share it with third parties" not in page
