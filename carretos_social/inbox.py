@@ -863,11 +863,17 @@ def mark_deleted(item_id: int, acc: Account, row) -> None:
 RETENTION_DAYS = 365      # política de privacidade: comentários e mensagens guardados no máximo 12 meses
 
 
+YOUTUBE_RETENTION_DAYS = 30   # regras da API do YouTube: comentários de terceiros no máximo 30 dias
+
+
 def purge_old(days: int = RETENTION_DAYS) -> int:
-    """Apaga os comentários e mensagens com mais de 12 meses (política de privacidade). Devolve quantos apagou."""
+    """Apaga os comentários e mensagens com mais de 12 meses (política de privacidade) e os do YouTube com mais de
+    30 dias (regras da API do YouTube). Devolve quantos apagou."""
     limit = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    yt_limit = (datetime.now() - timedelta(days=YOUTUBE_RETENTION_DAYS)).isoformat(timespec="seconds")
     with connect() as conn:
         n = conn.execute("DELETE FROM inbox WHERE created_at < ?", (limit,)).rowcount
+        n += conn.execute("DELETE FROM inbox WHERE network='youtube' AND created_at < ?", (yt_limit,)).rowcount
     return n
 
 

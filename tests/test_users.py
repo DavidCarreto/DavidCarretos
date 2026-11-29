@@ -2944,3 +2944,26 @@ def test_youtube_test_short_is_always_private(client, monkeypatch, tmp_path):
     (tmp_path / "contas.json").write_text(_j.dumps({"yt_carretosgroup": {"yt_test_video": "NOVO"}}))
     from carretos_social.config import account_overrides
     assert account_overrides()["yt_carretosgroup"]["yt_test_video"] == "NOVO"
+
+
+def test_google_verification_pages_and_youtube_retention(client, monkeypatch):
+    from datetime import datetime, timedelta
+    from carretos_social import inbox
+    from carretos_social.db import connect
+    _setup_admin(client)
+    client.cookies.clear()
+    page = client.get("/sobre", follow_redirects=False)                     # pública, sem login
+    assert page.status_code == 200 and "Carretos Studio" in page.text and "/privacidade" in page.text and "YouTube" in page.text
+    monkeypatch.setenv("GOOGLE_VERIFY_FILE", "google1a2b3c4d5e6f7a8b.html")
+    r = client.get("/google1a2b3c4d5e6f7a8b.html", follow_redirects=False)
+    assert r.status_code == 200 and r.text == "google-site-verification: google1a2b3c4d5e6f7a8b.html"
+    old = (datetime.now() - timedelta(days=40)).isoformat(timespec="seconds")
+    with connect() as conn:
+        for net, ext in (("youtube", "y1"), ("facebook", "f1")):
+            conn.execute("INSERT INTO inbox(account_id, network, kind, external_id, text, status, created_at) "
+                         "VALUES ('x', ?, 'comment', ?, 't', 'ignorado', ?)", (net, ext, old))
+    inbox.purge_old()
+    with connect() as conn:
+        left = {r[0] for r in conn.execute("SELECT external_id FROM inbox WHERE external_id IN ('y1','f1')")}
+    assert left == {"f1"}                                                    # YouTube: 30 dias; resto: 12 meses
+    assert "apagados automaticamente ao fim de 30 dias" in client.get("/privacidade").text

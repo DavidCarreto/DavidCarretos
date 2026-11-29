@@ -131,10 +131,14 @@ def _render(request: Request, name: str, ctx: dict):
 async def auth(request: Request, call_next):
     request.state.user = None
     open_paths = ("/login", "/static", "/configurar", "/recuperar", "/repor", "/publico/", "/privacidade", "/termos",
-                  "/webhooks/")
+                  "/webhooks/", "/sobre")
     verify = os.environ.get("TIKTOK_VERIFY_FILE", "")
     if verify and request.url.path == "/" + verify:       # verificação do domínio na TikTok (sem sessão)
         return PlainTextResponse(os.environ.get("TIKTOK_VERIFY_CONTENT", ""))
+    gfile = os.environ.get("GOOGLE_VERIFY_FILE", "").strip()
+    if gfile and _re.fullmatch(r"google[0-9a-f]{8,32}\.html", gfile) and request.url.path == "/" + gfile:
+        # verificação do domínio na Google Search Console (método «ficheiro HTML»; sem sessão)
+        return PlainTextResponse(f"google-site-verification: {gfile}")
     users.bootstrap_admin()
     if users.count() == 0:  # ainda não há administrador: 1.ª configuração
         if not request.url.path.startswith(open_paths):
@@ -1336,8 +1340,9 @@ _LEGAL = {
         "Privacidade da Google (https://policies.google.com/privacy). Dos comentários guardamos o nome do canal de quem "
         "comenta, o identificador desse canal, o texto e a data, com as mesmas regras e prazos dos outros comentários. "
         "A autorização dada ao Carretos Studio pode ser retirada a qualquer momento em "
-        "https://security.google.com/settings/security/permissions; os dados obtidos pela API do YouTube são apagados "
-        "no prazo de 30 dias depois de a autorização ser retirada ou a pedido.",
+        "https://security.google.com/settings/security/permissions. Os comentários obtidos pela API do YouTube são "
+        "apagados automaticamente ao fim de 30 dias, e todos os dados obtidos por essa API são apagados no prazo de 30 "
+        "dias depois de a autorização ser retirada ou a pedido.",
         "#Eliminação de dados",
         "Pode pedir a eliminação dos seus dados (comentários e mensagens) enviando um email para davidcarreto@carretos.pt "
         "com o assunto \"Eliminar dados\" e a conta ou rede em causa. Apagamos no prazo de 30 dias e confirmamos por "
@@ -1375,8 +1380,9 @@ _LEGAL = {
         "Terms of Service (https://www.youtube.com/t/terms); see also the Google Privacy Policy "
         "(https://policies.google.com/privacy). From comments we store the commenter's channel name, channel ID, text and "
         "date, under the same rules and retention as other comments. You can revoke Carretos Studio's access at any time "
-        "at https://security.google.com/settings/security/permissions; data obtained through the YouTube API is deleted "
-        "within 30 days after access is revoked or upon request.",
+        "at https://security.google.com/settings/security/permissions. Comments obtained through the YouTube API are "
+        "deleted automatically after 30 days, and all data obtained through that API is deleted within 30 days after "
+        "access is revoked or upon request.",
         "#Data deletion",
         "You can request deletion of your data by emailing davidcarreto@carretos.pt with the subject \"Delete my data\" "
         "and the account or network concerned. We delete it within 30 days and confirm by email. You can also delete your "
@@ -1391,6 +1397,29 @@ _LEGAL = {
         "YouTube: https://www.youtube.com/t/terms).",
         "Contacto: WhatsApp 211 45 46 46."]),
 }
+
+
+@app.get("/sobre", response_class=HTMLResponse)
+def about_page(request: Request):
+    """Página inicial PÚBLICA (exigida pela Google para a verificação da app): o que é o Carretos Studio."""
+    pt = ("O Carretos Studio é a ferramenta interna da Carretos Group (ANTÓNIO DAVID GROU CARRETO, UNIPESSOAL, LDA), "
+          "rede de oficinas especialistas Mercedes-Benz em Portugal. A nossa equipa usa-o para preparar, aprovar e "
+          "agendar publicações nas nossas próprias contas (Facebook, Instagram, LinkedIn, TikTok e YouTube) e para "
+          "responder aos comentários e mensagens que essas contas recebem. Só a nossa equipa tem acesso.")
+    en = ("Carretos Studio is the internal tool of Carretos Group (ANTÓNIO DAVID GROU CARRETO, UNIPESSOAL, LDA), a "
+          "network of Mercedes-Benz specialist workshops in Portugal. Our team uses it to prepare, approve and schedule "
+          "posts on our own accounts (Facebook, Instagram, LinkedIn, TikTok and YouTube) and to reply to the comments "
+          "and messages those accounts receive. On YouTube it publishes our videos and Shorts, reads and replies to "
+          "comments on our channel and shows our channel statistics. Only our team has access.")
+    return HTMLResponse(
+        "<!doctype html><html lang=pt-PT><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+        "<title>Carretos Studio · Carretos Group</title><body style='background:#000;color:#eee;font:16px/1.6 system-ui;"
+        "max-width:760px;margin:0 auto;padding:24px'><h1 style='color:#D4AF37'>Carretos Studio</h1>"
+        f"<p style='color:#999'>Carretos Group</p><p>{_esc(pt)}</p><h2 style='color:#D4AF37;font-size:20px'>English</h2>"
+        f"<p>{_esc(en)}</p><p><a style='color:#D4AF37' href='/privacidade'>Política de privacidade / Privacy policy</a> · "
+        "<a style='color:#D4AF37' href='/termos'>Termos / Terms</a> · <a style='color:#D4AF37' href='/login'>Entrar / "
+        "Sign in (equipa / team)</a></p><p style='color:#999;font-size:14px'>Contacto / Contact: davidcarreto@carretos.pt"
+        "</p></body></html>")
 
 
 @app.get("/privacidade", response_class=HTMLResponse)
@@ -2162,6 +2191,7 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("YT_CLIENT_ID", "YouTube · Client ID (projeto Google Cloud «carretos-studio-youtube»)", False),
     ("YT_CLIENT_SECRET", "YouTube · Client secret", True),
     ("YT_PUBLICO", "YouTube · os vídeos saem públicos? (sim só depois de a Google auditar a app; até lá ficam privados)", False),
+    ("GOOGLE_VERIFY_FILE", "Google Search Console · nome do ficheiro de verificação (ex.: google1a2b3c4d5e6f7a8b.html)", False),
     ("YT_COMMENTS_MINUTES", "YouTube · ler os comentários de quantos em quantos minutos (por omissão 15)", False),
     ("TIKTOK_CAPTION_EMAIL", "TikTok · email para onde vão as legendas dos vídeos (rascunhos)", False),
     ("TIKTOK_PULL_FROM_URL", "TikTok · domínio verificado na TikTok? (sim/não; com sim, os vídeos vão pelo endereço público)", False),
@@ -2209,6 +2239,7 @@ KEY_FORMATS = {
     "YT_CLIENT_SECRET": (_re.compile(r"^[A-Za-z0-9_\-]{20,60}$"), "letras e números, sem espaços"),
     "YT_PUBLICO": (_re.compile(r"^(sim|não|nao)$", _re.I), "escreva sim ou não"),
     "YT_COMMENTS_MINUTES": (_re.compile(r"^[0-9]{1,3}$"), "um número de minutos"),
+    "GOOGLE_VERIFY_FILE": (_re.compile(r"^google[0-9a-f]{8,32}\.html$"), "google + letras/números + .html"),
     "TIKTOK_CAPTION_EMAIL": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(,[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),
                              "um email (ou vários separados por vírgula)"),
     "TIKTOK_PULL_FROM_URL": (_re.compile(r"^(sim|não|nao)$", _re.I), "escreva sim ou não"),
