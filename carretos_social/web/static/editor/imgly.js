@@ -14,6 +14,8 @@
   // O motor resolve endereços relativos a partir do CDN da IMG.LY: os ficheiros do Studio vão sempre como absolutos.
   const abs = (url) => new URL(url, location.origin).href;
   let mainBlock = null;
+  const roles = new Map();   // bloco → "logo" | "title" | "caption" (para voltar a arrumar ao mudar de formato)
+  const alive = (b) => { try { return engine.block.isValid(b); } catch (e) { return false; } };
 
   function enableUi() {
     // Liga os elementos da interface (linha do tempo, painel de ferramentas, inspetor), se a versão os tiver como
@@ -111,6 +113,7 @@
       else await engine.scene.createFromImage(abs(opts.url));
     }
     mainBlock = (engine.block.getChildren(page()) || [])[0] || null;   // o vídeo/imagem original
+    el.addEventListener("keydown", onDeleteKey, true);
     return cesdk;
   }
 
@@ -119,7 +122,53 @@
     engine.block.setWidth(p, w);
     engine.block.setHeight(p, h);
     fitMain();
+    relayout();
     try { engine.scene.zoomToBlock && engine.scene.zoomToBlock(p, 40, 40, 40, 40); } catch (e) { /* opcional */ }
+  }
+
+  function frameH(b) {
+    try { return engine.block.getFrameHeight(b); } catch (e) { try { return engine.block.getHeight(b); } catch (e2) { return 0; } }
+  }
+
+  function relayout() {
+    // arruma logótipo (topo), abertura/fecho (logo abaixo do logótipo) e legendas (em baixo, dentro da página)
+    // em qualquer formato: 9:16, 1:1, 4:5 ou 16:9
+    const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p);
+    const margin = Math.round(Math.min(pw, ph) * 0.05);
+    let top = margin;
+    for (const [b, r] of roles) {
+      if (!alive(b)) { roles.delete(b); continue; }
+      if (r !== "logo") continue;
+      const ratio = engine.block.getHeight(b) / Math.max(1, engine.block.getWidth(b));
+      const w = Math.round(Math.min(pw * 0.5, ph * 0.35 / Math.max(ratio, 0.01)));
+      engine.block.setWidth(b, w); engine.block.setHeight(b, Math.round(w * ratio));
+      engine.block.setPositionX(b, Math.round((pw - w) / 2)); engine.block.setPositionY(b, margin);
+      top = Math.max(top, margin + Math.round(w * ratio) + Math.round(margin * 0.6));
+    }
+    for (const [b, r] of roles) {
+      if (r === "logo" || !alive(b)) continue;
+      engine.block.setWidth(b, Math.round(pw * 0.86)); engine.block.setPositionX(b, Math.round(pw * 0.07));
+      try { engine.block.setTextFontSize(b, Math.round((r === "title" ? 22 : 14) * Math.min(1, ph / pw * 0.9 + 0.1))); } catch (e) { /* opcional */ }
+      if (r === "title") engine.block.setPositionY(b, top + 18);
+      else engine.block.setPositionY(b, Math.max(top, ph - frameH(b) - margin * 1.5));
+    }
+  }
+
+  function onDeleteKey(ev) {
+    // tecla Delete/Backspace apaga o elemento selecionado (clip, texto, imagem), menos a própria página e
+    // nunca enquanto se escreve num campo ou se edita um texto
+    if (ev.key !== "Delete" && ev.key !== "Backspace") return;
+    const t = (ev.composedPath && ev.composedPath()[0]) || ev.target;   // dentro do editor (shadow DOM) o alvo real
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    try {
+      if (engine.editor.getEditMode && engine.editor.getEditMode() === "Text") return;
+      const p = page();
+      const sel = (engine.block.findAllSelected() || []).filter((b) => b !== p && alive(b) && engine.block.getType(b) !== "//ly.img.ubq/page");
+      if (!sel.length) return;
+      ev.preventDefault();
+      sel.forEach((b) => { if (alive(b)) engine.block.destroy(b); });
+      try { engine.editor.addUndoStep(); } catch (e) { /* opcional */ }
+    } catch (e) { console.info("apagar", e.message); }
   }
 
   async function addImage(url, opts = {}) {
@@ -137,6 +186,7 @@
     engine.block.setPositionY(block, opts.y ?? Math.round(ph * 0.06));
     engine.block.appendChild(p, block);
     fitTime(block, 0, pageDuration());
+    roles.set(block, "logo"); relayout();
     return block;
   }
 
@@ -174,6 +224,7 @@
     }
     engine.block.appendChild(p, t);
     if (kind === "video") fitTime(t, opts.at || 0, opts.duration || pageDuration());
+    roles.set(t, opts.title ? "title" : "caption"); relayout();
     return t;
   }
 

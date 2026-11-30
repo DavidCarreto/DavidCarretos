@@ -79,7 +79,7 @@ def probe(path: str | Path, allow_audio_only: bool = False) -> VideoInfo:
 
 
 # ------------------------------------------------------------------ transcrição
-VOCAB = ("Mercedes-Benz, Carretos Group, Carreto Clips, David Carreto, oficina, AMG, OM651, OM654, "
+VOCAB = ("Mercedes-Benz, Carretos Group, CARRETO'S GROUP, Carretos Studio, AURON, Carreto Clips, David Carreto, oficina, AMG, OM651, OM654, "
          "M274, 7G-Tronic, 9G-Tronic, AIRMATIC, AdBlue, injetores, embraiagem, diagnóstico")
 
 

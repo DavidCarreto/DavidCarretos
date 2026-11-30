@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block body %}
 <style>
- #ed-canvas{width:100%;height:78vh;min-height:520px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0b0b0d}
+ #ed-canvas{width:100%;height:max(84vh,680px);border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0b0b0d}
  /* tema preto e dourado do Studio por cima do tema escuro do CE.SDK */
  #ed-canvas .ubq-public{--ubq-interactive-accent-default:#D4AF37;--ubq-interactive-accent-hover:#e6c45a;--ubq-interactive-accent-pressed:#b8962c;--ubq-canvas:#000;--ubq-elevation-1:#111114;--ubq-elevation-2:#18181c}
  .ed-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
@@ -21,6 +21,9 @@
 <p id="ed-status" style="font-size:14px;margin:4px 0 8px"></p>
 <div id="ed-canvas"></div>
 <p class="muted" style="font-size:12px;margin-top:6px">O editor nunca publica: ao guardar, o ficheiro editado fica como nova versão (o original fica guardado e pode ser reposto no histórico) e a publicação volta a «Para aprovar».</p>
+{% set cdn = "https://cdn.img.ly/packages/imgly/cesdk-js/" ~ cfg.version %}
+{# os plugins da IMG.LY importam "@cesdk/cesdk-js" pelo nome: o mapa aponta-o para o mesmo ficheiro do CDN #}
+<script type="importmap">{"imports":{"@cesdk/cesdk-js":"{{ cdn }}/index.js","@cesdk/cesdk-js/plugins":"{{ cdn }}/plugins/index.js"}}</script>
 <script type="application/json" id="editor-config">{{ cfg_json|safe }}</script>
 <script src="/static/editor/imgly-starterkit.js"></script>
 <script src="{{ cfg.script }}"></script>
