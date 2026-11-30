@@ -45,12 +45,8 @@ def net_icon(platform: str, size: int = 15) -> Markup:
 
 
 def net_name(text: str, platform: str = "") -> Markup:
-    """O texto com o nome da rede nas cores/peso da marca e o ícone antes (ex.: «Carretos Group (Instagram)»)."""
-    text = str(text or "")
-    def rep(m: re.Match) -> str:
-        key = m.group(1).lower()
-        return f'<span class="net net-{NETS[key][1]}">{_svg(key, 13)}<span class="net-w">{NETS[key][0]}</span>{m.group(2)}</span>'
-    out = _WORD.sub(rep, str(escape(text)))
-    if out == str(escape(text)) and PLATFORM.get(platform or ""):
-        return Markup(f"{net_icon(platform, 13)} {out}")
-    return Markup(out)
+    """O nome da conta tal como está, com a palavra da rede (ex.: «Instagram» em «Carretos Group (Instagram)») nas
+    cores do logótipo real da marca. Sem ícone à parte."""
+    text = str(escape(str(text or "")))
+    return Markup(_WORD.sub(lambda m: f'<span class="net net-{NETS[m.group(1).lower()][1]}">{NETS[m.group(1).lower()][0]}</span>'
+                            f'{m.group(2)}', text))

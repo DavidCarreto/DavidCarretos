@@ -52,6 +52,7 @@
   desligar e desativar. O painel da IMG.LY no editor continua escuro.
 - Tipos de letra (30/11/2026, pedido do David: mais modernos e finos): **Manrope** no texto e **Outfit** (fino, 200/300)
   no nome «Carretos Studio» e nos títulos; alojados no próprio Studio (`static/fonts`, licença OFL), sem pedidos à Google.
-- Nomes das redes (Instagram, Facebook, TikTok, LinkedIn, YouTube) com o ícone e as cores de cada marca
-  (`web/netbrand.py`; ícones do Simple Icons, CC0; o do LinkedIn desenhado à parte). Os tipos de letra dos logótipos são
-  das marcas e não se usam: aproxima-se com o peso e as cores oficiais.
+- Nomes das redes no nome de cada conta (ex.: «Carretos Group (Instagram)»): a palavra da rede nas cores do logótipo
+  real e num tipo de letra parecido (decisão do David, sem ícone à parte): Instagram em letra manuscrita (Grand Hotel)
+  com o degradê, Facebook azul (Montserrat), TikTok preto com ciano/rosa (TikTok Sans, o oficial), LinkedIn azul
+  (Source Sans 3), YouTube vermelho (Roboto Condensed). Todos OFL e alojados no Studio (`web/netbrand.py`, `static/fonts`).

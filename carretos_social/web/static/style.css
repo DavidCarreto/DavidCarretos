@@ -175,12 +175,18 @@ textarea.need-fix{border-color:var(--danger)}
 /* white-label: exemplo de tema por cliente (ativar com <body data-tenant="exemplo">) */
 [data-tenant="exemplo"]{--primary-gradient:linear-gradient(103deg,#0E7090 0%,#155EEF 100%);--primary-solid:#155EEF}
 
-/* nomes das redes sociais nas cores (e peso aproximado) de cada marca */
-.net{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;vertical-align:baseline}
-.net-svg{flex:none;vertical-align:-2px}.net-ico{display:inline-flex;vertical-align:-2px}
-.net-instagram .net-w{background:linear-gradient(90deg,#F58529,#DD2A7B 45%,#8134AF 75%,#515BD4);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:600}
-.net-facebook .net-w{color:#0866FF;font-weight:700;letter-spacing:-.01em}
-.net-tiktok .net-w{color:#000;font-weight:700;text-shadow:-1px -1px 0 rgba(37,244,238,.55),1px 1px 0 rgba(254,44,85,.55)}
-.net-linkedin .net-w{color:#0A66C2;font-weight:700}
-.net-youtube .net-w{color:#0F0F0F;font-weight:700;letter-spacing:-.03em}
-.ico-gear{vertical-align:-3px}.gear-link{display:inline-flex;align-items:center;color:var(--text)!important}
+/* nome da rede no nome da conta, nas cores do logótipo real de cada marca e num tipo de letra parecido com o do
+   logótipo (os tipos de letra dos logótipos são das marcas; usam-se equivalentes livres OFL, alojados no Studio;
+   o do TikTok é o oficial, TikTok Sans) */
+@font-face{font-family:"NetInstagram";font-weight:400;font-display:swap;src:url(/static/fonts/grand-hotel-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"NetTikTok";font-weight:700;font-display:swap;src:url(/static/fonts/tiktok-sans-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"NetFacebook";font-weight:700;font-display:swap;src:url(/static/fonts/montserrat-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"NetLinkedIn";font-weight:700;font-display:swap;src:url(/static/fonts/source-sans-3-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"NetYouTube";font-weight:700;font-display:swap;src:url(/static/fonts/roboto-condensed-latin-700-normal.woff2) format("woff2")}
+
+.net{white-space:nowrap;font-weight:700;line-height:1}.net-svg{flex:none;vertical-align:-2px}.net-ico{display:inline-flex;vertical-align:-2px}
+.net-instagram{font-family:NetInstagram,cursive;font-weight:400;font-size:1.3em;padding:0 .08em;background:linear-gradient(90deg,#FEDA75 -10%,#FA7E1E 15%,#D62976 45%,#962FBF 75%,#4F5BD5 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.net-facebook{font-family:NetFacebook,sans-serif;color:#0866FF;letter-spacing:-.02em}
+.net-tiktok{font-family:NetTikTok,sans-serif;color:#000;text-shadow:-1px -.5px 0 #25F4EE,1px .5px 0 #FE2C55}
+.net-linkedin{font-family:NetLinkedIn,sans-serif;color:#0A66C2;font-size:1.05em}
+.net-youtube{font-family:NetYouTube,sans-serif;color:#FF0000;letter-spacing:-.03em;font-size:1.05em}
