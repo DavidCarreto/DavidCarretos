@@ -7,6 +7,18 @@
   const A = window.EditorAdapter;
   let busy = false;
 
+  function fitWindow() {
+    // botões do Studio logo abaixo do cabeçalho e o editor a acabar no fundo da janela (nada fica de fora)
+    try {
+      for (let i = 0; i < 2; i++) {   // 2.ª volta: a página pode ter encolhido e o scroll mudado
+        document.querySelector(".ed-bar").scrollIntoView({ block: "start" });
+        const c = $("ed-canvas"), top = c.getBoundingClientRect().top;
+        c.style.height = Math.max(460, Math.round(window.innerHeight - top - 10)) + "px";
+      }
+    } catch (e) { /* opcional */ }
+  }
+  window.addEventListener("resize", () => { clearTimeout(fitWindow.t); fitWindow.t = setTimeout(fitWindow, 200); });
+
   async function start() {
     if (cfg.kind === "video") {
       const sup = await A.supports();
@@ -15,12 +27,10 @@
     if (cfg.evaluation) $("ed-eval").style.display = "block";
     try {
       status("A abrir o editor…");
-      // logo de início: botões do Studio no topo da janela e o editor inteiro à vista
-      try { document.querySelector(".ed-bar").scrollIntoView({ block: "start" }); } catch (e) { /* opcional */ }
+      fitWindow();   // logo de início: botões do Studio no topo da janela e o editor inteiro à vista
       await A.open($("ed-canvas"), cfg);
       if (!$("ed-save").disabled) status("Pronto. Edite e carregue em «Guardar como nova versão».");
-      // botões do Studio no topo da janela e o editor inteiro à vista (altura = janela − barras)
-      try { document.querySelector(".ed-bar").scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e) { /* opcional */ }
+      fitWindow();
     } catch (e) {
       status("✕ Não foi possível abrir o editor: " + e.message, true);
       console.error(e);

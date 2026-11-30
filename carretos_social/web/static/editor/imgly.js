@@ -114,18 +114,40 @@
     }
     mainBlock = (engine.block.getChildren(page()) || [])[0] || null;   // o vídeo/imagem original
     if (assetsP) assetsP.catch(() => {});
-    document.addEventListener("keydown", onDeleteKey, true);   // em qualquer sítio da página (também logo após «Dividir clip»)
+    document.addEventListener("keydown", onDeleteKey, true);
+    if (kind === "video") {   // repetição desligada por omissão
+      try { engine.block.setLooping(page(), false); } catch (e) { /* opcional */ }
+      try { engine.block.setBool(page(), "playback/looping", false); } catch (e) { /* opcional */ }
+    }   // em qualquer sítio da página (também logo após «Dividir clip»)
     watchNewBlocks();
     return cesdk;
   }
 
   function setFormat(w, h) {
     const p = page();
+    // elementos da biblioteca (textos, formas…): guardam a posição relativa e voltam a caber na página nova
+    const ow = engine.block.getWidth(p), oh = engine.block.getHeight(p);
+    const free = (engine.block.getChildren(p) || []).filter((b) => b !== mainBlock && !roles.has(b) && alive(b)
+      && !/audio|track/.test(engine.block.getType(b))).map((b) => ({ b,
+        cx: (engine.block.getPositionX(b) + frameW(b) / 2) / ow, cy: (engine.block.getPositionY(b) + frameH(b) / 2) / oh }));
     engine.block.setWidth(p, w);
     engine.block.setHeight(p, h);
     fitMain();
     relayout();
+    for (const f of free) {
+      try {
+        const fw = Math.min(frameW(f.b), w * 0.9);
+        if (frameW(f.b) > w * 0.9) engine.block.setWidth(f.b, fw);
+        const fh = frameH(f.b);
+        engine.block.setPositionX(f.b, Math.round(Math.max(0, Math.min(w - fw, f.cx * w - fw / 2))));
+        engine.block.setPositionY(f.b, Math.round(Math.max(0, Math.min(h - fh, f.cy * h - fh / 2))));
+      } catch (e) { /* opcional */ }
+    }
     zoomPage();
+  }
+
+  function frameW(b) {
+    try { return engine.block.getFrameWidth(b); } catch (e) { try { return engine.block.getWidth(b); } catch (e2) { return 0; } }
   }
 
   function frameH(b) {
@@ -142,19 +164,23 @@
       if (!alive(b)) { roles.delete(b); continue; }
       if (r !== "logo") continue;
       const ratio = engine.block.getHeight(b) / Math.max(1, engine.block.getWidth(b));
-      const w = Math.round(Math.min(pw * 0.5, ph * 0.35 / Math.max(ratio, 0.01)));
+      const w = Math.round(pw > ph ? Math.min(pw * 0.22, ph * 0.18 / Math.max(ratio, 0.01))
+                                   : Math.min(pw * 0.5, ph * 0.35 / Math.max(ratio, 0.01)));
       engine.block.setWidth(b, w); engine.block.setHeight(b, Math.round(w * ratio));
-      engine.block.setPositionX(b, Math.round((pw - w) / 2)); engine.block.setPositionY(b, margin);
+      // 16:9: logótipo no canto de cima à esquerda (o centro do vídeo fica livre)
+      engine.block.setPositionX(b, pw > ph ? margin : Math.round((pw - w) / 2)); engine.block.setPositionY(b, margin);
       top = Math.max(top, margin + Math.round(w * ratio) + Math.round(margin * 0.6));
     }
     for (const [b, r] of roles) {
       if (r === "logo" || !alive(b)) continue;
-      engine.block.setWidth(b, Math.round(pw * 0.86)); engine.block.setPositionX(b, Math.round(pw * 0.07));
+      const landTitle = pw > ph && r === "title";   // 16:9: abertura/fecho no canto de cima à direita, com fundo
+      engine.block.setWidth(b, Math.round(pw * (landTitle ? 0.4 : 0.86)));
+      engine.block.setPositionX(b, Math.round(landTitle ? pw * 0.6 - margin : pw * 0.07));
       // em 16:9 a página é baixa: letra pela menor dimensão, para não ficar minúscula nem tapar tudo
       const base = r === "title" ? 22 : 14, k = pw > ph ? 0.85 : Math.min(1, ph / pw * 0.9 + 0.1);
       try { engine.block.setTextFontSize(b, Math.round(base * k)); } catch (e) { /* opcional */ }
       // 16:9: o topo do vídeo costuma ter o título do próprio vídeo; a abertura vai para o terço de baixo
-      if (r === "title") engine.block.setPositionY(b, pw > ph ? Math.round(ph * 0.66 - frameH(b) / 2) : top + Math.round(margin * 0.6) + 18);
+      if (r === "title") engine.block.setPositionY(b, pw > ph ? margin + 18 : top + Math.round(margin * 0.6) + 18);
       else engine.block.setPositionY(b, Math.max(top, ph - frameH(b) - margin * 1.5));
     }
   }
@@ -189,16 +215,31 @@
       const setFs = (v) => { try { engine.block.setTextFontSize(b, v); } catch (e) { engine.block.setFloat(b, "text/fontSize", v); } };
       const cur = fs();
       const want = Math.round(small * 0.045);                 // ≈ 49 pt em 1080
-      if (cur && cur < want * 0.4) setFs(Math.round(want));   // só os que entram minúsculos
-      engine.block.setWidth(b, Math.round(pw * 0.8)); engine.block.setPositionX(b, Math.round(pw * 0.1));
-      try { engine.block.setHeightMode(b, "Auto"); } catch (e) { /* opcional */ }
-      // encolhe até caber: no máximo 22% da altura da página e sem partir palavras a meio
-      const longest = Math.max(...(engine.block.getString(b, "text/text") || "").split(/\s+/).map((w) => w.length), 1);
-      for (let i = 0; i < 12; i++) {
-        const f = fs(), tooWide = longest * f * 0.62 > pw * 0.8, tooTall = (engine.block.getFrameHeight(b) || 0) > ph * 0.22;
-        if (!tooWide && !tooTall) break;
-        setFs(Math.max(8, Math.round(f * 0.85)));
+      if (cur && cur < want * 0.4) setFs(Math.round(want));   // só os que entram minúsculos (as chamadas seguintes só encolhem)
+      // mede o texto sem quebras (largura automática) e encolhe até a palavra mais comprida caber em 84% da página
+      let measured = false;
+      try {
+        engine.block.setWidthMode(b, "Auto");
+        for (let i = 0; i < 14; i++) {
+          const fw = engine.block.getFrameWidth(b); measured = fw > 0;
+          if (!measured || fw <= pw * 0.84) break;
+          // cabe noutra linha? só encolhe se a palavra mais comprida não couber sozinha
+          const words = (engine.block.getString(b, "text/text") || "").split(/\s+/).filter(Boolean);
+          const longest = Math.max(...words.map((w) => w.length), 1), total = Math.max(1, words.join(" ").length);
+          if (fw * longest / total <= pw * 0.84 && words.length > 1) break;
+          setFs(Math.max(8, Math.round(fs() * 0.88)));
+        }
+        const fw = engine.block.getFrameWidth(b);
+        engine.block.setWidthMode(b, "Absolute");
+        engine.block.setWidth(b, Math.round(Math.min(pw * 0.84, Math.max(fw + 4, pw * 0.3))));
+      } catch (e) { measured = false; }
+      if (!measured) {   // alternativa: estimativa pelo número de letras
+        engine.block.setWidth(b, Math.round(pw * 0.84));
+        const longest = Math.max(...(engine.block.getString(b, "text/text") || "").split(/\s+/).map((w) => w.length), 1);
+        for (let i = 0; i < 12 && longest * fs() * 0.8 > pw * 0.84; i++) setFs(Math.max(8, Math.round(fs() * 0.85)));
       }
+      engine.block.setPositionX(b, Math.round((pw - engine.block.getWidth(b)) / 2));
+      for (let i = 0; i < 10 && (engine.block.getFrameHeight(b) || 0) > ph * 0.22; i++) setFs(Math.max(8, Math.round(fs() * 0.88)));
       const h = engine.block.getFrameHeight(b) || 0;
       if (engine.block.getPositionY(b) + h > ph) engine.block.setPositionY(b, Math.max(0, Math.round((ph - h) / 2)));
       // texto simples preto em cima de vídeo escuro: passa a branco (os estilos com fundo/caixa ficam como estão)
@@ -214,13 +255,43 @@
     try { const f = engine.block.getFill(b); return /fill\/video/.test(engine.block.getType(f)); } catch (e) { return false; }
   }
 
+  const SHAPES = { ellipse: "Elipse", rect: "Retângulo", star: "Estrela", polygon: "Polígono", line: "Linha", vector_path: "Forma" };
+
+  function rename(b, type) {
+    // nome em português na linha do tempo: tradução do nome da biblioteca; sem nome, o próprio texto ou o tipo de forma
+    if (!alive(b)) return;
+    try {
+      const n = (engine.block.getName(b) || "").trim();
+      let txt = ""; if (/text/.test(type)) txt = (engine.block.getString(b, "text/text") || "").trim().split(/\n/)[0].slice(0, 30);
+      let shape = ""; try { shape = SHAPES[engine.block.getType(engine.block.getShape(b)).split("/").pop()] || ""; } catch (e) { /* sem forma */ }
+      const want = NAMES[n] || (!n || n === txt ? (NAMES[txt] || NAMES[txt.charAt(0) + txt.slice(1).toLowerCase()] || "") : "")
+                   || (n === "Ellipse" || !n ? shape : "") || (!n ? txt : "");
+      if (want && want !== n) engine.block.setName(b, want);
+    } catch (e) { /* opcional */ }
+  }
+
+  let placed = 0;
+  function placeNew(b) {
+    // elementos da biblioteca em posições diferentes (não todos no centro, uns em cima dos outros)
+    setTimeout(() => {
+      if (!alive(b)) return;
+      try {
+        const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p);
+        const slots = [0.30, 0.48, 0.66, 0.39, 0.57], y = slots[placed++ % slots.length];
+        const h = frameH(b), w = frameW(b);
+        engine.block.setPositionY(b, Math.round(Math.max(0, Math.min(ph - h, ph * y - h / 2))));
+        engine.block.setPositionX(b, Math.round(Math.max(0, Math.min(pw - w, (pw - w) / 2))));
+      } catch (e) { /* opcional */ }
+    }, 1100);
+  }
+
   function onCreated(b) {
     if (!alive(b) || roles.has(b)) return;           // os do Studio (logótipo, abertura, legendas) já vêm arrumados
     let type = ""; try { type = engine.block.getType(b); } catch (e) { return; }
     if (/page|scene|stack|track|fill|shape|effect|blur/.test(type) && !/graphic/.test(type)) return;
-    const rename = () => { try { const n = engine.block.getName(b); if (NAMES[n]) engine.block.setName(b, NAMES[n]); } catch (e) { /* opcional */ } };
-    rename(); setTimeout(rename, 400); setTimeout(rename, 1200);   // o nome da biblioteca às vezes chega depois
-    if (/text/.test(type)) fitNewText(b);
+    [0, 400, 1200, 3000].forEach((t) => setTimeout(() => rename(b, type), t));   // o nome da biblioteca às vezes chega depois
+    if (/text/.test(type)) [0, 300, 1000].forEach((t) => setTimeout(() => fitNewText(b), t));   // depois de o tipo de letra carregar
+    if (!isVideoClip(b) && !/audio/.test(type)) placeNew(b);
     clampTime(b);
     if (kind === "video" && isVideoClip(b)) {   // «Dividir clip»: fica selecionada a parte nova, para o Delete funcionar logo
       try { engine.block.select(b); } catch (e) { /* opcional */ }

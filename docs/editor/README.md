@@ -47,6 +47,10 @@ Os plugins (`<CDN>/plugins/index.js`) importam `@cesdk/cesdk-js` pelo nome: `edi
 que aponta esse nome para o mesmo ficheiro do CDN (mesma versão).
 
 ## Atalhos e formatos
+- O editor ajusta-se à janela: botões do Studio logo abaixo do cabeçalho e o editor a acabar no fundo da janela.
+- Elementos da biblioteca: nomes em português (ou o próprio texto), posições diferentes (não ficam empilhados),
+  textos medidos para não partir palavras, e mantêm a posição relativa ao mudar de formato. 16:9: logótipo no canto
+  de cima à esquerda e abertura/fecho no canto de cima à direita. Repetição desligada por omissão.
 - Linha do tempo com **todas as faixas** à vista (o kit oficial mostrava só a do elemento selecionado). O editor
   ocupa a janela menos as barras do Studio (a página desce sozinha até aos botões ao abrir).
 - Textos da biblioteca: tamanho relativo à página, encolhem até caber (≤22% da altura, sem partir palavras); texto
