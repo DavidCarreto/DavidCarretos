@@ -3,12 +3,12 @@
 <p class="muted" style="font-size:14px">Respostas no Instagram, nas Páginas de Facebook e na página LinkedIn Carretos Group: a IA responde em poucas palavras, no tom da
 marca, e encaminha sempre para o <b>assistente do WhatsApp</b> (preço, orçamento e marcação, 24 horas). Nunca inventa preços nem factos;
 spam não é respondido; reclamações e urgências chegam também ao Telegram.</p>
-{% if ok %}<div class="card" style="border-color:#2f6f3a;color:#8ddb8c;margin-bottom:12px">✓ {{ ok }}</div>{% endif %}
+{% if ok %}<div class="card" style="border-color:var(--success);color:var(--success-text);margin-bottom:12px">✓ {{ ok }}</div>{% endif %}
 {% if erro %}<div class="card alert" style="word-break:break-word">✕ {{ erro }}</div>{% endif %}
-<div class="card" style="margin-bottom:12px;border-color:{{ '#2f6f3a' if meta_sw.on else '#8a2f2f' }}">
+<div class="card" style="margin-bottom:12px;border-color:{{ 'var(--success)' if meta_sw.on else 'var(--danger)' }}">
  <div class="acc-row" style="align-items:center">
   <div style="flex:1;min-width:240px">
-   <b>Facebook e Instagram: {% if meta_sw.on %}<span style="color:#8ddb8c">LIGADO</span>{% else %}<span style="color:#ff8a80">DESLIGADO</span>{% endif %}</b><br>
+   <b>Facebook e Instagram: {% if meta_sw.on %}<span style="color:var(--success-text)">LIGADO</span>{% else %}<span style="color:var(--danger-text)">DESLIGADO</span>{% endif %}</b><br>
    <span class="muted" style="font-size:13px">{% if meta_sw.on %}O Studio lê os comentários e as mensagens, avisa no Telegram e envia as respostas que aprovar.{% else %}O Studio não lê, não guarda, não avisa e não responde a comentários nem mensagens do Facebook/Instagram. As publicações agendadas continuam.{% endif %}
    {% if meta_sw.changed_at %}· alterado {{ meta_sw.changed_at[:16].replace('T',' ') }}{% if meta_sw.by %} por {{ meta_sw.by }}{% endif %}{% endif %}</span>
   </div>
@@ -36,7 +36,7 @@ Instagram e o Messenger chegam normalmente. Para os Directs: responder na app do
 <div class="card" style="margin-bottom:12px"><b>Contas</b>
 {% for a, s in accs %}<div class="acc-row" style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px">
  <div style="flex:1;min-width:220px"><b>{{ ICON.get(a.platform,'') }} {{ a.name }}</b>{% if a.handle %} <span class="muted">@{{ a.handle }}</span>{% endif %}<br>
-  {% if s.enabled %}<span class="pill" style="color:#3fb950;border-color:#3fb950">Respostas automáticas ligadas</span>{% else %}<span class="pill" style="color:#7d8590;border-color:#7d8590">Desligadas</span>{% endif %}
+  {% if s.enabled %}<span class="pill st-approved">Respostas automáticas ligadas</span>{% else %}<span class="pill st-idea">Desligadas</span>{% endif %}
   {% if s.enabled %}<span class="muted" style="font-size:12px"> · {{ 'cada comentário vai ao Telegram e espera pela sua aprovação' if s.mode == 'propor' else 'responde sozinho ao simples (elogios, emojis, perguntas, dúvidas técnicas…); o sensível espera pela aprovação · limite ' ~ (s.limit or 50) ~ '/dia' }}</span>{% endif %}
   {% if a.platform == 'linkedin_org' %}<br><span class="muted" style="font-size:12px">LinkedIn · Carretos Group: lê os comentários dos posts dos últimos 30 dias de {{ li_minutes }} em {{ li_minutes }} minutos e responde como página, no fio do comentário.
   Próxima leitura automática: {{ li_calls.next }} (Lisboa).<br>
@@ -64,7 +64,7 @@ que o Hotmail redireciona para o servidor ({{ 'ligado' if li_mail else 'desligad
 {% elif me.is_admin %}<div class="kb-form" style="font-size:13px;margin-top:6px">
  <b>Endereço para a regra do Hotmail</b> (secreto: não o partilhe): {% if li_mail_addr %}<code style="user-select:all">{{ li_mail_addr }}</code>
  <button type="button" class="btn" style="padding:2px 8px;font-size:12px" onclick="navigator.clipboard.writeText('{{ li_mail_addr }}').then(()=>{this.textContent='✓ Copiado'})">📋 Copiar</button>{% else %}<span class="muted">(aparece quando o dashboard tiver o endereço público)</span>{% endif %}<br>
- Recetor de email no servidor: {% if correio == 'active' %}<span style="color:#3fb950">✓ ativo</span>{% else %}<span style="color:#ff9b93">✕ não ativo</span> <span class="muted">(precisa de root na consola da Hetzner: <code>bash /opt/carretos/deploy/ativar_correio.sh</code>. Sem isso, use uma caixa de email lida pelo Studio: ⚙ Configurar → "Caixa dedicada (alternativa)".)</span>{% endif %}
+ Recetor de email no servidor: {% if correio == 'active' %}<span style="color:var(--success-text)">✓ ativo</span>{% else %}<span style="color:var(--danger-text)">✕ não ativo</span> <span class="muted">(precisa de root na consola da Hetzner: <code>bash /opt/carretos/deploy/ativar_correio.sh</code>. Sem isso, use uma caixa de email lida pelo Studio: ⚙ Configurar → "Caixa dedicada (alternativa)".)</span>{% endif %}
 </div>{% endif %}
 </div>
 
@@ -75,7 +75,7 @@ que o Hotmail redireciona para o servidor ({{ 'ligado' if li_mail else 'desligad
  <input name="quem" value="{{ test.quem if test else '' }}" placeholder="ex.: cliente_exemplo (Instagram) ou João Silva (Facebook)">
  <label>Texto recebido</label><textarea name="texto" rows="2" placeholder="Ex.: Quanto custa a revisão do meu Classe C?">{{ test.texto if test else '' }}</textarea>
  <p><button class="btn gold">Ver a resposta</button></p>
- {% if test %}<div class="kb-form"><b>Categoria:</b> {{ test.cat_name or test.intent }}{% if test.alert %} · <span style="color:#ff9b93">avisa o David</span>{% endif %}<br>
+ {% if test %}<div class="kb-form"><b>Categoria:</b> {{ test.cat_name or test.intent }}{% if test.alert %} · <span style="color:var(--danger-text)">avisa o David</span>{% endif %}<br>
   <b>Ação:</b> {{ test.action }} <span class="muted" style="font-size:12px">({{ test.why }})</span><br>
   <b>Resposta como vai sair</b> (no fio do comentário de {{ ('@' ~ test.quem.lstrip('@')) if test.platform == 'instagram' else test.quem }}):<br>{{ test.reply or '(não responde)' }}{% if test.private_reply %}<br><b>Mensagem privada:</b> {{ test.private_reply }}{% endif %}
   {% if test.error %}<br><span class="muted" style="font-size:12px">IA indisponível, resposta-padrão: {{ test.error }}</span>{% endif %}</div>{% endif %}
@@ -94,16 +94,16 @@ que o Hotmail redireciona para o servidor ({{ 'ligado' if li_mail else 'desligad
 {% set props = rows|selectattr('status', 'equalto', 'proposta')|list %}
 {% if props %}<p class="fmt-line ajustar" style="margin:6px 0">✍️ {{ props|length }} resposta(s) à espera de aprovação.</p>{% endif %}
 {% for r in rows %}<div class="hist"><span class="muted">{{ r.created_at[:16].replace('T',' ') }} · {{ names.get(r.account_id, r.account_id or '?') }} · {{ 'comentário' if r.kind == 'comment' else 'mensagem' }}{% if r.author %} de {{ ('@' ~ r.author) if r.network == 'instagram' else r.author }}{% elif r.network == 'linkedin' %} de um membro do LinkedIn{% endif %}</span>
- <span class="pill" style="font-size:11px;color:{{ {'respondido':'#3fb950','erro':'#f85149','novo':'#d29922','proposta':'#e3b341'}.get(r.status, '#7d8590') }};border-color:currentColor">{{ 'por responder' if r.status in ('proposta','novo') else ('apagado pelo autor' if r.status == 'apagado' else ('aviso (sem proposta)' if r.status == 'aviso' else ('🤖 respondido sozinho' if r.status == 'respondido' and r.approved_via == 'auto' else ('resposta apagada' if r.status == 'retirado' else r.status)))) }}</span>{% if r.intent %} <span class="muted" style="font-size:12px">{{ r.intent }}</span>{% endif %}
+ <span class="pill" style="font-size:11px;color:{{ {'respondido':'var(--success-text)','erro':'var(--danger-text)','novo':'var(--warning-text)','proposta':'var(--warning-text)'}.get(r.status, 'var(--text-muted)') }};border-color:currentColor">{{ 'por responder' if r.status in ('proposta','novo') else ('apagado pelo autor' if r.status == 'apagado' else ('aviso (sem proposta)' if r.status == 'aviso' else ('🤖 respondido sozinho' if r.status == 'respondido' and r.approved_via == 'auto' else ('resposta apagada' if r.status == 'retirado' else r.status)))) }}</span>{% if r.intent %} <span class="muted" style="font-size:12px">{{ r.intent }}</span>{% endif %}
  {% if r.status in ('proposta','erro') %}<a class="btn" style="padding:2px 10px;font-size:12px" href="/mensagens/item/{{ r.id }}">Aprovar / Editar / Ignorar</a>{% endif %}<br>
  «{{ r.text }}»{% if r.reply %}<br>↳ {{ 'proposta: ' if r.status == 'proposta' else ('resposta no fio do comentário: ' if r.kind == 'comment') }}{{ r.reply }}{% endif %}{% if r.private_reply and r.status == 'respondido' %}<br>↳ (privada) {{ r.private_reply }}{% endif %}
  {% if r.note %}<br><span class="muted" style="font-size:12px;word-break:break-word">{{ r.note }}</span>{% endif %}
- {% if r.approved_by %}<br><span style="font-size:12px;color:#8ddb8c">✓ Aprovado por {{ approvers.get(r.approved_by, '?') }} ({{ 'botão do Telegram' if r.approved_via == 'telegram' else 'dashboard' }}){% if r.replied_at %} às {{ r.replied_at[:16].replace('T',' ') }}{% endif %}</span>{% endif %}</div>
+ {% if r.approved_by %}<br><span style="font-size:12px;color:var(--success-text)">✓ Aprovado por {{ approvers.get(r.approved_by, '?') }} ({{ 'botão do Telegram' if r.approved_via == 'telegram' else 'dashboard' }}){% if r.replied_at %} às {{ r.replied_at[:16].replace('T',' ') }}{% endif %}</span>{% endif %}</div>
 {% else %}<p class="muted" style="font-size:13px">Ainda não chegou nada. Depois de ativar na Meta, os comentários e as mensagens aparecem aqui.</p>{% endfor %}
 </div>
 
 {% if me.is_admin %}<details class="card" style="margin-top:12px;font-size:13px" {{ 'open' if not rows }}><summary><b>Avisos recebidos da Meta</b> <span class="muted">(últimos {{ events|length }}; diagnóstico)</span></summary>
-{% for ev in events %}<div class="hist"><span class="muted">{{ ev.at[:19].replace('T',' ') }}</span> · objeto <b>{{ ev.object or '?' }}</b>{% if not ev.signature_ok %} · <span style="color:#ff9b93">assinatura inválida (rejeitado)</span>{% endif %}
+{% for ev in events %}<div class="hist"><span class="muted">{{ ev.at[:19].replace('T',' ') }}</span> · objeto <b>{{ ev.object or '?' }}</b>{% if not ev.signature_ok %} · <span style="color:var(--danger-text)">assinatura inválida (rejeitado)</span>{% endif %}
  {% for en in ev.entries %}<br>conta {{ en.id }}:{% for c in en.changes %} campo <b>{{ c.field }}</b>{% if c.item %} ({{ c.item }}{% if c.verb %}, {{ c.verb }}{% endif %}){% endif %}{% if c.from %} de {{ c.from }}{% endif %}{% if c.text %} «{{ c.text }}»{% endif %};{% endfor %}
  {% for m in en.messaging %} mensagem {{ 'eco (enviada pela conta)' if m.echo else 'recebida' }} de {{ m.sender }} para {{ m.recipient }}{% if m.text %} «{{ m.text }}»{% endif %};{% endfor %}{% endfor %}</div>
 {% else %}<p class="muted">Ainda não chegou nenhum aviso da Meta. Na app da Meta → Webhooks → objeto Page → campo "feed" → "Testar" envia um aviso de exemplo que deve aparecer aqui.</p>{% endfor %}
@@ -111,14 +111,14 @@ que o Hotmail redireciona para o servidor ({{ 'ligado' if li_mail else 'desligad
 <div class="card" id="meta-diag" style="margin-top:12px;font-size:13px"><b>Diagnóstico da Meta (Facebook e Instagram)</b>
  <form method="post" action="/mensagens/meta/diagnostico" style="display:inline"><button class="btn" style="padding:3px 10px;font-size:12px;margin-left:6px">Verificar agora (só leitura)</button></form>
  {% if meta_diag.at %}<p class="muted" style="margin:4px 0">Verificado {{ meta_diag.at[:16].replace('T',' ') }}.</p>
- <p style="margin:4px 0">App: objeto <b>page</b> → {% if meta_diag.app.page %}{{ meta_diag.app.page.fields|join(', ') or '(sem campos)' }}{% if 'feed' not in meta_diag.app.page.fields %} <span style="color:#ff9b93">✕ falta o campo «feed» (comentários das Páginas)</span>{% else %} <span style="color:#3fb950">✓</span>{% endif %}{% else %}<span style="color:#ff9b93">✕ sem subscrição do objeto Page na app (os comentários das Páginas não chegam)</span>{% endif %}
- · objeto <b>instagram</b> → {% if meta_diag.app.instagram %}{{ meta_diag.app.instagram.fields|join(', ') }}{% else %}<span style="color:#ff9b93">✕ sem subscrição</span>{% endif %}
- {% if meta_diag.app_error %}<br><span style="color:#ff9b93">Erro: {{ meta_diag.app_error }}</span>{% endif %}</p>
+ <p style="margin:4px 0">App: objeto <b>page</b> → {% if meta_diag.app.page %}{{ meta_diag.app.page.fields|join(', ') or '(sem campos)' }}{% if 'feed' not in meta_diag.app.page.fields %} <span style="color:var(--danger-text)">✕ falta o campo «feed» (comentários das Páginas)</span>{% else %} <span style="color:var(--success-text)">✓</span>{% endif %}{% else %}<span style="color:var(--danger-text)">✕ sem subscrição do objeto Page na app (os comentários das Páginas não chegam)</span>{% endif %}
+ · objeto <b>instagram</b> → {% if meta_diag.app.instagram %}{{ meta_diag.app.instagram.fields|join(', ') }}{% else %}<span style="color:var(--danger-text)">✕ sem subscrição</span>{% endif %}
+ {% if meta_diag.app_error %}<br><span style="color:var(--danger-text)">Erro: {{ meta_diag.app_error }}</span>{% endif %}</p>
  {% for p in meta_diag.pages %}<p style="margin:2px 0">{{ p.account }} ({{ 'Página' if p.platform == 'facebook_page' else 'Instagram' }}):
-  {% if p.error %}<span style="color:#ff9b93">✕ {{ p.error }}</span>{% elif p.installed %}<span style="color:#3fb950">✓ app instalada</span> ({{ p.fields|join(', ') or 'sem campos' }}){% if p.platform == 'facebook_page' and 'feed' not in p.fields %} <span style="color:#ff9b93">✕ falta «feed»: carregue em «Ativar na Meta»</span>{% endif %}{% else %}<span style="color:#ff9b93">✕ app não instalada na Página: carregue em «Ativar na Meta»</span>{% endif %}
-  {% if p.missing %}<br><span style="color:#ff9b93">Faltam autorizações no token: {{ p.missing|join(', ') }} (volte a «Ligar com o Facebook»)</span>{% endif %}
+  {% if p.error %}<span style="color:var(--danger-text)">✕ {{ p.error }}</span>{% elif p.installed %}<span style="color:var(--success-text)">✓ app instalada</span> ({{ p.fields|join(', ') or 'sem campos' }}){% if p.platform == 'facebook_page' and 'feed' not in p.fields %} <span style="color:var(--danger-text)">✕ falta «feed»: carregue em «Ativar na Meta»</span>{% endif %}{% else %}<span style="color:var(--danger-text)">✕ app não instalada na Página: carregue em «Ativar na Meta»</span>{% endif %}
+  {% if p.missing %}<br><span style="color:var(--danger-text)">Faltam autorizações no token: {{ p.missing|join(', ') }} (volte a «Ligar com o Facebook»)</span>{% endif %}
   {% if p.apps is defined %}<br><span class="muted">Apps instaladas na Página ({{ p.page_id }}):</span>
-   {% for a in p.apps %}<br>&nbsp;• <b>{{ a.name }}</b> (id {{ a.id }}) → {{ a.fields|join(', ') or 'sem campos' }}{% if a.ours %} <span style="color:#3fb950">(Carretos Studio)</span>{% else %} <span style="color:#f2cc60">⚠ outra app</span>{% endif %}{% else %}<br>&nbsp;• nenhuma{% endfor %}{% endif %}</p>{% endfor %}
+   {% for a in p.apps %}<br>&nbsp;• <b>{{ a.name }}</b> (id {{ a.id }}) → {{ a.fields|join(', ') or 'sem campos' }}{% if a.ours %} <span style="color:var(--success-text)">(Carretos Studio)</span>{% else %} <span style="color:var(--warning-text)">⚠ outra app</span>{% endif %}{% else %}<br>&nbsp;• nenhuma{% endfor %}{% endif %}</p>{% endfor %}
  {% else %}<p class="muted" style="margin:4px 0">Ainda não verificado.</p>{% endif %}
 </div>
 <div class="card" style="margin-top:12px;font-size:13px"><b>Configuração do webhook na app da Meta</b>

@@ -10,7 +10,7 @@
  <p>«{{ r.text }}»</p>
  {% if r.note %}<p class="muted" style="font-size:12px">{{ r.note }}</p>{% endif %}
 </div>
-{% if r.status not in ('proposta', 'erro') %}<div class="card" style="margin-top:12px;border-color:#e3b341">
+{% if r.status not in ('proposta', 'erro') %}<div class="card" style="margin-top:12px;border-color:var(--warning)">
  ℹ {% if r.status == 'ignorado' %}<b>Já ignorado</b>: não há nada a decidir.{% elif r.status == 'respondido' %}<b>Já respondido</b>{% if r.replied_at %} em {{ r.replied_at[:16].replace('T',' ') }}{% endif %}{% if approver %}, aprovado por <b>{{ approver }}</b> ({{ 'botão do Telegram' if r.approved_via == 'telegram' else 'dashboard' }}){% elif r.note %} ({{ r.note }}){% endif %}.{% elif r.status == 'apagado' %}<b>Apagado pelo autor</b>: já não é possível responder.{% elif r.status == 'retirado' %}<b>Resposta apagada</b> ({{ r.note }}).{% elif r.status == 'aviso' %}<b>Só aviso</b> ({{ r.note or 'mensagem privada na conta pessoal' }}): responda na app.{% else %}Estado: {{ r.status }}.{% endif %}
 </div>{% endif %}
 {% if r.status in ('proposta', 'erro') and can_approve %}

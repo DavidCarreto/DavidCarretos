@@ -2,21 +2,21 @@
 <h1>Equipa <span class="muted" style="font-size:15px">({{ ativos }}/{{ max_users }} utilizadores ativos)</span></h1>
 
 {% set mensagens = {
- 'limite': ('#f85149', 'Limite de ' ~ max_users ~ ' utilizadores ativos atingido (incluindo o administrador). Desativa alguém antes de criar ou reativar outro utilizador.'),
- 'repetido': ('#f85149', 'Esse nome de utilizador já existe.'),
- 'email_repetido': ('#f85149', 'Já existe um utilizador com esse email.'),
- 'email_invalido': ('#f85149', 'O email não é válido.'),
- 'permissoes': ('#3fb950', '✓ Permissões guardadas.'),
- 'email_ok': ('#3fb950', '✓ Email atualizado.'),
- 'convite_enviado': ('#3fb950', '✓ Utilizador ' ~ quem ~ ' criado. Foi enviado um convite por email para definir a palavra-passe.'),
- 'total_on': ('#3fb950', '✓ ' ~ quem ~ ' passou a ter acesso total (todas as contas, Equipa, Contas e ⚙).'),
- 'total_off': ('#3fb950', '✓ ' ~ quem ~ ' deixou de ter acesso total: volta às permissões escolhidas na sua ficha.'),
- 'ultimo_admin': ('#f85149', 'Tem de ficar pelo menos um utilizador com acesso total.'),
- 'apagado': ('#3fb950', '✓ Utilizador ' ~ quem ~ ' apagado. As publicações e respostas que criou ou aprovou ficam no histórico.'),
- 'reposicao_enviada': ('#3fb950', '✓ Foi enviado a ' ~ quem ~ ' um email para repor a palavra-passe.'),
+ 'limite': ('var(--danger-text)', 'Limite de ' ~ max_users ~ ' utilizadores ativos atingido (incluindo o administrador). Desativa alguém antes de criar ou reativar outro utilizador.'),
+ 'repetido': ('var(--danger-text)', 'Esse nome de utilizador já existe.'),
+ 'email_repetido': ('var(--danger-text)', 'Já existe um utilizador com esse email.'),
+ 'email_invalido': ('var(--danger-text)', 'O email não é válido.'),
+ 'permissoes': ('var(--success-text)', '✓ Permissões guardadas.'),
+ 'email_ok': ('var(--success-text)', '✓ Email atualizado.'),
+ 'convite_enviado': ('var(--success-text)', '✓ Utilizador ' ~ quem ~ ' criado. Foi enviado um convite por email para definir a palavra-passe.'),
+ 'total_on': ('var(--success-text)', '✓ ' ~ quem ~ ' passou a ter acesso total (todas as contas, Equipa, Contas e ⚙).'),
+ 'total_off': ('var(--success-text)', '✓ ' ~ quem ~ ' deixou de ter acesso total: volta às permissões escolhidas na sua ficha.'),
+ 'ultimo_admin': ('var(--danger-text)', 'Tem de ficar pelo menos um utilizador com acesso total.'),
+ 'apagado': ('var(--success-text)', '✓ Utilizador ' ~ quem ~ ' apagado. As publicações e respostas que criou ou aprovou ficam no histórico.'),
+ 'reposicao_enviada': ('var(--success-text)', '✓ Foi enviado a ' ~ quem ~ ' um email para repor a palavra-passe.'),
 } %}
 {% if msg in mensagens %}<div class="card" style="border-color:{{ mensagens[msg][0] }};margin-bottom:12px">{{ mensagens[msg][1] }}</div>{% endif %}
-{% if senha %}<div class="card" style="border-color:#D4AF37;margin-bottom:12px">
+{% if senha %}<div class="card" style="border-color:var(--primary-solid);margin-bottom:12px">
 ✓ {{ 'Utilizador <b>' ~ quem ~ '</b> criado' if msg == 'criado' else 'Palavra-passe de <b>' ~ quem ~ '</b> reposta' }}.
 Palavra-passe <b>temporária</b>: <b class="gold" style="font-size:18px">{{ senha }}</b><br>
 <span class="muted">Envia-a à pessoa por um canal privado. No 1.º login é obrigada a definir a sua. Não volta a ser mostrada.
@@ -40,8 +40,8 @@ Palavra-passe <b>temporária</b>: <b class="gold" style="font-size:18px">{{ senh
    <span style="font-size:13px">{{ p.resumo }}</span></div>
   <div style="text-align:right">{% if p.id == owner %}<span class="pill gold" style="border-color:currentColor">🔒 Dono · acesso total</span>
    {% elif p.is_admin %}<span class="pill gold" style="border-color:currentColor">Acesso total</span>
-   {% elif not p.active %}<span class="pill" style="color:#f85149;border-color:currentColor">Desativado</span>
-   {% elif p.must_change %}<span class="pill" style="color:#d29922;border-color:currentColor">Por ativar</span>{% endif %}
+   {% elif not p.active %}<span class="pill" style="color:var(--danger-text);border-color:currentColor">Desativado</span>
+   {% elif p.must_change %}<span class="pill" style="color:var(--warning-text);border-color:currentColor">Por ativar</span>{% endif %}
    <br><span class="gold" style="font-size:13px">Abrir ›</span></div>
  </div></a>
 {% endfor %}

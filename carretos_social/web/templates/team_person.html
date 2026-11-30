@@ -4,14 +4,14 @@
 {% set avisos = {'guardado': '✓ Permissões guardadas.', 'total_on': '✓ Passou a ter acesso total.',
                  'equipa_on': '✓ Passou a poder gerir a equipa.', 'equipa_off': '✓ Deixou de gerir a equipa.',
                  'total_off': '✓ Deixou de ter acesso total: escolha abaixo o que pode fazer.'} %}
-{% if msg in avisos %}<div class="card" style="border-color:#3fb950;margin-bottom:12px">{{ avisos[msg] }}</div>{% endif %}
+{% if msg in avisos %}<div class="card" style="border-color:var(--success);margin-bottom:12px">{{ avisos[msg] }}</div>{% endif %}
 {% set is_owner = p.id == owner %}{% set locked = is_owner and me.id != owner %}
 
 <div class="card" style="margin-bottom:12px">
  <p style="margin:0 0 6px">{% if is_owner %}<span class="pill gold" style="border-color:currentColor">🔒 Dono · acesso total</span>
  {% elif p.is_admin %}<span class="pill gold" style="border-color:currentColor">Acesso total</span>
- {% elif not p.active %}<span class="pill" style="color:#f85149;border-color:currentColor">Desativado</span>
- {% elif p.must_change %}<span class="pill" style="color:#d29922;border-color:currentColor">Por ativar</span>{% endif %}</p>
+ {% elif not p.active %}<span class="pill" style="color:var(--danger-text);border-color:currentColor">Desativado</span>
+ {% elif p.must_change %}<span class="pill" style="color:var(--warning-text);border-color:currentColor">Por ativar</span>{% endif %}</p>
  {% if locked %}<p class="muted" style="font-size:13px;margin:0">🔒 Dono do Carretos Studio: só ele pode alterar os seus dados e o seu acesso.</p>
  {% else %}
  <form method="post" action="/equipa/{{ p.id }}" class="row" style="gap:6px;align-items:center" autocomplete="off">
@@ -23,14 +23,14 @@
   <p class="muted" style="font-size:13px;margin:4px 0">Vê e faz tudo em todas as contas e gere a Equipa, as Contas, o ⚙ e o modo das respostas automáticas.</p>
   <form method="post" action="/equipa/{{ p.id }}" style="margin:0">{% if p.is_admin %}
    <button class="btn" name="action" value="total_off" data-confirm="Tirar o acesso total? Fica só com as permissões escolhidas abaixo.">Tirar acesso total</button>
-  {% else %}<button class="btn gold" name="action" value="total_on" data-confirm="Dar acesso total? Passa a ver e fazer tudo, como o David.">Dar acesso total</button>{% endif %}</form>
+  {% else %}<button class="btn" name="action" value="total_on" data-confirm="Dar acesso total? Passa a ver e fazer tudo, como o David.">Dar acesso total</button>{% endif %}</form>
  </div>
  {% if not p.is_admin %}<div class="kb-form" style="margin-top:10px"><b>👥 Gerir a equipa</b>
   <p class="muted" style="font-size:13px;margin:4px 0">Pode convidar pessoas, mudar-lhes as permissões (só as que ele próprio tem), repor palavras-passe,
   desativar e apagar, sem acesso total. Não dá acesso total nem «Gerir a equipa» a ninguém e não mexe em quem tem acesso total.</p>
   <form method="post" action="/equipa/{{ p.id }}" style="margin:0">{% if p.can_manage_team %}
    <button class="btn" name="action" value="equipa_off">Tirar «Gerir a equipa»</button>
-  {% else %}<button class="btn gold" name="action" value="equipa_on">Dar «Gerir a equipa»</button>{% endif %}</form>
+  {% else %}<button class="btn" name="action" value="equipa_on">Dar «Gerir a equipa»</button>{% endif %}</form>
  </div>{% endif %}
  {% endif %}{% endif %}
  {% endif %}

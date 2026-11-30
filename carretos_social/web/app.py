@@ -44,9 +44,9 @@ async def friendly_error(request: Request, exc: Exception):
     if request.method == "POST" and m:
         return _back_with_error(int(m.group(1)), f"Não foi possível concluir a ação: {exc}")
     return HTMLResponse(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-                        f"<body style='background:#000;color:#eee;font-family:system-ui;padding:24px'>"
-                        f"<h2 style='color:#D4AF37'>Algo correu mal</h2><p>{_esc(str(exc))[:400]}</p>"
-                        f"<p><a style='color:#D4AF37' href='javascript:history.back()'>‹ voltar</a></p>", 500)
+                        f"<body style='background:#fff;color:#1D1D1F;font-family:system-ui;padding:24px'>"
+                        f"<h2 style='color:#6366F1'>Algo correu mal</h2><p>{_esc(str(exc))[:400]}</p>"
+                        f"<p><a style='color:#6366F1' href='javascript:history.back()'>‹ voltar</a></p>", 500)
 
 
 def _esc(s: str) -> str:
@@ -55,10 +55,10 @@ def _esc(s: str) -> str:
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
 
-STATUS = {"idea": ("Ideia", "#7d8590"), "draft": ("Para aprovar", "#d29922"), "approved": ("Aprovado", "#3fb950"),
-          "published": ("Publicado", "#D4AF37"), "failed": ("Falhou", "#f85149"), "publishing": ("A publicar…", "#58a6ff"),
-          "assist_sent": ("Enviado p/ telemóvel", "#a371f7"),
-          "tiktok_draft": ("No TikTok: falta publicar na app", "#25F4EE"), "rejected": ("Rejeitado", "#484f58")}
+STATUS = {"idea": ("Ideia", "#98A2B3"), "draft": ("Para aprovar", "#F79009"), "approved": ("Aprovado", "#12B76A"),
+          "published": ("Publicado", "#6366F1"), "failed": ("Falhou", "#D92D20"), "publishing": ("A publicar…", "#2E90FA"),
+          "assist_sent": ("Enviado p/ telemóvel", "#7A5AF8"),
+          "tiktok_draft": ("No TikTok: falta publicar na app", "#06AED4"), "rejected": ("Rejeitado", "#667085")}
 ICON = {"instagram": "IG", "tiktok": "TT", "facebook_profile": "FB", "facebook_page": "FB", "linkedin_member": "in",
         "linkedin_org": "in", "youtube": "YT"}
 DIAS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
@@ -159,8 +159,8 @@ async def auth(request: Request, call_next):
 
 
 def _forbidden(msg: str = "Não tens permissão para isto.") -> HTMLResponse:
-    return HTMLResponse(f"<body style='background:#000;color:#fff;font-family:sans-serif;padding:24px'>"
-                        f"<h3>{msg}</h3><a style='color:#D4AF37' href='/'>Voltar</a></body>", 403)
+    return HTMLResponse(f"<body style='background:#fff;color:#1D1D1F;font-family:sans-serif;padding:24px'>"
+                        f"<h3>{msg}</h3><a style='color:#6366F1' href='/'>Voltar</a></body>", 403)
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -1450,13 +1450,13 @@ def youtube_login(request: Request, conta: str = "yt_carretosgroup", demo: str =
         # grande, porque a gravação do browser não apanha a barra de endereço
         r = HTMLResponse(
             "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-            "<body style='background:#000;color:#eee;font:18px/1.6 system-ui;max-width:1100px;margin:0 auto;padding:24px'>"
-            "<h2 style='color:#D4AF37'>Connect YouTube · Carretos Studio</h2>"
+            "<body style='background:#fff;color:#1D1D1F;font:18px/1.6 system-ui;max-width:1100px;margin:0 auto;padding:24px'>"
+            "<h2 style='color:#6366F1'>Connect YouTube · Carretos Studio</h2>"
             "<p>Google OAuth request (client ID of the app «Carretos Studio», project carretos-studio-youtube):</p>"
-            f"<p style='word-break:break-all;background:#111;padding:12px;border:1px solid #333;font:15px monospace'>{_esc(url)}</p>"
+            f"<p style='word-break:break-all;background:#F7F7F8;padding:12px;border:1px solid #ECECEF;font:15px monospace'>{_esc(url)}</p>"
             f"<p><b>client_id</b> = {_esc(os.environ.get('YT_CLIENT_ID', ''))}<br><b>scopes</b> = youtube.upload · "
             "youtube.force-ssl · yt-analytics.readonly</p>"
-            f"<p><a href='{_esc(url)}' style='display:inline-block;background:#D4AF37;color:#000;padding:12px 20px;"
+            f"<p><a href='{_esc(url)}' style='display:inline-block;background:linear-gradient(103deg,#7C4DEB,#5B5BD6 55%,#3A6FD8);color:#fff;padding:12px 20px;"
             "border-radius:8px;text-decoration:none;font-weight:700'>Continue to Google ›</a></p></body>")
     else:
         r = RedirectResponse(url, 303)
@@ -1596,12 +1596,12 @@ def about_page(request: Request):
           "comments on our channel and shows our channel statistics. Only our team has access.")
     return HTMLResponse(
         "<!doctype html><html lang=pt-PT><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-        "<title>Carretos Studio · Carretos Group</title><body style='background:#000;color:#eee;font:16px/1.6 system-ui;"
-        "max-width:760px;margin:0 auto;padding:24px'><h1 style='color:#D4AF37'>Carretos Studio</h1>"
-        f"<p style='color:#999'>Carretos Group</p><p>{_esc(pt)}</p><h2 style='color:#D4AF37;font-size:20px'>English</h2>"
-        f"<p>{_esc(en)}</p><p><a style='color:#D4AF37' href='/privacidade'>Política de privacidade / Privacy policy</a> · "
-        "<a style='color:#D4AF37' href='/termos'>Termos / Terms</a> · <a style='color:#D4AF37' href='/login'>Entrar / "
-        "Sign in (equipa / team)</a></p><p style='color:#999;font-size:14px'>Contacto / Contact: davidcarreto@carretos.pt"
+        "<title>Carretos Studio · Carretos Group</title><body style='background:#fff;color:#1D1D1F;font:16px/1.6 system-ui;"
+        "max-width:760px;margin:0 auto;padding:24px'><h1 style='color:#6366F1'>Carretos Studio</h1>"
+        f"<p style='color:#6E6E73'>Carretos Group</p><p>{_esc(pt)}</p><h2 style='color:#6366F1;font-size:20px'>English</h2>"
+        f"<p>{_esc(en)}</p><p><a style='color:#6366F1' href='/privacidade'>Política de privacidade / Privacy policy</a> · "
+        "<a style='color:#6366F1' href='/termos'>Termos / Terms</a> · <a style='color:#6366F1' href='/login'>Entrar / "
+        "Sign in (equipa / team)</a></p><p style='color:#6E6E73;font-size:14px'>Contacto / Contact: davidcarreto@carretos.pt"
         "</p></body></html>")
 
 
@@ -1616,13 +1616,13 @@ def legal_page(request: Request):
                       "Privacy policy (English)": "english",
                       "Prestadores de serviços": "prestadores", "Service providers": "service-providers",
                       "YouTube": "youtube", "YouTube (English)": "youtube-en"}.get(t, "")
-            return f"<h2 id='{anchor}' style='color:#D4AF37;font-size:20px;margin-top:28px'>{_esc(t)}</h2>"
+            return f"<h2 id='{anchor}' style='color:#6366F1;font-size:20px;margin-top:28px'>{_esc(t)}</h2>"
         return f"<p>{_esc(p)}</p>"
     body = "".join(_block(p) for p in paras)
     return HTMLResponse(f"<!doctype html><html lang=pt-PT><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-                        f"<title>{title} · Carretos Studio</title><body style='background:#000;color:#eee;font:16px/1.6 "
-                        f"system-ui;max-width:760px;margin:0 auto;padding:24px'><h1 style='color:#D4AF37'>{title}</h1>"
-                        f"<p style='color:#999'>Carretos Studio · Carretos Group</p>{body}</body></html>")
+                        f"<title>{title} · Carretos Studio</title><body style='background:#fff;color:#1D1D1F;font:16px/1.6 "
+                        f"system-ui;max-width:760px;margin:0 auto;padding:24px'><h1 style='color:#6366F1'>{title}</h1>"
+                        f"<p style='color:#6E6E73'>Carretos Studio · Carretos Group</p>{body}</body></html>")
 
 
 @app.get("/publico/{name}")
@@ -2767,10 +2767,10 @@ def notice_example_send(request: Request, key: str):
 @app.get("/exemplo-aviso", response_class=HTMLResponse)
 def notice_example_page(request: Request, botao: str = ""):
     return HTMLResponse("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-                        "<body style='background:#000;color:#eee;font:17px/1.5 system-ui;padding:24px'>"
-                        "<h2 style='color:#D4AF37'>Isto é um exemplo</h2><p>Este botão (" + _esc(botao) + ") é de um aviso "
+                        "<body style='background:#fff;color:#1D1D1F;font:17px/1.5 system-ui;padding:24px'>"
+                        "<h2 style='color:#6366F1'>Isto é um exemplo</h2><p>Este botão (" + _esc(botao) + ") é de um aviso "
                         "de EXEMPLO: não aprova, não apaga e não abre nada. Nos avisos verdadeiros faz a ação "
-                        "indicada.</p><p><a style='color:#D4AF37' href='/mensagens'>Ir para Mensagens</a></p></body>")
+                        "indicada.</p><p><a style='color:#6366F1' href='/mensagens'>Ir para Mensagens</a></p></body>")
 
 
 @app.post("/configurar/atualizar")

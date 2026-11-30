@@ -1,16 +1,16 @@
 {% extends "base.html" %}{% block body %}
 <style>
- #ed-canvas{width:100%;height:calc(100vh - 210px);min-height:460px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0b0b0d}
+ #ed-canvas{width:100%;height:calc(100vh - 210px);min-height:460px;border:1px solid var(--border);overflow:hidden;background:#0b0b0d}
  /* tema preto e dourado do Studio por cima do tema escuro do CE.SDK */
  #ed-canvas .ubq-public{--ubq-interactive-accent-default:#D4AF37;--ubq-interactive-accent-hover:#e6c45a;--ubq-interactive-accent-pressed:#b8962c;--ubq-canvas:#000;--ubq-elevation-1:#111114;--ubq-elevation-2:#18181c}
  .ed-bar{scroll-margin-top:56px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0}
  .ed-bar .btn.sm,.ed-bar select{padding:6px 10px;font-size:13px}
- #ed-wrap.ed-css-full{position:fixed;inset:0;z-index:9999;background:#000;padding:8px 12px;overflow:auto}
- #ed-wrap:fullscreen{background:#000;padding:8px 12px;overflow:auto}
+ #ed-wrap.ed-css-full{position:fixed;inset:0;z-index:9999;background:var(--bg);padding:8px 12px;overflow:auto}
+ #ed-wrap:fullscreen{background:var(--bg);padding:8px 12px;overflow:auto}
 </style>
 <p><a class="muted" href="/post/{{ post.id }}">‹ Publicação #{{ post.id }}</a></p>
 <h1>✂ Editor <span class="muted" style="font-size:15px">{{ acc.name }} · {{ 'vídeo' if kind == 'video' else 'imagem' }} · {{ engine_name }}</span></h1>
-<div id="ed-eval" class="card" style="display:none;border-color:var(--gold);margin-bottom:8px;font-size:13px">ℹ <b>Modo de avaliação</b>: sem a licença da IMG.LY (⚙ IMGLY_LICENSE), o editor funciona mas os ficheiros exportados levam a marca de água da IMG.LY. Use só para testar.</div>
+<div id="ed-eval" class="card" style="display:none;background:var(--surface-alt);border-left:3px solid var(--warning);margin-bottom:8px;font-size:13px">ℹ <b>Modo de avaliação</b>: sem a licença da IMG.LY (⚙ IMGLY_LICENSE), o editor funciona mas os ficheiros exportados levam a marca de água da IMG.LY. Use só para testar.</div>
 <div id="ed-wrap">
 <div class="ed-bar">
  <select id="ed-format" title="Formato" style="width:auto">{% for f in cfg.formats %}<option value="{{ f.id }}">{{ f.id }} · {{ f.label }}</option>{% endfor %}</select>

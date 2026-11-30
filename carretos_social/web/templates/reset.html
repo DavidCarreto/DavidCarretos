@@ -7,7 +7,7 @@
 {% else %}
 <form method="post" class="card"><b>Define a tua palavra-passe</b>
 <input type="hidden" name="codigo" value="{{ codigo }}">
-{% if erro %}<p style="color:#ff8f8f">As palavras-passe não coincidem ou têm menos de 8 caracteres.</p>{% endif %}
+{% if erro %}<p style="color:var(--danger-text)">As palavras-passe não coincidem ou têm menos de 8 caracteres.</p>{% endif %}
 <label>Nova palavra-passe (mín. 8)</label><input type="password" name="nova" minlength="8" required autocomplete="new-password">
 <label>Confirmar</label><input type="password" name="confirmar" minlength="8" required autocomplete="new-password">
 <p><button class="btn gold" style="width:100%">Guardar</button></p></form>{% endif %}

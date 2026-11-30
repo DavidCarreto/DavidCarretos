@@ -10,10 +10,10 @@ e mostra a categoria, a ação e a resposta. <b>Não envia nada.</b> Demora 2 a 
 <p style="font-size:13px"><a class="gold" href="?pessoais=1">Só as redes pessoais</a> · <a class="gold" href="?">Todas</a></p>
 <div class="card" style="overflow-x:auto"><table class="perm" style="font-size:12px;text-align:left">
 <tr><th>Comentário de exemplo</th><th>Conta</th><th>Categoria</th><th>Ação</th><th>Aviso no Telegram</th><th>Resposta proposta</th></tr>
-{% for r in t.rows %}{% if not request.query_params.get('pessoais') or r.pessoal %}<tr id="t{{ loop.index }}" style="{{ '' if r.ok else 'background:rgba(248,81,73,.12)' }}">
+{% for r in t.rows %}{% if not request.query_params.get('pessoais') or r.pessoal %}<tr id="t{{ loop.index }}" style="{{ '' if r.ok else 'background:var(--danger-soft)' }}">
 <td style="text-align:left"><b>#{{ loop.index }}</b> «{{ r.texto }}»<br><span class="muted">{{ r.tipo }}{% if r.publicacao %} · post: {{ r.publicacao[:60] }}{% endif %}</span></td>
 <td style="text-align:left">{{ r.conta }}</td><td style="text-align:left">{{ r.categoria }}</td>
-<td style="text-align:left"><b>{{ {'auto':'🤖 automático','aprovacao':'✋ aprovação','registar':'📝 só regista','erro':'✕ erro'}.get(r.acao, r.acao) }}</b>{% if not r.ok %}<br><span style="color:#f85149">esperado: {{ r.esperado }}</span>{% endif %}<br><span class="muted">{{ r.porque }}</span></td>
+<td style="text-align:left"><b>{{ {'auto':'🤖 automático','aprovacao':'✋ aprovação','registar':'📝 só regista','erro':'✕ erro'}.get(r.acao, r.acao) }}</b>{% if not r.ok %}<br><span style="color:var(--danger-text)">esperado: {{ r.esperado }}</span>{% endif %}<br><span class="muted">{{ r.porque }}</span></td>
 <td style="text-align:left">{{ r.aviso }}</td>
 <td style="text-align:left">{{ r.resposta }}</td></tr>{% endif %}{% endfor %}
 </table></div>{% endif %}

@@ -6,7 +6,7 @@
  <p>De: <b>{{ m.name or 'alguém (o email não diz o nome)' }}</b></p>
  {% if m.preview %}<p>«{{ m.preview }}»</p>{% endif %}
  {% if m.link %}<p><a class="gold" href="{{ m.link }}" target="_blank" rel="noopener">💬 Abrir no LinkedIn</a></p>{% endif %}
- {% if m.done %}<p style="color:#8ddb8c">✓ Já marcada como respondida{% if m.done_by %} por {{ m.done_by }}{% endif %}.</p>
+ {% if m.done %}<p style="color:var(--success-text)">✓ Já marcada como respondida{% if m.done_by %} por {{ m.done_by }}{% endif %}.</p>
  {% else %}<form method="post"><button class="btn gold">✓ Já respondi (parar os lembretes)</button></form>{% endif %}
 </div>
 {% endblock %}

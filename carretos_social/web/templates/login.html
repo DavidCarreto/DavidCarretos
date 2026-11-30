@@ -3,7 +3,7 @@
 <main class="wrap" style="max-width:380px;padding-top:18vh">
 <div style="margin-bottom:24px"><span class="brand" style="font-size:20px">CARRETOS <b>STUDIO</b></span><div class="muted" style="font-size:13px;margin-top:4px">Redes do David Carreto e da Carretos Group</div></div>
 <form method="post" class="card"><label>Utilizador ou email</label><input name="username" autocapitalize="none" autocomplete="username" required><label>Palavra-passe</label><input type="password" name="password" autocomplete="current-password" required>
-{% if request.query_params.get("reposta") %}<p style="color:#3fb950">✓ Palavra-passe definida. Já podes entrar.</p>{% endif %}
-{% if erro %}<p style="color:#ff8f8f">Utilizador ou palavra-passe errados.</p>{% endif %}
+{% if request.query_params.get("reposta") %}<p style="color:var(--success-text)">✓ Palavra-passe definida. Já podes entrar.</p>{% endif %}
+{% if erro %}<p style="color:var(--danger-text)">Utilizador ou palavra-passe errados.</p>{% endif %}
 <p><button class="btn gold" style="width:100%">Entrar</button></p>
 <p style="text-align:center"><a class="muted" href="/recuperar">Esqueci-me da palavra-passe</a></p></form></main></body></html>

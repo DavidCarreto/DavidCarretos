@@ -3,7 +3,7 @@
 (function () {
   const cfg = JSON.parse(document.getElementById("editor-config").textContent);
   const $ = (id) => document.getElementById(id);
-  const status = (msg, bad) => { const s = $("ed-status"); s.textContent = msg; s.style.color = bad ? "#ff8f8f" : "#e3b341"; };
+  const status = (msg, bad) => { const s = $("ed-status"); s.textContent = msg; s.style.color = bad ? "var(--danger-text)" : (/^✓/.test(msg) ? "var(--success-text)" : "var(--text-muted)"); };
   const A = window.EditorAdapter;
   let busy = false;
 

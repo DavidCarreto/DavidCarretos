@@ -1,19 +1,19 @@
 {% extends "base.html" %}{% block body %}
 <h1>Configuração</h1>
-{% set testes = {'ok': ('#3fb950', '✓ Email de teste enviado para ' ~ (me.email if me else '') ~ '. Confirma na caixa de entrada (e no spam).'),
- 'erro': ('#f85149', '✘ O email de teste falhou: ' ~ motivo ~ '. Confirma o servidor, a porta (587 ou 465), o utilizador e a palavra-passe de aplicação.'),
- 'nao_configurado': ('#d29922', 'O envio de email ainda não está configurado: preenche os campos "Email · …" e guarda.'),
- 'sem_email': ('#d29922', 'Primeiro indica o teu email em "A minha conta".')} %}
-{% set tgs = {'ok': ('#3fb950', '✓ Mensagem de teste enviada pelo Telegram. Confirme no telemóvel.'),
- 'chat': ('#3fb950', '✓ Chat do Telegram encontrado e guardado. Carregue agora em "Enviar mensagem de teste".'),
- 'erro': ('#f85149', '✘ Telegram: ' ~ motivo)} %}
+{% set testes = {'ok': ('var(--success-text)', '✓ Email de teste enviado para ' ~ (me.email if me else '') ~ '. Confirma na caixa de entrada (e no spam).'),
+ 'erro': ('var(--danger-text)', '✘ O email de teste falhou: ' ~ motivo ~ '. Confirma o servidor, a porta (587 ou 465), o utilizador e a palavra-passe de aplicação.'),
+ 'nao_configurado': ('var(--warning-text)', 'O envio de email ainda não está configurado: preenche os campos "Email · …" e guarda.'),
+ 'sem_email': ('var(--warning-text)', 'Primeiro indica o teu email em "A minha conta".')} %}
+{% set tgs = {'ok': ('var(--success-text)', '✓ Mensagem de teste enviada pelo Telegram. Confirme no telemóvel.'),
+ 'chat': ('var(--success-text)', '✓ Chat do Telegram encontrado e guardado. Carregue agora em "Enviar mensagem de teste".'),
+ 'erro': ('var(--danger-text)', '✘ Telegram: ' ~ motivo)} %}
 {% if tg in tgs %}<div class="card" style="border-color:{{ tgs[tg][0] }};margin-bottom:12px;word-break:break-word">{{ tgs[tg][1] }}</div>{% endif %}
 {% if teste in testes %}<div class="card" style="border-color:{{ testes[teste][0] }};margin-bottom:12px">{{ testes[teste][1] }}</div>{% endif %}
-{% if erros %}<div class="card" style="border-color:#f85149;margin-bottom:12px">⚠ Não guardei estes campos porque o valor não parece certo
+{% if erros %}<div class="card" style="border-color:var(--danger);margin-bottom:12px">⚠ Não guardei estes campos porque o valor não parece certo
 (o browser pode ter preenchido um utilizador ou uma palavra-passe guardada):
 <ul style="margin:6px 0 0">{% for nome, dica in erros %}<li><b>{{ nome }}</b>: devia ter o formato "{{ dica }}"</li>{% endfor %}</ul>
 Os outros campos foram guardados.</div>{% endif %}
-{% if ok and not erros %}<div class="card" style="border-color:#3fb950;margin-bottom:12px">✓ Guardado. As alterações já estão ativas.
+{% if ok and not erros %}<div class="card" style="border-color:var(--success);margin-bottom:12px">✓ Guardado. As alterações já estão ativas.
 {% if first %}<br><a class="gold" href="/">Abrir o dashboard</a>{% endif %}</div>{% endif %}
 <form method="post" class="card" autocomplete="off">
  {% if first %}<p class="muted">Primeira configuração. Introduz o código que escolheste ao criar o servidor e define a
@@ -48,19 +48,19 @@ Os outros campos foram guardados.</div>{% endif %}
 </div>{% if not tg_ok %}<p class="fmt-line ajustar" style="margin:8px 0 0">⚠ Telegram por configurar: os posts em modo assistido ficam só em "Para publicar à mão" no dashboard.</p>{% endif %}</div>{% endif %}
 {% if not first %}<div class="card" style="margin-top:12px" id="marcas-imagem">
 <b>Logótipo e assinatura das imagens (por marca)</b>
-{% set mq = request.query_params.get('marca') %}{% if mq == 'ok' %}<p style="color:#3fb950;margin:6px 0">✓ Guardado.</p>{% elif mq %}<p class="fmt-line editar" style="margin:6px 0">✕ {{ mq }}</p>{% endif %}
+{% set mq = request.query_params.get('marca') %}{% if mq == 'ok' %}<p style="color:var(--success-text);margin:6px 0">✓ Guardado.</p>{% elif mq %}<p class="fmt-line editar" style="margin:6px 0">✕ {{ mq }}</p>{% endif %}
 <p class="muted" style="font-size:13px;margin:4px 0 10px">Usado nas imagens geradas ("Imagem com frase", "Carrossel de frases" e carrosséis). O nome do David só aparece nas contas pessoais.</p>
 <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
-{% for t, m in marcas.items() %}<form method="post" action="/configurar/marca/{{ t }}" enctype="multipart/form-data" id="marca-{{ t }}" style="border:1px solid var(--line);border-radius:10px;padding:10px">
+{% for t, m in marcas.items() %}<form method="post" action="/configurar/marca/{{ t }}" enctype="multipart/form-data" id="marca-{{ t }}" style="border:1px solid var(--line);padding:10px">
  <b>{{ m.label }}</b>
- <img src="/configurar/marca/{{ t }}/exemplo.jpg?v={{ range(100000)|random }}" alt="" loading="lazy" style="display:block;width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:8px;margin:8px 0;background:#000">
+ <img src="/configurar/marca/{{ t }}/exemplo.jpg?v={{ range(100000)|random }}" alt="" loading="lazy" style="display:block;width:100%;aspect-ratio:4/5;object-fit:cover;margin:8px 0;background:var(--surface-alt)">
  <p class="muted" style="font-size:12px;margin:0 0 6px">Logótipo: {% if m.custom_logo %}carregado por si{% elif m.logo %}oficial do site{% elif m.no_logo %}nenhum{% else %}{{ 'nenhum (assinatura em texto)' if t == 'pessoal' else 'nenhum: aparece «' ~ m.signature ~ '» em texto' if m.signature else 'nenhum' }}{% endif %}</p>
  <label>Trocar o logótipo (PNG com fundo transparente)</label><input type="file" name="logo" accept="image/png,image/jpeg">
  <label>Assinatura por baixo da frase {{ '(vazio = nenhuma)' }}</label><input name="assinatura" value="{{ m.signature }}" maxlength="60">
  <label>Cor de destaque (aspas e traço)</label>
  <div style="display:flex;gap:8px;align-items:center"><input type="color" name="cor" value="{{ marca_cor[t] }}" style="width:56px;height:34px;padding:2px"> <code style="font-size:12px">{{ marca_cor[t] }}</code>
  <button class="btn" name="repor_cor" value="1" style="padding:3px 10px;font-size:12px" title="Volta à cor base da marca ({{ marca_cor_base[t] }})">↺ Usar a cor base</button></div>
- <p class="muted" style="font-size:12px;margin:4px 0 0">Cor base da marca: <span style="display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;background:{{ marca_cor_base[t] }}"></span> <code>{{ marca_cor_base[t] }}</code>{% if m.accent and m.accent|upper != marca_cor_base[t]|upper %} · <b style="color:#f2cc60">alterada</b>{% endif %}</p>
+ <p class="muted" style="font-size:12px;margin:4px 0 0">Cor base da marca: <span style="display:inline-block;width:12px;height:12px;vertical-align:-1px;background:{{ marca_cor_base[t] }}"></span> <code>{{ marca_cor_base[t] }}</code>{% if m.accent and m.accent|upper != marca_cor_base[t]|upper %} · <b style="color:var(--warning-text)">alterada</b>{% endif %}</p>
  {% if t != 'pessoal' %}<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-top:6px"><input type="checkbox" name="sem_logo" value="1" {{ 'checked' if m.no_logo }} style="width:auto"> Sem logótipo</label>{% endif %}
  <div class="row" style="margin-top:8px"><button class="btn gold" style="padding:4px 12px;font-size:12px">Guardar</button>
  {% if m.custom_logo or m.no_logo %}<button class="btn" name="repor" value="1" style="padding:4px 12px;font-size:12px">Repor o logótipo original</button>{% endif %}</div>
@@ -68,10 +68,10 @@ Os outros campos foram guardados.</div>{% endif %}
 </div></div>{% endif %}
 {% if not first %}<form method="post" action="/configurar/cartao-link" enctype="multipart/form-data" class="card" id="cartao-link" style="margin-top:12px">
 <b>Cartão dos links carretos.pt (LinkedIn)</b>
-{% set cs = request.query_params.get('cartao') %}{% if cs == 'ok' %}<p style="color:#3fb950;margin:6px 0">✓ Guardado.</p>{% elif cs %}<p class="fmt-line editar" style="margin:6px 0">✕ {{ cs }}</p>{% endif %}
+{% set cs = request.query_params.get('cartao') %}{% if cs == 'ok' %}<p style="color:var(--success-text);margin:6px 0">✓ Guardado.</p>{% elif cs %}<p class="fmt-line editar" style="margin:6px 0">✕ {{ cs }}</p>{% endif %}
 <p class="muted" style="font-size:13px;margin:4px 0 10px">Nos posts do LinkedIn só com texto e um link do carretos.pt, o cartão do link leva esta imagem, título e descrição
 (o LinkedIn não lê o site quando se publica pela API). Cada rascunho pode mudar os seus. Links de outros sites: lidos automaticamente.</p>
-<img src="/configurar/cartao-link.png?v={{ range(100000)|random }}" alt="" style="display:block;width:100%;max-width:600px;aspect-ratio:1200/627;object-fit:cover;border-radius:8px;border:1px solid var(--line)">
+<img src="/configurar/cartao-link.png?v={{ range(100000)|random }}" alt="" style="display:block;width:100%;max-width:600px;aspect-ratio:1200/627;object-fit:cover;border:1px solid var(--line)">
 <p class="muted" style="font-size:12px;margin:4px 0 10px">{{ 'Imagem carregada por si.' if lcard_custom else 'Imagem de origem (símbolo «C» dourado do site em fundo preto).' }} Recomendado: 1200×627, PNG ou JPG (o LinkedIn não aceita SVG).</p>
 <label>Trocar a imagem</label><input type="file" name="imagem" accept="image/png,image/jpeg,image/gif">
 <label>Título</label><input name="titulo" value="{{ lcard.title }}" maxlength="200">
@@ -82,14 +82,14 @@ Os outros campos foram guardados.</div>{% endif %}
 </form>{% endif %}
 {% if not first %}<div class="card" style="margin-top:12px" id="manutencao">
 <b>Manutenção</b>
-{% set agq = request.query_params.get('ag') %}{% if agq == 'ok' %}<p style="color:#3fb950;margin:6px 0">✓ Agendador reiniciado (recarregue daqui a uns segundos para ver a versão).</p>{% elif agq %}<p class="fmt-line editar" style="margin:6px 0">✕ Não foi possível reiniciar o agendador a partir do dashboard.</p>{% endif %}
+{% set agq = request.query_params.get('ag') %}{% if agq == 'ok' %}<p style="color:var(--success-text);margin:6px 0">✓ Agendador reiniciado (recarregue daqui a uns segundos para ver a versão).</p>{% elif agq %}<p class="fmt-line editar" style="margin:6px 0">✕ Não foi possível reiniciar o agendador a partir do dashboard.</p>{% endif %}
 <p style="margin:6px 0;font-size:13px">Versão do dashboard: <b>{{ web_rev }}</b> · Agendador (publica à hora marcada):
 {% if ag.unknown %}<span class="muted">versão desconhecida (ainda com código anterior a esta verificação)</span>{% else %}<b>{{ ag.rev }}</b>, a correr desde {{ ag.started.replace('T',' ') }}{% endif %}
 {% if ag.old or ag.unknown %}<br><span class="fmt-line editar">✕ O agendador está com uma versão diferente do dashboard: carregue em "Reiniciar o agendador".</span>{% endif %}</p>
 <form method="post" action="/configurar/reiniciar-agendador" style="margin:0 0 8px"><button class="btn">↻ Reiniciar o agendador</button></form>
 <p class="muted" style="font-size:13px;margin:4px 0 10px">Atualiza o Carretos Studio para a versão mais recente (faz primeiro uma cópia de segurança da base de dados e reinicia os serviços). Não precisa da consola da Hetzner.</p>
 <div class="row">
-<div id="upd-box"><button type="button" class="btn gold" id="upd-ask" onclick="document.getElementById('upd-confirm').style.display='block';this.style.display='none'">⟳ Atualizar o Carretos Studio</button>
+<div id="upd-box"><button type="button" class="btn" id="upd-ask" onclick="document.getElementById('upd-confirm').style.display='block';this.style.display='none'">⟳ Atualizar o Carretos Studio</button>
 <form method="post" action="/configurar/atualizar" id="upd-confirm" style="display:none" class="kb-form">
  <p style="margin:0 0 6px">Atualizar agora? O dashboard fica indisponível durante cerca de 1 minuto.</p>
  <button class="btn gold" id="upd-go">✓ Sim, atualizar agora</button>

@@ -2,7 +2,7 @@
 <p><a class="muted" href="/configurar">‹ Configurar</a></p>
 <h1>Verificação de duplicados</h1>
 <p class="muted" style="font-size:14px">Só lê: nada é apagado nem alterado. Para corrigir, abra a publicação ou a ficha e rejeite/apague a repetida.</p>
-{% if not total %}<div class="card" style="border-color:#2f6f3a;color:#8ddb8c">✓ Não há duplicados: agenda, legendas, ficheiros, base de conhecimento, respostas automáticas e tarefas estão limpos.</div>{% endif %}
+{% if not total %}<div class="card" style="border-color:var(--success);color:var(--success-text)">✓ Não há duplicados: agenda, legendas, ficheiros, base de conhecimento, respostas automáticas e tarefas estão limpos.</div>{% endif %}
 {% set titles = {'agenda': 'Publicações da mesma conta à mesma hora', 'legendas': 'Mesma legenda na mesma conta', 'ficheiros': 'Mesmo vídeo/imagem na mesma conta',
  'conhecimento': 'Fichas repetidas na base de conhecimento', 'respostas': 'Respostas automáticas repetidas à mesma pessoa', 'tarefas': 'Tarefas repetidas na fila'} %}
 {% for key, items in found.items() %}<div class="card" style="margin-bottom:12px"><b>{{ titles[key] }}</b> <span class="muted">({{ items|length }})</span>

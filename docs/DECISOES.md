@@ -42,3 +42,11 @@
   (sem quota extra). Verificação OAuth não submetida (uso interno, ≤100 utilizadores): a app funciona em produção com o
   aviso «app não verificada» no login.
 - Quando a Google aprovar a auditoria: ⚙ YT_PUBLICO = sim (os vídeos passam a sair públicos).
+
+## 30/11/2026 · Visual claro (pedido do David)
+- Fundo branco, cantos retos em tudo, botões preenchidos sem contorno (altura ~36 px). Botão principal com degradê
+  violeta → índigo → azul; os tons foram escurecidos (#7C4DEB → #5B5BD6 → #3A6FD8) para o texto branco ter contraste
+  ≥ 4.5:1 em todo o degradê (com #8B5CF6/#6366F1/#4F8AE6 o fim azul só dava 3.4:1).
+- Tokens num só sítio (`static/style.css`, `:root`); white-label: `<body data-tenant="x">` + bloco `[data-tenant="x"]`.
+- «Rejeitar», «Ajustar», «Atualizar» e dar acessos passam a botões secundários; perigo (vermelho) só para apagar,
+  desligar e desativar. O painel da IMG.LY no editor continua escuro.

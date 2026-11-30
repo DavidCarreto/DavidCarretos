@@ -1,11 +1,11 @@
 {% extends "base.html" %}{% block body %}
 <h1>A minha conta</h1>
 <p class="muted">{{ me.name }} · utilizador <b>{{ me.username }}</b>{% if me.is_admin %} · administrador{% endif %}</p>
-{% if primeira %}<div class="card" style="border-color:#D4AF37;margin-bottom:12px">Bem-vindo/a! Estás a usar uma palavra-passe
+{% if primeira %}<div class="card" style="border-color:var(--primary-solid);margin-bottom:12px">Bem-vindo/a! Estás a usar uma palavra-passe
 <b>temporária</b>: define já a tua (e confirma o teu email) para continuares.</div>{% endif %}
-{% set avisos = {'1': ('#3fb950', '✓ Guardado.'), 'erro': ('#f85149', 'Palavra-passe atual errada, ou a nova tem menos de 8 caracteres, não coincide ou é igual à atual.'),
- 'email_invalido': ('#f85149', 'O email não é válido.'), 'email_repetido': ('#f85149', 'Esse email já está associado a outro utilizador.'),
- 'falta_email': ('#d29922', 'Indica o teu email: é preciso para recuperares a palavra-passe.')} %}
+{% set avisos = {'1': ('var(--success-text)', '✓ Guardado.'), 'erro': ('var(--danger-text)', 'Palavra-passe atual errada, ou a nova tem menos de 8 caracteres, não coincide ou é igual à atual.'),
+ 'email_invalido': ('var(--danger-text)', 'O email não é válido.'), 'email_repetido': ('var(--danger-text)', 'Esse email já está associado a outro utilizador.'),
+ 'falta_email': ('var(--warning-text)', 'Indica o teu email: é preciso para recuperares a palavra-passe.')} %}
 {% if ok in avisos %}<div class="card" style="border-color:{{ avisos[ok][0] }};margin-bottom:12px">{{ avisos[ok][1] }}</div>{% endif %}
 <form method="post" class="card">
 <label>Palavra-passe atual {% if primeira %}(a temporária){% endif %}</label><input type="password" name="atual" required autocomplete="current-password">

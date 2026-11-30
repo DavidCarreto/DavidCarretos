@@ -2,7 +2,7 @@
 <h1>Tarefas</h1><p class="muted">Vídeos e planos em criação. <a class="gold" href="/tarefas">Atualizar</a></p>
 {% for j in jobs %}<div class="card" style="margin-bottom:10px">
 <div class="row" style="justify-content:space-between"><b>#{{ j.id }} {{ j.label }}</b>
-<span class="pill" style="color:{{ {'queued':'#7d8590','running':'#d29922','done':'#3fb950','failed':'#f85149'}[j.status] }};border-color:currentColor">{{ {'queued':'Na fila','running':'A criar…','done':'Pronto','failed':'Falhou'}[j.status] }}</span></div>
+<span class="pill" style="color:{{ {'queued':'var(--text-muted)','running':'var(--warning-text)','done':'var(--success-text)','failed':'var(--danger-text)'}[j.status] }};border-color:currentColor">{{ {'queued':'Na fila','running':'A criar…','done':'Pronto','failed':'Falhou'}[j.status] }}</span></div>
 <p class="muted" style="margin:4px 0">{{ j.created_at[5:16].replace('T',' ') }}{% set pids = post_ids_in(j.log) if j.status == 'done' else [] %}{% if not pids and j.post_id %}{% set pids = [j.post_id] %}{% endif %}{% for pid in pids %} · <a class="gold" href="/post/{{ pid }}">ver publicação #{{ pid }}</a>{% endfor %}</p>
 {% if j.status in ('done','failed') and j.log %}<details><summary class="muted">detalhes</summary><pre class="log">{{ j.log }}</pre></details>{% endif %}
 </div>{% endfor %}

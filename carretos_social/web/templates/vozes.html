@@ -20,7 +20,7 @@ da ElevenLabs (o texto de exemplo tem cerca de 180).</p>
    <label>Modelo <select name="model" style="width:auto">{% for k, lbl in models.items() %}<option value="{{ k }}" {% if cfg.model == k %}selected{% endif %}>{{ lbl }}</option>{% endfor %}</select></label>
    <label title="Mais alto = mais constante; mais baixo = mais emotivo">Estabilidade <input type="range" name="stability" min="0" max="1" step="0.05" value="{{ cfg.stability or 0.5 }}" oninput="this.nextElementSibling.textContent=this.value"><b>{{ cfg.stability or 0.5 }}</b></label>
    <label title="Mais alto = mais parecida com a gravação original">Semelhança <input type="range" name="similarity" min="0" max="1" step="0.05" value="{{ cfg.similarity or 0.85 }}" oninput="this.nextElementSibling.textContent=this.value"><b>{{ cfg.similarity or 0.85 }}</b></label>
-   <label title="Exagero do estilo de falar (0 = neutro)">Estilo <input type="range" name="style" min="0" max="1" step="0.05" value="{{ cfg.style if cfg.style is not none else 0.2 }}" oninput="this.nextElementSibling.textContent=this.value"><b>{{ cfg.style if cfg.style is not none else 0.2 }}</b></label>
+   <label title="Exagero do estilo de falar (0 = neutro)">Estilo <input type="range" name="style" min="0" max="1" step="0.05" value="{{ cfg.get('style', 0.2) }}" oninput="this.nextElementSibling.textContent=this.value"><b>{{ cfg.get('style', 0.2) }}</b></label>
    <label>Velocidade <input type="range" name="speed" min="0.7" max="1.2" step="0.05" value="{{ cfg.speed or 1.0 }}" oninput="this.nextElementSibling.textContent=this.value"><b>{{ cfg.speed or 1.0 }}</b></label>
   </div>
   <button class="btn" {% if not c.configured %}disabled{% endif %}>▶ Gerar teste</button>

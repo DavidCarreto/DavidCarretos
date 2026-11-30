@@ -9,9 +9,9 @@
  <div class="row" style="margin-top:8px">{% if can_approve %}<form method="post" style="margin:0"><button class="btn gold" name="action" value="repetir" data-confirm="Tentar publicar outra vez #{{ p.id }}? Se a hora já passou, sai daqui a 2 minutos.">↻ Tentar outra vez</button></form>{% endif %}
  {% if me and me.is_admin %}<a class="btn" href="/configurar/registos?post={{ p.id }}">Ver registos desta publicação</a>{% endif %}</div>
 </div>{% endif %}
-{% if request.query_params.get('repetir') %}<div class="card" style="border-color:#2f6f3a;color:#8ddb8c">✓ Aprovada outra vez. O agendador tenta publicar à hora marcada ({{ p.when|quando if p.when else 'agora' }}).</div>{% endif %}
+{% if request.query_params.get('repetir') %}<div class="card" style="border-color:var(--success);color:var(--success-text)">✓ Aprovada outra vez. O agendador tenta publicar à hora marcada ({{ p.when|quando if p.when else 'agora' }}).</div>{% endif %}
 {% if approve_error and p.error and p.status != 'failed' %}<div class="card alert">✕ <b>Não foi aprovada.</b> Falta resolver: {{ p.error }}{% if fix_hint %}<br><span style="font-size:13px">{{ fix_hint|safe }}</span>{% endif %}</div>{% endif %}
-<p class="muted"><span class="gtag {{ p.group.id }}">{{ p.group.short }}</span> {{ p.account.label }} · <span class="pill" style="color:{{ STATUS[p.status][1] }};border-color:{{ STATUS[p.status][1] }}">{{ STATUS[p.status][0] }}</span>{% if p.remote_url %} · <a class="gold" href="{{ p.remote_url }}" target="_blank">ver publicado</a>{% endif %}</p>
+<p class="muted"><span class="gtag {{ p.group.id }}">{{ p.group.short }}</span> {{ p.account.label }} · <span class="pill st-{{ p.status }}">{{ STATUS[p.status][0] }}</span>{% if p.remote_url %} · <a class="gold" href="{{ p.remote_url }}" target="_blank">ver publicado</a>{% endif %}</p>
 <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
 <div><p style="margin:0 0 8px"><span class="kind {{ p.kind[0] }}">{{ p.kind[1] }}</span></p>
 {% if p.type == 'carousel' and p.media %}{% include "_carousel.html" %}
@@ -52,7 +52,7 @@
   {% if i.screen %}<p class="muted" style="margin:2px 0 0;font-size:13px">📱 {{ i.screen }}</p>{% endif %}
  </div>{% endfor %}
  {% if f.verdict != 'ok' and can_create %}
-  {% if f.fixable %}<form method="post" style="margin-top:10px"><button class="btn gold" name="action" value="ajustar">⤢ {% if p.type == 'carousel' %}Ajustar {{ f.fixable_count }} {{ 'imagem' if f.fixable_count == 1 else 'imagens' }} com {{ f.fixable_marks }}{% else %}Ajustar ao formato (sem cortar){% endif %}</button>
+  {% if f.fixable %}<form method="post" style="margin-top:10px"><button class="btn" name="action" value="ajustar">⤢ {% if p.type == 'carousel' %}Ajustar {{ f.fixable_count }} {{ 'imagem' if f.fixable_count == 1 else 'imagens' }} com {{ f.fixable_marks }}{% else %}Ajustar ao formato (sem cortar){% endif %}</button>
   <p class="muted" style="font-size:12px;margin:6px 0 0">Cria uma versão no tamanho certo com fundo desfocado. O original fica guardado.</p></form>{% endif %}
   {% if 'longo' in (f.items|map(attribute='notes')|map('join')|join) %}<p class="muted" style="font-size:12px">A duração não se ajusta sozinha: use "Refazer vídeo" ou edite o vídeo e volte a carregá-lo.</p>{% endif %}
  {% endif %}
@@ -67,10 +67,10 @@
  {% if p.when and can_approve %}<p style="margin:4px 0 0"><button type="button" class="btn" style="padding:3px 10px;font-size:12px" onclick="document.getElementById('quando').value='';document.getElementById('sem_data').value='1';this.textContent='✓ Fica sem data ao Guardar'">✕ Tirar a data</button> <span class="muted" style="font-size:12px">(depois carregue em Guardar)</span></p>{% endif %}
  {% if not p.when %}<p class="muted" style="font-size:13px;margin:4px 0 0">Sem data: não é publicada.{% if suggested and can_approve %} Hora sugerida: <b class="gold">{{ suggested|quando }}</b> <button type="button" class="btn" style="padding:3px 10px;font-size:12px" onclick="const q=document.getElementById('quando');q.value='{{ suggested.strftime('%Y-%m-%dT%H:%M') }}';q.classList.add('need');q.focus()">Usar esta hora</button> <span style="font-size:12px">(depois carregue em Guardar)</span>{% endif %}</p>{% endif %}
  <input type="hidden" name="img" value="">
- {% if p.account and p.account.platform == 'tiktok' and p.account.mode == 'draft' %}<div class="card" style="border-color:#25F4EE;margin:0 0 10px;padding:10px 12px">
-  <b style="color:#25F4EE">♪ TikTok: vai para os rascunhos da app TikTok</b>
+ {% if p.account and p.account.platform == 'tiktok' and p.account.mode == 'draft' %}<div class="card" style="border-color:#0E7090;margin:0 0 10px;padding:10px 12px">
+  <b style="color:#0E7090">♪ TikTok: vai para os rascunhos da app TikTok</b>
   <p class="muted" style="font-size:13px;margin:4px 0">{% if p.status == 'tiktok_draft' %}Enviado para os rascunhos do TikTok – falta publicar na app. Abra a notificação da TikTok para continuar a edição e publicar.{% else %}À hora marcada, o conteúdo é enviado para os rascunhos da app TikTok; depois é o David que publica lá.{% endif %}</p>
-  <p style="font-size:13px;margin:4px 0;color:#f2cc60">⚠ Confirme a privacidade antes de publicar: a TikTok abre o rascunho com «Todos podem ver esta publicação» já escolhido.</p>
+  <p style="font-size:13px;margin:4px 0;color:var(--warning-text)">⚠ Confirme a privacidade antes de publicar: a TikTok abre o rascunho com «Todos podem ver esta publicação» já escolhido.</p>
   {% if p.type == 'video' %}<p class="muted" style="font-size:13px;margin:4px 0">Vídeo: <b>legenda e capa a definir na app TikTok</b> (a legenda também vai por email).</p>
   <button type="button" class="btn" onclick="navigator.clipboard.writeText(document.querySelector('textarea[name=caption]').value).then(()=>{this.textContent='✓ Legenda copiada'})">📋 Copiar legenda</button>{% endif %}
  </div>{% endif %}
@@ -81,13 +81,13 @@
  {% if can_create %}<p style="margin:6px 0 0">{% if not p.caption %}<button class="btn" name="action" value="legenda_ia" formnovalidate>✦ Pedir legenda à IA</button> <span class="muted" style="font-size:12px">Sem legenda – escreva uma ou peça à IA</span>
  {% else %}<button class="btn" name="action" value="legenda_ia" formnovalidate data-confirm="Refazer a legenda com a IA? A legenda atual fica guardada no Histórico." style="font-size:13px;padding:6px 12px">✦ Refazer legenda com a IA</button>{% endif %}</p>{% endif %}
  <p class="muted" style="font-size:13px">{{ p.tags }}</p>
- {% if p.error and p.status != 'failed' %}<p style="color:#ff8f8f">⚠ {{ p.error }}</p>{% endif %}
+ {% if p.error and p.status != 'failed' %}<p style="color:var(--danger-text)">⚠ {{ p.error }}</p>{% endif %}
  {% set done = p.status in ('published', 'assist_sent', 'tiktok_draft') %}
  {% if done %}<p class="muted" style="font-size:13px;margin:6px 0">✓ {{ 'Já publicado' if p.status == 'published' else 'Já enviado' }}: mudar o texto aqui não altera {{ 'o post na rede' if p.status == 'published' else 'o que já foi enviado' }}.</p>{% endif %}
  {% if can_create %}<div class="row">{% if can_approve and not done %}<button class="btn gold" name="action" value="aprovar">✓ Guardar e aprovar</button>{% endif %}
  <button class="btn" name="action" value="guardar">Guardar</button>
  {% if p.is_video %}<button class="btn" name="action" value="refazer">↻ Refazer vídeo</button>{% endif %}
- {% if can_approve and not done %}<button class="btn red" name="action" value="rejeitar" data-confirm="Rejeitar #{{ p.id }}? Pode ser reposto no Histórico.">Rejeitar</button>{% endif %}</div>
+ {% if can_approve and not done %}<button class="btn" name="action" value="rejeitar" data-confirm="Rejeitar #{{ p.id }}? Pode ser reposto no Histórico.">Rejeitar</button>{% endif %}</div>
  {% else %}<p class="muted">Tens acesso só para ver esta conta.</p>{% endif %}
  {% if extra.script %}<h2>Guião</h2>{% for s in extra.script %}<p style="font-size:14px"><b class="gold">{{ s.seconds }}</b> {{ s.voice_or_text }}<br><span class="muted">{{ s.visual }}</span></p>{% endfor %}{% endif %}
 </form>
