@@ -76,7 +76,9 @@ window.ImglyStarterKit = {
       "ly.img.timing": { enabled: kind === "video" }, "ly.img.transform": { enabled: true },
       "ly.img.transitions": { enabled: kind === "video" }, "ly.img.trim": { enabled: kind === "video" },
       "ly.img.video.caption": { enabled: kind === "video" },
-      "ly.img.video.timeline": { enabled: kind === "video", trackVisibility: "active", options: { ruler: { enabled: false } } },
+      // Studio: todas as faixas à vista (o kit oficial mostra só a do elemento selecionado)
+      "ly.img.video.timeline": { enabled: kind === "video", trackVisibility: "all", settings: { trackVisibility: "all" },
+                                 options: { ruler: { enabled: false } } },
       "ly.img.volume": { enabled: kind === "video" },
     });
   },

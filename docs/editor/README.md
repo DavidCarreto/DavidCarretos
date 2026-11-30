@@ -47,6 +47,10 @@ Os plugins (`<CDN>/plugins/index.js`) importam `@cesdk/cesdk-js` pelo nome: `edi
 que aponta esse nome para o mesmo ficheiro do CDN (mesma versão).
 
 ## Atalhos e formatos
+- Linha do tempo com **todas as faixas** à vista (o kit oficial mostrava só a do elemento selecionado). O editor
+  ocupa a janela menos as barras do Studio (a página desce sozinha até aos botões ao abrir).
+- Textos da biblioteca: tamanho relativo à página, encolhem até caber (≤22% da altura, sem partir palavras); texto
+  simples preto passa a branco. Abertura em 16:9 no terço de baixo (o topo costuma ter o título do vídeo).
 - Depois de «Dividir clip» fica selecionada a parte nova (o Delete funciona logo). Textos da biblioteca entram com
   tamanho legível (≈6% da página); formas e textos novos nunca passam do fim do vídeo; ao mudar de formato a página
   volta a caber toda no ecrã.

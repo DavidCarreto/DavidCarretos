@@ -17,6 +17,8 @@
       status("A abrir o editor…");
       await A.open($("ed-canvas"), cfg);
       if (!$("ed-save").disabled) status("Pronto. Edite e carregue em «Guardar como nova versão».");
+      // botões do Studio no topo da janela e o editor inteiro à vista (altura = janela − barras)
+      try { document.querySelector(".ed-bar").scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e) { /* opcional */ }
     } catch (e) {
       status("✕ Não foi possível abrir o editor: " + e.message, true);
       console.error(e);

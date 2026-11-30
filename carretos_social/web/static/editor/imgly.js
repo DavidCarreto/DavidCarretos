@@ -13,7 +13,7 @@
   let cesdk = null, engine = null, kind = "video";
   // O motor resolve endereços relativos a partir do CDN da IMG.LY: os ficheiros do Studio vão sempre como absolutos.
   const abs = (url) => new URL(url, location.origin).href;
-  let mainBlock = null;
+  let mainBlock = null, assetsP = null;
   const roles = new Map();   // bloco → "logo" | "title" | "caption" (para voltar a arrumar ao mudar de formato)
   const alive = (b) => { try { return engine.block.isValid(b); } catch (e) { return false; } };
 
@@ -97,7 +97,7 @@
     if (window.ImglyStarterKit) {
       await cesdk.addPlugin({ name: "carretos-studio-editor", version: opts.version,
                               initialize: ({ cesdk: c }) => window.ImglyStarterKit.setup(c, kind) });
-      await window.ImglyStarterKit.assets(cesdk, base, kind);
+      assetsP = window.ImglyStarterKit.assets(cesdk, base, kind);   // em paralelo com o carregamento do vídeo
     } else {
       try { await cesdk.addDefaultAssetSources(); } catch (e) { console.info("assets", e); }
       try { await cesdk.addDemoAssetSources({ sceneMode: kind === "video" ? "Video" : "Design", withUploadAssetSources: true }); }
@@ -113,6 +113,7 @@
       else await engine.scene.createFromImage(abs(opts.url));
     }
     mainBlock = (engine.block.getChildren(page()) || [])[0] || null;   // o vídeo/imagem original
+    if (assetsP) assetsP.catch(() => {});
     document.addEventListener("keydown", onDeleteKey, true);   // em qualquer sítio da página (também logo após «Dividir clip»)
     watchNewBlocks();
     return cesdk;
@@ -152,14 +153,18 @@
       // em 16:9 a página é baixa: letra pela menor dimensão, para não ficar minúscula nem tapar tudo
       const base = r === "title" ? 22 : 14, k = pw > ph ? 0.85 : Math.min(1, ph / pw * 0.9 + 0.1);
       try { engine.block.setTextFontSize(b, Math.round(base * k)); } catch (e) { /* opcional */ }
-      if (r === "title") engine.block.setPositionY(b, top + Math.round(margin * (pw > ph ? 1.2 : 0.6)) + 18);
+      // 16:9: o topo do vídeo costuma ter o título do próprio vídeo; a abertura vai para o terço de baixo
+      if (r === "title") engine.block.setPositionY(b, pw > ph ? Math.round(ph * 0.66 - frameH(b) / 2) : top + Math.round(margin * 0.6) + 18);
       else engine.block.setPositionY(b, Math.max(top, ph - frameH(b) - margin * 1.5));
     }
   }
 
   const NAMES = { Title: "Título", Headline: "Título principal", Subtitle: "Subtítulo", Text: "Texto", Paragraph: "Parágrafo",
                   Body: "Texto", Caption: "Legenda", Quote: "Citação", Shape: "Forma", Sticker: "Autocolante", Image: "Imagem",
-                  Video: "Vídeo", Audio: "Áudio" };
+                  Video: "Vídeo", Audio: "Áudio", Fashion: "Moda", Outlines: "Contornos", Show: "Espetáculo",
+                  Colors: "Cores", COLORS: "Cores", TITLE: "Título", Ellipse: "Elipse", Rectangle: "Retângulo",
+                  Star: "Estrela", Polygon: "Polígono", Line: "Linha", Triangle: "Triângulo", Circle: "Círculo",
+                  Square: "Quadrado", Arrow: "Seta", Heart: "Coração", Group: "Grupo", Graphic: "Gráfico" };
 
   function clampTime(b) {
     // nada pode passar do fim do vídeo (formas e textos novos entram com 5 s, mesmo num vídeo de 4 s)
@@ -168,10 +173,41 @@
     try {
       if (!total || !engine.block.supportsDuration(b)) return;
       const off = engine.block.getTimeOffset(b), dur = engine.block.getDuration(b);
-      if (off >= total) engine.block.setTimeOffset(b, Math.max(0, total - 0.5));
-      const o2 = engine.block.getTimeOffset(b);
-      if (o2 + dur > total + 0.01) engine.block.setDuration(b, Math.max(0.3, total - o2));
+      if (off + dur <= total + 0.01) return;
+      // passa do fim: puxa-o para trás para caber inteiro (com o cursor no fim, ficava só com o último segundo)
+      const d = Math.min(dur, total);
+      engine.block.setTimeOffset(b, Math.max(0, Math.min(off, total - d)));
+      engine.block.setDuration(b, Math.max(0.3, Math.min(d, total - engine.block.getTimeOffset(b))));
     } catch (e) { /* opcional */ }
+  }
+
+  function fitNewText(b) {
+    // textos da biblioteca: tamanho relativo à página e ao estilo, sem sair da página nem partir palavras
+    try {
+      const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p), small = Math.min(pw, ph);
+      const fs = () => { try { return Math.max(...engine.block.getTextFontSizes(b)); } catch (e) { return engine.block.getFloat(b, "text/fontSize"); } };
+      const setFs = (v) => { try { engine.block.setTextFontSize(b, v); } catch (e) { engine.block.setFloat(b, "text/fontSize", v); } };
+      const cur = fs();
+      const want = Math.round(small * 0.045);                 // ≈ 49 pt em 1080
+      if (cur && cur < want * 0.4) setFs(Math.round(want));   // só os que entram minúsculos
+      engine.block.setWidth(b, Math.round(pw * 0.8)); engine.block.setPositionX(b, Math.round(pw * 0.1));
+      try { engine.block.setHeightMode(b, "Auto"); } catch (e) { /* opcional */ }
+      // encolhe até caber: no máximo 22% da altura da página e sem partir palavras a meio
+      const longest = Math.max(...(engine.block.getString(b, "text/text") || "").split(/\s+/).map((w) => w.length), 1);
+      for (let i = 0; i < 12; i++) {
+        const f = fs(), tooWide = longest * f * 0.62 > pw * 0.8, tooTall = (engine.block.getFrameHeight(b) || 0) > ph * 0.22;
+        if (!tooWide && !tooTall) break;
+        setFs(Math.max(8, Math.round(f * 0.85)));
+      }
+      const h = engine.block.getFrameHeight(b) || 0;
+      if (engine.block.getPositionY(b) + h > ph) engine.block.setPositionY(b, Math.max(0, Math.round((ph - h) / 2)));
+      // texto simples preto em cima de vídeo escuro: passa a branco (os estilos com fundo/caixa ficam como estão)
+      try {
+        const hasBg = engine.block.getBool(b, "backgroundColor/enabled");
+        const c = (engine.block.getTextColors(b) || [])[0];
+        if (!hasBg && c && c.r !== undefined && (0.3 * c.r + 0.59 * c.g + 0.11 * c.b) < 0.25) engine.block.setTextColor(b, { r: 1, g: 1, b: 1, a: 1 });
+      } catch (e) { /* opcional */ }
+    } catch (e) { console.info("tamanho do texto", e.message); }
   }
 
   function isVideoClip(b) {
@@ -182,21 +218,9 @@
     if (!alive(b) || roles.has(b)) return;           // os do Studio (logótipo, abertura, legendas) já vêm arrumados
     let type = ""; try { type = engine.block.getType(b); } catch (e) { return; }
     if (/page|scene|stack|track|fill|shape|effect|blur/.test(type) && !/graphic/.test(type)) return;
-    try {   // nomes em português na linha do tempo e nas camadas
-      const n = engine.block.getName(b); if (NAMES[n]) engine.block.setName(b, NAMES[n]);
-    } catch (e) { /* opcional */ }
-    if (/text/.test(type)) {   // textos da biblioteca entram minúsculos (12 pt) numa página de 1080×1920
-      try {
-        const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p);
-        const sizes = engine.block.getTextFontSizes ? engine.block.getTextFontSizes(b) : [engine.block.getFloat(b, "text/fontSize")];
-        const max = Math.max(...sizes), want = Math.round(Math.min(pw, ph) * 0.06);   // ≈ 65 pt em 1080
-        if (max && max < want * 0.5) {
-          const k = want / max;
-          try { engine.block.setTextFontSize(b, Math.round(max * k)); } catch (e) { engine.block.setFloat(b, "text/fontSize", Math.round(max * k)); }
-          engine.block.setWidth(b, Math.round(pw * 0.8)); engine.block.setPositionX(b, Math.round(pw * 0.1));
-        }
-      } catch (e) { console.info("tamanho do texto", e.message); }
-    }
+    const rename = () => { try { const n = engine.block.getName(b); if (NAMES[n]) engine.block.setName(b, NAMES[n]); } catch (e) { /* opcional */ } };
+    rename(); setTimeout(rename, 400); setTimeout(rename, 1200);   // o nome da biblioteca às vezes chega depois
+    if (/text/.test(type)) fitNewText(b);
     clampTime(b);
     if (kind === "video" && isVideoClip(b)) {   // «Dividir clip»: fica selecionada a parte nova, para o Delete funcionar logo
       try { engine.block.select(b); } catch (e) { /* opcional */ }
