@@ -11,7 +11,7 @@
 </div>{% endif %}
 {% if request.query_params.get('repetir') %}<div class="card" style="border-color:var(--success);color:var(--success-text)">✓ Aprovada outra vez. O agendador tenta publicar à hora marcada ({{ p.when|quando if p.when else 'agora' }}).</div>{% endif %}
 {% if approve_error and p.error and p.status != 'failed' %}<div class="card alert">✕ <b>Não foi aprovada.</b> Falta resolver: {{ p.error }}{% if fix_hint %}<br><span style="font-size:13px">{{ fix_hint|safe }}</span>{% endif %}</div>{% endif %}
-<p class="muted"><span class="gtag {{ p.group.id }}">{{ p.group.short }}</span> {{ p.account.label }} · <span class="pill st-{{ p.status }}">{{ STATUS[p.status][0] }}</span>{% if p.remote_url %} · <a class="gold" href="{{ p.remote_url }}" target="_blank">ver publicado</a>{% endif %}</p>
+<p class="muted"><span class="gtag {{ p.group.id }}">{{ p.group.short }}</span> {{ net_name(p.account.label, p.account.platform) }} · <span class="pill st-{{ p.status }}">{{ STATUS[p.status][0] }}</span>{% if p.remote_url %} · <a class="gold" href="{{ p.remote_url }}" target="_blank">ver publicado</a>{% endif %}</p>
 <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
 <div><p style="margin:0 0 8px"><span class="kind {{ p.kind[0] }}">{{ p.kind[1] }}</span></p>
 {% if p.type == 'carousel' and p.media %}{% include "_carousel.html" %}

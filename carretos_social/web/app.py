@@ -83,6 +83,8 @@ tpl.env.globals.update(STATUS=STATUS, ICON=ICON, accounts=accounts, tema=_tema, 
                        NOTICE_EXAMPLES=__import__("carretos_social.notice_examples", fromlist=["x"]).EXAMPLES,
                        editor_ok=lambda me, acc: __import__("carretos_social.editor", fromlist=["x"]).allowed(me, acc))
 tpl.env.filters["quando"] = _quando
+from .netbrand import net_icon as _net_icon, net_name as _net_name   # nomes das redes nas cores de cada marca
+tpl.env.globals.update(net_icon=_net_icon, net_name=_net_name)
 # todas as publicações referidas no registo de uma tarefa (ex.: o teste do editor cria duas)
 tpl.env.globals["post_ids_in"] = lambda log: list(dict.fromkeys(int(n) for n in _re_posts.findall(log or "")))
 

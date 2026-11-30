@@ -50,7 +50,7 @@
    <span style="font-size:12px" class="muted">todas deste grupo: {% for k, label, desc in PERMS %}<label style="margin-left:6px"><input type="checkbox" class="all" data-k="{{ k }}" style="width:auto"> {{ label }}</label>{% endfor %}</span></div>
   {% for a in accs %}{% set have = u.perms_of(a.id) %}
   <div class="row" style="justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)">
-   <span>{{ ICON.get(a.platform,'') }} {{ a.name }}{% if not a.connected %} <span class="muted" style="font-size:11px">por ligar</span>{% endif %}</span>
+   <span>{{ net_name(a.name, a.platform) }}{% if not a.connected %} <span class="muted" style="font-size:11px">por ligar</span>{% endif %}</span>
    <span style="font-size:13px">{% for k, label, desc in PERMS %}
     <label style="margin-left:10px;white-space:nowrap"><input type="checkbox" name="p_{{ a.id }}_{{ k }}" value="1" data-k="{{ k }}" data-acc="{{ a.id }}" class="pk" {{ 'checked' if k in have }} {{ 'disabled' if not me.is_admin and k not in me.perms_of(a.id) }} style="width:auto"> {{ label }}</label>{% endfor %}</span>
   </div>{% endfor %}

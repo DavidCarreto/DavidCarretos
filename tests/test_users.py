@@ -3242,3 +3242,12 @@ def test_voices_need_approval(client, monkeypatch):
     assert n["engine"] == "elevenlabs" and n["model"] == "eleven_v3" and n["stability"] == 0.3
     client.post("/vozes/david_elevenlabs/aprovar", data={"ok": "nao"})
     assert not voice.approved("david_elevenlabs")
+
+
+def test_network_names_in_brand_colors():
+    from carretos_social.web.netbrand import net_icon, net_name
+    h = str(net_name("Carretos Group (Instagram)", "instagram"))
+    assert 'class="net net-instagram"' in h and "Instagram</span>)</span>" in h and h.startswith("Carretos Group (")
+    assert "net-youtube" in str(net_name("Carretos Group (YouTube)", "youtube"))
+    assert "<svg" in str(net_icon("tiktok")) and str(net_icon("desconhecida")) == ""
+    assert "&lt;b&gt;" in str(net_name("<b>x</b>", ""))                      # o nome é escapado

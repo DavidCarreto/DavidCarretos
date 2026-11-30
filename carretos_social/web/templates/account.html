@@ -18,6 +18,6 @@
 <h2>As minhas contas</h2>
 {% for g, accs in accounts_by_group() %}{% set mine = accs|selectattr('id', 'in', me.visible_accounts)|list %}
 {% if mine %}<div class="card" style="margin-bottom:10px"><div class="ghead" style="margin:0 0 6px"><span class="gtag {{ g.id }}">{{ g.short }}</span></div>
-{% for a in mine %}<p style="margin:6px 0">{{ ICON.get(a.platform,'') }} {{ a.label }} — <span class="gold">{{ LEVEL_LABELS[me.level(a.id)] }}</span></p>{% endfor %}</div>{% endif %}
+{% for a in mine %}<p style="margin:6px 0">{{ net_name(a.label, a.platform) }} — <span class="gold">{{ LEVEL_LABELS[me.level(a.id)] }}</span></p>{% endfor %}</div>{% endif %}
 {% endfor %}{% endif %}
 {% endblock %}

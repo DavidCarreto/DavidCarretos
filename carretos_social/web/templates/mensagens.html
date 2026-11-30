@@ -35,7 +35,7 @@ Instagram e o Messenger chegam normalmente. Para os Directs: responder na app do
 
 <div class="card" style="margin-bottom:12px"><b>Contas</b>
 {% for a, s in accs %}<div class="acc-row" style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px">
- <div style="flex:1;min-width:220px"><b>{{ ICON.get(a.platform,'') }} {{ a.name }}</b>{% if a.handle %} <span class="muted">@{{ a.handle }}</span>{% endif %}<br>
+ <div style="flex:1;min-width:220px"><b>{{ net_name(a.name, a.platform) }}</b>{% if a.handle %} <span class="muted">@{{ a.handle }}</span>{% endif %}<br>
   {% if s.enabled %}<span class="pill st-approved">Respostas automáticas ligadas</span>{% else %}<span class="pill st-idea">Desligadas</span>{% endif %}
   {% if s.enabled %}<span class="muted" style="font-size:12px"> · {{ 'cada comentário vai ao Telegram e espera pela sua aprovação' if s.mode == 'propor' else 'responde sozinho ao simples (elogios, emojis, perguntas, dúvidas técnicas…); o sensível espera pela aprovação · limite ' ~ (s.limit or 50) ~ '/dia' }}</span>{% endif %}
   {% if a.platform == 'linkedin_org' %}<br><span class="muted" style="font-size:12px">LinkedIn · Carretos Group: lê os comentários dos posts dos últimos 30 dias de {{ li_minutes }} em {{ li_minutes }} minutos e responde como página, no fio do comentário.

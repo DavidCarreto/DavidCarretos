@@ -11,7 +11,7 @@ publique na rede e carregue em <b>"✓ Já publiquei"</b>.</p>
  {% if p.media and p.media[0].video %}<video src="/media/{{ p.media[0].id }}" controls playsinline preload="metadata"></video>
  {% elif p.media %}<img src="/media/{{ p.media[0].id }}" alt="">{% else %}<div style="width:120px;aspect-ratio:9/16;background:var(--surface-alt)"></div>{% endif %}
  <div>
-  <div class="meta">#{{ p.id }} · {{ ICON.get(p.account.platform,'') }} {{ p.account.name }}{% if p.account.handle %} (@{{ p.account.handle }}){% endif %} · {{ p.when|quando if p.when else 'sem data' }}</div>
+  <div class="meta">#{{ p.id }} · {{ net_name(p.account.name, p.account.platform) }}{% if p.account.handle %} (@{{ p.account.handle }}){% endif %} · {{ p.when|quando if p.when else 'sem data' }}</div>
   <b>{{ p.title or tema(p.pillar) }}</b> <span class="pill st-{{ p.status }}">{{ STATUS[p.status][0] }}</span>
   {% if p.error %}<p class="muted" style="font-size:12px;margin:4px 0;word-break:break-word">{{ p.error }}</p>{% endif %}
   {% if p.status == 'tiktok_draft' %}<p style="font-size:13px;margin:4px 0;color:var(--warning-text)">Já está nos rascunhos da app TikTok: abra a notificação da TikTok{% if p.type == 'video' %}, cole a legenda, escolha a capa{% endif %} e publique. Confirme a privacidade antes de publicar.</p>{% endif %}

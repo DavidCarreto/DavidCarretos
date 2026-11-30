@@ -1,4 +1,13 @@
 [hidden]{display:none!important}
+/* tipos de letra (alojados no Studio, licença OFL): Manrope no texto, Outfit no nome «Carretos Studio» e títulos */
+@font-face{font-family:Manrope;font-weight:400;font-display:swap;src:url(/static/fonts/manrope-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Manrope;font-weight:500;font-display:swap;src:url(/static/fonts/manrope-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Manrope;font-weight:600;font-display:swap;src:url(/static/fonts/manrope-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:Manrope;font-weight:700;font-display:swap;src:url(/static/fonts/manrope-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:Outfit;font-weight:200;font-display:swap;src:url(/static/fonts/outfit-latin-200-normal.woff2) format("woff2")}
+@font-face{font-family:Outfit;font-weight:300;font-display:swap;src:url(/static/fonts/outfit-latin-300-normal.woff2) format("woff2")}
+@font-face{font-family:Outfit;font-weight:400;font-display:swap;src:url(/static/fonts/outfit-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Outfit;font-weight:500;font-display:swap;src:url(/static/fonts/outfit-latin-500-normal.woff2) format("woff2")}
 /* ===== Tema (tokens) — um só sítio. White-label: um cliente pode ter as suas cores com
    <body data-tenant="x"> e um bloco [data-tenant="x"]{--primary-gradient:…;--primary-solid:…} (ver fim do ficheiro). */
 :root{
@@ -11,17 +20,18 @@
  --danger-text:#B42318;--success-text:#067647;--warning-text:#B54708;
  --danger-soft:#FEF3F2;--success-soft:#ECFDF3;--warning-soft:#FFFAEB;--info-soft:#EFF8FF;--info-text:#175CD3;
  --radius:0;
+ --font-body:Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;--font-brand:Outfit,Manrope,system-ui,sans-serif;
  /* nomes antigos (usados nas páginas): passam a apontar para os tokens novos */
  --card:var(--surface);--card2:var(--surface-alt);--line:var(--border);--muted:var(--text-muted);
  --gold:var(--primary-solid);--gold2:var(--primary-solid);
 }
-*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 Inter,system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.5 var(--font-body);-webkit-font-smoothing:antialiased}
 /* cantos retos em tudo (exceto dentro do editor da IMG.LY, que mantém o seu tema) */
 :where(body *:not(#ed-canvas *)){border-radius:var(--radius)}
-a{color:inherit;text-decoration:none}h1{font-size:22px;margin:4px 0 14px}h2{font-size:16px;margin:22px 0 10px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+a{color:inherit;text-decoration:none}h1{font-family:var(--font-brand);font-weight:400;font-size:26px;letter-spacing:-.01em;margin:4px 0 14px}h3{font-family:var(--font-brand);font-weight:500}h2{font-family:var(--font-brand);font-size:15px;margin:22px 0 10px;color:var(--text-muted);font-weight:400;text-transform:uppercase;letter-spacing:.12em}
 .wrap{max-width:1100px;margin:0 auto;padding:16px 16px 96px}
 header.top{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--border);position:sticky;top:0;background:rgba(255,255,255,.96);backdrop-filter:blur(8px);z-index:5}
-.brand{font-weight:800;letter-spacing:.14em;font-size:13px;color:var(--text)}
+.brand{font-family:var(--font-brand);font-weight:200;letter-spacing:.32em;font-size:15px;color:var(--text);text-transform:uppercase}
 .toplinks a{color:var(--text-muted)}.toplinks a:hover{color:var(--text)}
 nav.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:var(--surface-alt);border-top:1px solid var(--border);padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:9}
 nav.tabs a{display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--text-muted);padding:4px 8px;min-width:56px;border-bottom:2px solid transparent}
@@ -49,6 +59,7 @@ nav.tabs a span{font-size:19px;line-height:1.2}nav.tabs a.on{color:var(--text)}n
 .btn.red,.btn.danger{background:var(--danger);color:#FFFFFF}.btn.red:hover,.btn.danger:hover{background:var(--danger);filter:brightness(.92)}
 .btn:disabled,.btn[disabled]{background:var(--secondary-bg);color:#A1A1A6;cursor:not-allowed;filter:none;opacity:.7}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,textarea,select,button{font-family:inherit}
 input,textarea,select{width:100%;background:var(--surface);color:var(--text);border:1px solid var(--border);padding:9px 12px;font:inherit}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--primary-solid)}
 textarea{min-height:120px}label{display:block;font-size:13px;color:var(--text-muted);margin:10px 0 4px}
@@ -101,7 +112,7 @@ select.lvl-nenhum{color:var(--text-muted)}select.lvl-ver{color:var(--info-text)}
 .mic-preview{color:var(--text);font-style:italic;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .composer form{position:relative}
 
-.brand b{color:var(--text);font-weight:800}
+.brand b{color:var(--text);font-weight:400}
 
 .fmt{border-left:3px solid var(--border)}.fmt.ok{border-left-color:var(--success)}.fmt.ajustar{border-left-color:var(--warning)}.fmt.editar{border-left-color:var(--danger)}
 .fmt .verdict{font-weight:700;margin:0 0 6px}.fmt.ok .verdict{color:var(--success-text)}.fmt.ajustar .verdict{color:var(--warning-text)}.fmt.editar .verdict{color:var(--danger-text)}
@@ -163,3 +174,12 @@ textarea.need-fix{border-color:var(--danger)}
 .confirm-note{color:var(--warning-text)!important}
 /* white-label: exemplo de tema por cliente (ativar com <body data-tenant="exemplo">) */
 [data-tenant="exemplo"]{--primary-gradient:linear-gradient(103deg,#0E7090 0%,#155EEF 100%);--primary-solid:#155EEF}
+
+/* nomes das redes sociais nas cores (e peso aproximado) de cada marca */
+.net{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;vertical-align:baseline}
+.net-svg{flex:none;vertical-align:-2px}.net-ico{display:inline-flex;vertical-align:-2px}
+.net-instagram .net-w{background:linear-gradient(90deg,#F58529,#DD2A7B 45%,#8134AF 75%,#515BD4);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:600}
+.net-facebook .net-w{color:#0866FF;font-weight:700;letter-spacing:-.01em}
+.net-tiktok .net-w{color:#000;font-weight:700;text-shadow:-1px -1px 0 rgba(37,244,238,.55),1px 1px 0 rgba(254,44,85,.55)}
+.net-linkedin .net-w{color:#0A66C2;font-weight:700}
+.net-youtube .net-w{color:#0F0F0F;font-weight:700;letter-spacing:-.03em}

@@ -8,7 +8,7 @@
 <div class="cal">{% for d in ['seg','ter','qua','qui','sex','sáb','dom'] %}<div class="h">{{ d }}</div>{% endfor %}
 {% for w in weeks %}{% for d in w %}{% set key = d.isoformat() %}
 <div class="day {{ 'out' if d.month != first.month }} {{ 'today' if d == today }}"><div class="n">{{ d.day }}</div>
-{% for p in by_day.get(key, []) %}<a class="chip" href="/post/{{ p.id }}" style="border-color:{{ STATUS[p.status][1] }}" title="{{ p.title }}"><span class="gtag {{ p.group.id }}">{{ 'DC' if p.group.id == 'david' else 'CG' }}</span>{{ p.scheduled_at[11:16] }} {{ ICON.get(p.account.platform,'') }}<span class="t"> {{ p.title or tema(p.pillar) }}</span></a>{% endfor %}
+{% for p in by_day.get(key, []) %}<a class="chip" href="/post/{{ p.id }}" style="border-color:{{ STATUS[p.status][1] }}" title="{{ p.title }}"><span class="gtag {{ p.group.id }}">{{ 'DC' if p.group.id == 'david' else 'CG' }}</span>{{ p.scheduled_at[11:16] }} {{ net_icon(p.account.platform, 11) }}<span class="t"> {{ p.title or tema(p.pillar) }}</span></a>{% endfor %}
 </div>{% endfor %}{% endfor %}</div>
 <p class="row" style="margin-top:12px;font-size:12px"><span><span class="gtag david">DC</span>David Carreto</span><span><span class="gtag carretos">CG</span>Carretos Group</span>{% for k,v in STATUS.items() %}<span class="pill" style="color:{{ v[1] }};border-color:{{ v[1] }}">{{ v[0] }}</span>{% endfor %}</p>
 {% endblock %}
