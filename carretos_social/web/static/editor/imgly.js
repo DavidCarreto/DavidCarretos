@@ -279,7 +279,7 @@
   async function analyzeMedia(url) {
     // procura no original as faixas horizontais com texto (muitas arestas fortes), para os textos novos as evitarem.
     // Filmagens normais (arestas por todo o lado) são ignoradas.
-    const W = 96;
+    const W = 192;   // resolução suficiente para apanhar subtítulos finos
     const rowsOf = (src, w, h) => {
       const H = Math.max(8, Math.round(W * h / Math.max(1, w)));
       const c = document.createElement("canvas"); c.width = W; c.height = H;
@@ -290,7 +290,7 @@
         for (let x = 1; x < W; x++) {
           const i = (y * W + x) * 4, j = i - 4;
           const a = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11, b = d[j] * 0.3 + d[j + 1] * 0.59 + d[j + 2] * 0.11;
-          if (Math.abs(a - b) > 60) e++;
+          if (Math.abs(a - b) > 40) e++;
         }
         rows.push(e / W);
       }
@@ -301,7 +301,7 @@
       if (kind === "video") {
         const v = document.createElement("video"); v.muted = true; v.preload = "auto"; v.src = abs(url);
         await new Promise((ok, ko) => { v.onloadeddata = ok; v.onerror = ko; setTimeout(ko, 8000); });
-        for (const t of [0.4, v.duration * 0.5]) {
+        for (const t of [0.4, 1.2, v.duration * 0.5, v.duration * 0.85]) {
           v.currentTime = Math.min(t, Math.max(0, v.duration - 0.1));
           await new Promise((ok) => { v.onseeked = ok; setTimeout(ok, 3000); });
           frames.push(rowsOf(v, v.videoWidth, v.videoHeight));
@@ -313,16 +313,16 @@
       }
     } catch (e) { console.info("análise do original", e && e.message); return; }
     const H = frames[0].length, rows = frames[0].map((_, y) => Math.max(...frames.map((f) => f[y] || 0)));
-    const hot = rows.map((r) => r > 0.06);
+    const hot = rows.map((r) => r > 0.035);
     if (hot.filter(Boolean).length > H * 0.5) return;   // filmagem com muito detalhe: não dá para adivinhar
     const bands = [];
     for (let y = 0; y < H; y++) {
       if (!hot[y]) continue;
-      let z = y; while (z + 1 < H && (hot[z + 1] || (z + 2 < H && hot[z + 2]))) z++;
-      bands.push([Math.max(0, y / H - 0.015), Math.min(1, (z + 1) / H + 0.015)]); y = z;
+      let z = y; while (z + 1 < H && (hot[z + 1] || (z + 2 < H && hot[z + 2]) || (z + 3 < H && hot[z + 3]))) z++;
+      bands.push([Math.max(0, y / H - 0.02), Math.min(1, (z + 1) / H + 0.02)]); y = z;
     }
     busy = bands;
-    console.info("faixas com texto no original", bands.map((b) => b.map((x) => x.toFixed(2)).join("–")));
+    console.info("faixas com texto no original: " + (bands.map((b) => b.map((x) => Math.round(x * 100) + "%").join("–")).join(" | ") || "nenhuma"));
   }
 
   function busyBoxes() {
@@ -350,32 +350,39 @@
     const gap = Math.round(ph * 0.012);
     const others = (engine.block.getChildren(p) || []).filter((o) => o !== b && o !== mainBlock && alive(o)
       && !/audio|track/.test(engine.block.getType(o))).map(box).filter(Boolean).concat(busyBoxes());
-    const x = Math.round(Math.max(0, (pw - me.w) / 2));
-    let best = null, bestArea = Infinity;
-    // o centro costuma ter o texto do próprio vídeo/imagem: primeiro o terço de cima, depois o de baixo, só no fim o centro
-    const step = Math.max(8, Math.round(ph * 0.02)), ys = [];
-    for (let f = 0.17; f <= 0.33; f += 0.02) ys.push(f);
-    for (let f = 0.64; f <= 0.84; f += 0.02) ys.push(f);
-    for (let f = 0.35; f <= 0.62; f += 0.03) ys.push(f);   // centro: só se o resto estiver ocupado (e sem texto do original)
-    for (const fy of ys) {
-      // terço de baixo: o texto COMEÇA em 64%+ (antes acabava aí e ficava no centro, por cima do texto do vídeo)
-      const y = Math.round(Math.max(0, Math.min(ph - me.h, ph * fy)));
-      let area = 0;
+    const area = (x, y) => {
+      let t = 0;
       for (const o of others) {
         const ix = Math.min(x + me.w, o.x + o.w) - Math.max(x, o.x), iy = Math.min(y + me.h + gap, o.y + o.h + gap) - Math.max(y - gap, o.y - gap);
-        if (ix > 0 && iy > 0) area += ix * iy;
+        if (ix > 0 && iy > 0) t += ix * iy;
       }
-      if (area < bestArea) { bestArea = area; best = y; }
-      if (area === 0) break;
+      return t;
+    };
+    // ao centro primeiro; elementos estreitos (formas, autocolantes) também à esquerda ou à direita
+    const m = Math.round(pw * 0.05), xs = [Math.round(Math.max(0, (pw - me.w) / 2))];
+    if (me.w < pw * 0.6) xs.push(m, Math.round(pw - me.w - m));
+    const ys = [];
+    for (let f = 0.17; f <= 0.33; f += 0.02) ys.push(f);
+    for (let f = 0.64; f <= 0.84; f += 0.02) ys.push(f);
+    for (let f = 0.35; f <= 0.62; f += 0.03) ys.push(f);   // centro: só se o resto estiver ocupado
+    let best = null, bestArea = Infinity;
+    search: for (const fy of ys) {
+      const y = Math.round(Math.max(0, Math.min(ph - me.h, ph * fy)));
+      for (const x of xs) {
+        const a2 = area(x, y);
+        if (a2 < bestArea) { bestArea = a2; best = { x, y }; }
+        if (a2 === 0) break search;
+      }
     }
-    void step;
-    if (onlyIfOverlap && !overlaps(b, others)) return;
-    if (bestArea > 0) {   // não há lugar livre: empilha no terço de baixo, por cima das legendas
+    if (bestArea > 0) {   // não há lugar livre: tenta empilhar no terço de baixo, por cima das legendas (se tapar menos)
       const caps = others.filter((o) => o.y > ph * 0.6).map((o) => o.y);
-      best = Math.max(Math.round(ph * 0.5), Math.round((caps.length ? Math.min(...caps) : ph * 0.9) - me.h - gap));
+      const y = Math.max(Math.round(ph * 0.5), Math.round((caps.length ? Math.min(...caps) : ph * 0.9) - me.h - gap));
+      for (const x of xs) { const a2 = area(x, y); if (a2 < bestArea) { bestArea = a2; best = { x, y }; } }
     }
-    engine.block.setPositionX(b, x);
-    engine.block.setPositionY(b, Math.round(Math.min(best ?? ph * 0.4, ph - me.h)));
+    if (onlyIfOverlap && !overlaps(b, others)) return;
+    if (!best) return;
+    engine.block.setPositionX(b, best.x);
+    engine.block.setPositionY(b, best.y);
   }
 
   function replaceFree() {
@@ -414,17 +421,22 @@
     } catch (e) { console.info("eventos", e.message); }
   }
 
+  let tlEl = null;
   function capTimeline(el) {
-    // a linha do tempo cresce com cada faixa até tapar a pré-visualização: altura máxima com scroll só nas faixas
-    const css = `[class*="UBQ_NewTimeline-module__timelineContent"]{max-height:min(30vh,240px)!important;overflow-y:auto!important}`;
-    const add = (root) => {
-      if (!root || root.querySelector?.("#studio-timeline-cap")) return;
-      const st = document.createElement("style"); st.id = "studio-timeline-cap"; st.textContent = css;
-      (root.head || root).appendChild(st);
+    // a linha do tempo cresce com cada faixa até tapar a pré-visualização: no máximo ~32% do editor, scroll nas faixas
+    if (el) tlEl = el;
+    if (!tlEl) return;
+    const h = Math.round(Math.max(150, tlEl.clientHeight * 0.32));
+    const css = `[class*="UBQ_Editor-module__videoTimeline"]{max-height:${h}px!important}` +
+      `[class*="UBQ_VideoTimeline-module__scrollContainerWrapper"],[class*="UBQ_VideoTimeline-module__scrollContainer--"]{max-height:${Math.max(70, h - 64)}px!important}`;
+    const put = (root) => {
+      if (!root) return;
+      let st = root.querySelector ? root.querySelector("#studio-timeline-cap") : null;
+      if (!st) { st = document.createElement("style"); st.id = "studio-timeline-cap"; (root.head || root).appendChild(st); }
+      st.textContent = css;
     };
-    add(document);
-    const roots = [el, ...el.querySelectorAll("*")].map((n) => n.shadowRoot).filter(Boolean);
-    roots.forEach(add);
+    put(document);
+    [tlEl, ...tlEl.querySelectorAll("*")].map((n) => n.shadowRoot).filter(Boolean).forEach(put);
   }
 
   function onDeleteKey(ev) {
@@ -540,5 +552,5 @@
     return { blob, ext: ".jpg" };
   }
 
-  window.EditorAdapter = { name: "IMG.LY CE.SDK", zoomPage: () => { try { zoomPage(); } catch (e) { /* opcional */ } }, supports, open, setFormat, addImage, addAudio, addText, addCaptions, exportFile };
+  window.EditorAdapter = { name: "IMG.LY CE.SDK", zoomPage: () => { try { capTimeline(); zoomPage(); } catch (e) { /* opcional */ } }, supports, open, setFormat, addImage, addAudio, addText, addCaptions, exportFile };
 })();
