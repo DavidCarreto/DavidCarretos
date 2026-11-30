@@ -261,6 +261,13 @@ def run_forever(interval: int = 60, sync_every_hours: int = 6) -> None:
                 print(datetime.now().strftime("%H:%M"), "resumo diário das respostas automáticas enviado")
         except Exception as exc:  # noqa: BLE001
             print("resumo das respostas automáticas:", exc)
+        try:                                            # lembrete das mensagens do LinkedIn por responder (24 h)
+            from .linkedin_mail import remind_due
+            n = remind_due()
+            if n:
+                print(datetime.now().strftime("%H:%M"), f"LinkedIn: {n} lembrete(s) de mensagens por responder")
+        except Exception as exc:  # noqa: BLE001
+            print("LinkedIn lembretes:", exc)
         try:                                            # comentários do YouTube (o YouTube não avisa)
             from .youtube_inbox import poll as yt_poll
             for line in yt_poll():

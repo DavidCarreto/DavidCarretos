@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block body %}
+<p><a class="muted" href="/mensagens">‹ Mensagens</a></p>
+<h1>Mensagem do LinkedIn</h1>
+<div class="card">
+ <p class="muted" style="margin:0 0 6px">{{ m.where }} · {{ m.at[:16].replace('T',' ') }}</p>
+ <p>De: <b>{{ m.name or 'alguém (o email não diz o nome)' }}</b></p>
+ {% if m.preview %}<p>«{{ m.preview }}»</p>{% endif %}
+ {% if m.link %}<p><a class="gold" href="{{ m.link }}" target="_blank" rel="noopener">💬 Abrir no LinkedIn</a></p>{% endif %}
+ {% if m.done %}<p style="color:#8ddb8c">✓ Já marcada como respondida{% if m.done_by %} por {{ m.done_by }}{% endif %}.</p>
+ {% else %}<form method="post"><button class="btn gold">✓ Já respondi (parar os lembretes)</button></form>{% endif %}
+</div>
+{% endblock %}

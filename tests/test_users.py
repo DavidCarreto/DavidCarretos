@@ -3089,3 +3089,29 @@ def test_approve_selected(client, monkeypatch):
     with connect() as conn:
         st = {r["id"]: r["status"] for r in conn.execute("SELECT id, status FROM posts")}
     assert st[a] == st[c] == "approved" and st[b] == "draft"
+
+
+def test_linkedin_dm_reminder(client, monkeypatch, tmp_path):
+    from datetime import datetime, timedelta
+    from carretos_social import linkedin_mail, notify
+    import carretos_social.config as cfg
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path)
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda t, buttons=None, html=False, silent=False, per_row=0: sent.append((t, buttons)))
+    linkedin_mail._alert({"page": "", "kind": "outro", "name": "Rui Costa", "preview": "Olá David, podemos falar?",
+                          "link": "https://www.linkedin.com/messaging/", "subject": "x"})
+    assert "Já respondi" in sent[-1][1][-1][0] and "lembro ao fim de 24 h" in sent[-1][0]
+    [m] = linkedin_mail.pending_open()
+    assert linkedin_mail.remind_due() == 0                                  # ainda não passaram 24 h
+    items = linkedin_mail.pending_all()
+    old = (datetime.now() - timedelta(hours=25)).isoformat(timespec="seconds")
+    items[0].update(at=old, last=old)
+    linkedin_mail._save_pending(items)
+    assert linkedin_mail.remind_due() == 1 and "Mensagem por responder" in sent[-1][0] and "Rui Costa" in sent[-1][0]
+    assert linkedin_mail.remind_due() == 0                                  # só daqui a mais 24 h
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    assert "mensagens por responder (1)" in client.get("/mensagens").text
+    assert "Já respondi" in client.get(f"/mensagens/linkedin/tratada/{m['id']}").text
+    client.post(f"/mensagens/linkedin/tratada/{m['id']}")
+    assert linkedin_mail.pending_open() == [] and "mensagens por responder" not in client.get("/mensagens").text

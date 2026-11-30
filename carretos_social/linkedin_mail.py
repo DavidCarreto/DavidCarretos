@@ -318,14 +318,101 @@ def _remember_logged(hs: list[str]) -> None:
         _logged_path().write_text(json.dumps((_logged() + hs)[-1000:]), encoding="utf-8")
 
 
+# ------------------------------------------------------------------ mensagens por responder (lembrete às 24 h)
+REMIND_HOURS = 24
+MAX_REMINDERS = 3
+
+
+def _pending_path():
+    return _cfg.DATA_DIR / "linkedin_mensagens.json"
+
+
+def pending_all() -> list[dict]:
+    try:
+        return json.loads(_pending_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def pending_open() -> list[dict]:
+    return [m for m in pending_all() if not m.get("done")]
+
+
+def _save_pending(items: list[dict]) -> None:
+    _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _pending_path().write_text(json.dumps(items[-300:], ensure_ascii=False), encoding="utf-8")
+
+
+def _add_pending(info: dict, where: str) -> str:
+    import secrets
+    from .db import now
+    mid = secrets.token_hex(6)
+    items = pending_all()
+    items.append({"id": mid, "at": now(), "name": info.get("name") or "", "where": where,
+                  "preview": (info.get("preview") or "")[:300], "link": info.get("link") or "",
+                  "done": False, "reminded": 0, "last": now()})
+    _save_pending(items)
+    return mid
+
+
+def mark_done(mid: str, by: str = "") -> bool:
+    from .db import now
+    items = pending_all()
+    for m in items:
+        if m["id"] == mid and not m.get("done"):
+            m.update(done=True, done_at=now(), done_by=by)
+            _save_pending(items)
+            return True
+    return False
+
+
+def _buttons(mid: str, link: str) -> list[tuple[str, str]]:
+    from .routine import dashboard_url
+    b = [("✓ Já respondi", dashboard_url(f"/mensagens/linkedin/tratada/{mid}"))]
+    if link.startswith("https://"):
+        b.insert(0, ("💬 Abrir no LinkedIn", link))
+    return b
+
+
+def remind_due() -> int:
+    """Lembra no Telegram as mensagens do LinkedIn ainda por responder ao fim de 24 h (e outra vez a cada 24 h,
+    no máximo 3 vezes). Devolve quantos lembretes enviou."""
+    from datetime import datetime, timedelta
+    from . import notify
+    from .db import now
+    items, sent = pending_all(), 0
+    limit = (datetime.now() - timedelta(hours=REMIND_HOURS)).isoformat(timespec="seconds")
+    for m in items:
+        if m.get("done") or m.get("reminded", 0) >= MAX_REMINDERS or (m.get("last") or m["at"]) > limit:
+            continue
+        hours = int((datetime.now() - datetime.fromisoformat(m["at"][:19])).total_seconds() // 3600)
+        try:
+            notify.send(f"⏰ <b>Mensagem por responder</b> · <b>LinkedIn</b> · {m['where']}\n"
+                        f"👤 {m['name'] or 'alguém (o email não diz o nome)'} · há {hours} h\n"
+                        + (f"💬 «{m['preview']}»\n" if m.get("preview") else "")
+                        + "Quando responder no LinkedIn, carregue em «✓ Já respondi» para parar os lembretes.",
+                        buttons=_buttons(m["id"], m.get("link") or ""), html=True, per_row=2)
+            m["reminded"] = m.get("reminded", 0) + 1
+            m["last"] = now()
+            sent += 1
+        except Exception:  # noqa: BLE001
+            pass
+    if sent:
+        _save_pending(items)
+    return sent
+
+
 def _alert(info: dict) -> None:
     from . import notify
     where = f"página {info['page']}" if info["page"] else "perfil do David"
     tag = "\n🤝 Parece um pedido de parceria." if info["kind"] == "parceria" else (
         "\n🧑‍🔧 Parece uma candidatura." if info["kind"] == "candidatura" else "")
+    mid = _add_pending(info, where)
     notify.send(f"💬 Nova mensagem no LinkedIn ({where}) de {info['name'] or 'alguém (o email não diz o nome)'}\n"
                 + (f"«{info['preview']}»\n" if info.get("preview") else "")
-                + f"{tag.strip() + chr(10) if tag else ''}Abrir: {info['link']}\n(O Carretos Studio não responde: responda no LinkedIn.)")
+                + f"{tag.strip() + chr(10) if tag else ''}Abrir: {info['link']}\n(O Carretos Studio não responde: responda no "
+                "LinkedIn. Se não carregar em «✓ Já respondi», lembro ao fim de 24 h.)",
+                buttons=_buttons(mid, info.get("link") or ""))
     if info["kind"] == "parceria":
         from .inbox import parcerias_avisos
         from .web import mailer

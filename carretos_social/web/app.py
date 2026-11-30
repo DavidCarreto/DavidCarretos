@@ -1644,7 +1644,8 @@ def inbox_page(request: Request, ok: str = "", erro: str = ""):
         "mail_minutes": __import__("carretos_social.linkedin_mail", fromlist=["x"]).interval_minutes(),
         "approvers": _approver_names(rows),
         "meta_diag": inbox.last_meta_diagnose() if me.is_admin else {},
-        "meta_sw": inbox.meta_switch()})
+        "meta_sw": inbox.meta_switch(),
+        "li_pending": __import__("carretos_social.linkedin_mail", fromlist=["x"]).pending_open()})
 
 
 @app.post("/mensagens/meta/interruptor")
@@ -1793,6 +1794,27 @@ def inbox_item_action(request: Request, iid: int, acao: str = Form(...), texto: 
         from ..redact import redact
         return RedirectResponse(f"/mensagens/item/{iid}?erro=" + quote(redact(str(exc))[:500]), 303)
     return RedirectResponse("/mensagens?ok=" + quote(msg), 303)
+
+
+@app.get("/mensagens/linkedin/tratada/{mid}", response_class=HTMLResponse)
+def linkedin_dm_done_page(request: Request, mid: str):
+    from .. import linkedin_mail
+    m = next((x for x in linkedin_mail.pending_all() if x["id"] == mid), None)
+    if not m:
+        return RedirectResponse("/mensagens?erro=Essa+mensagem+do+LinkedIn+já+não+existe", 303)
+    return _render(request, "linkedin_tratada.html", {"m": m, "page": "mensagens"})
+
+
+@app.post("/mensagens/linkedin/tratada/{mid}")
+def linkedin_dm_done(request: Request, mid: str):
+    from urllib.parse import quote
+    from .. import linkedin_mail
+    me = request.state.user
+    if not (me.is_admin or me.can_reply("li_carretosgroup") or me.can_see("li_davidcarreto")):
+        return _forbidden()
+    ok = linkedin_mail.mark_done(mid, me.name)
+    return RedirectResponse("/mensagens?ok=" + quote("Mensagem do LinkedIn marcada como respondida: sem mais lembretes."
+                                                     if ok else "Já estava marcada como respondida."), 303)
 
 
 @app.post("/mensagens/linkedin/emails")
