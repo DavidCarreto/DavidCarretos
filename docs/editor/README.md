@@ -42,6 +42,15 @@ Botão **«✂ Editar»** em cada imagem/vídeo das publicações (página da pu
   É uma chave de *cliente* (o SDK precisa dela no navegador); nunca vai para o repositório.
 - `IMGLY_VERSION` — por omissão `1.87.0` (carregada de `cdn.img.ly`). `EDITOR_MOTOR` — `imgly`.
 
+## Plugins da IMG.LY (painéis Texto, Imagens, Formas, Autocolantes)
+Os plugins (`<CDN>/plugins/index.js`) importam `@cesdk/cesdk-js` pelo nome: `editor.html` tem um `<script type="importmap">`
+que aponta esse nome para o mesmo ficheiro do CDN (mesma versão).
+
+## Atalhos e formatos
+- **Delete/Backspace** apaga o elemento selecionado (nunca a página, nem enquanto se escreve num campo ou texto).
+- Ao mudar de formato (9:16, 1:1, 4:5, 16:9), logótipo, abertura/fecho e legendas voltam a ser arrumados dentro da página.
+- Transcrição: nomes próprios corrigidos em `config/brand.yaml → transcription_fixes` (Carretos Studio, AURON…).
+
 ## Abertura e fecho
 Texto da marca numa faixa no topo do vídeo com fundo escuro (não fica por cima do texto do vídeo); pode ser movido e
 editado no editor.
@@ -60,8 +69,8 @@ deixa guardar vídeo.
 1. A documentação da IMG.LY não estava acessível no ambiente de desenvolvimento: as chamadas usadas (`create`,
    `createFromVideo/Image`, `exportVideo`, `export`, blocos de texto/áudio/imagem) seguem a API do CE.SDK conhecida e
    têm alternativas para versões diferentes, mas **têm de ser testadas** no browser com a versão 1.87.0.
-2. **Tradução completa** para português de Portugal: `static/editor/pt.json` tem só as chaves principais; completar com
-   a lista oficial de chaves da IMG.LY.
+2. ~~Tradução completa~~ ✓ `static/editor/pt.json` tem as 2267 chaves oficiais da 1.87.0 em português de Portugal
+   (ao subir de versão, comparar com `assets/i18n/en.json` do pacote e traduzir as chaves novas).
 3. **Kit de marca completo** (tipos de letra da Carretos, paletas, modelos de abertura/fecho desenhados): hoje há os
    botões de logótipo, abertura e fecho (texto); falta carregar os tipos de letra e criar modelos visuais.
 4. **Sem marca IMG.LY visível**: depende da licença (white-label) e de ajustar o tema (cores já em preto e dourado).
