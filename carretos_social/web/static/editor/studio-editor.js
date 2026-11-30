@@ -8,7 +8,7 @@
   let busy = false;
 
   function fitWindow() {
-    if (document.fullscreenElement) {   // ecrã inteiro: o editor ocupa tudo menos as barras do Studio
+    if (document.fullscreenElement || $("ed-wrap").classList.contains("ed-css-full")) {   // ecrã inteiro: o editor ocupa tudo menos as barras do Studio
       const c = $("ed-canvas");
       c.style.height = Math.max(400, Math.round(window.innerHeight - c.getBoundingClientRect().top - 12)) + "px";
       if (A.zoomPage) A.zoomPage();
@@ -30,9 +30,17 @@
     $("ed-full").textContent = document.fullscreenElement ? "✕ Sair do ecrã inteiro" : "⛶ Ecrã inteiro";
     setTimeout(fitWindow, 120);
   });
-  $("ed-full").onclick = () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else ($("ed-wrap").requestFullscreen ? $("ed-wrap").requestFullscreen() : status("Este navegador não tem ecrã inteiro.", true));
+  // ecrã inteiro: o do navegador; se o navegador recusar, a janela inteira por CSS (Esc ou ✕ para sair)
+  const cssFull = (on) => {
+    $("ed-wrap").classList.toggle("ed-css-full", on);
+    $("ed-full").textContent = on ? "✕ Sair do ecrã inteiro" : "⛶ Ecrã inteiro";
+    setTimeout(fitWindow, 120);
+  };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("ed-wrap").classList.contains("ed-css-full")) cssFull(false); });
+  $("ed-full").onclick = async () => {
+    if (document.fullscreenElement) return document.exitFullscreen();
+    if ($("ed-wrap").classList.contains("ed-css-full")) return cssFull(false);
+    try { await $("ed-wrap").requestFullscreen(); } catch (e) { cssFull(true); }
   };
   if ($("ed-voice-toggle")) $("ed-voice-toggle").onclick = () => {
     const r = $("ed-voice-row"); r.style.display = r.style.display === "none" ? "flex" : "none"; fitWindow();

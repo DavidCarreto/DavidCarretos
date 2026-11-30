@@ -113,6 +113,8 @@
       else await engine.scene.createFromImage(abs(opts.url));
     }
     mainBlock = (engine.block.getChildren(page()) || [])[0] || null;   // o vídeo/imagem original
+    analyzeMedia(opts.url);   // em segundo plano
+    capTimeline(el); setTimeout(() => capTimeline(el), 2500);
     if (assetsP) assetsP.catch(() => {});
     document.addEventListener("keydown", onDeleteKey, true);
     if (kind === "video") {   // repetição desligada por omissão
@@ -272,6 +274,64 @@
     } catch (e) { /* opcional */ }
   }
 
+  let busy = [];   // faixas (frações da altura do original) com texto do próprio vídeo/imagem
+
+  async function analyzeMedia(url) {
+    // procura no original as faixas horizontais com texto (muitas arestas fortes), para os textos novos as evitarem.
+    // Filmagens normais (arestas por todo o lado) são ignoradas.
+    const W = 96;
+    const rowsOf = (src, w, h) => {
+      const H = Math.max(8, Math.round(W * h / Math.max(1, w)));
+      const c = document.createElement("canvas"); c.width = W; c.height = H;
+      const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(src, 0, 0, W, H);
+      const d = g.getImageData(0, 0, W, H).data, rows = [];
+      for (let y = 0; y < H; y++) {
+        let e = 0;
+        for (let x = 1; x < W; x++) {
+          const i = (y * W + x) * 4, j = i - 4;
+          const a = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11, b = d[j] * 0.3 + d[j + 1] * 0.59 + d[j + 2] * 0.11;
+          if (Math.abs(a - b) > 60) e++;
+        }
+        rows.push(e / W);
+      }
+      return rows;
+    };
+    const frames = [];
+    try {
+      if (kind === "video") {
+        const v = document.createElement("video"); v.muted = true; v.preload = "auto"; v.src = abs(url);
+        await new Promise((ok, ko) => { v.onloadeddata = ok; v.onerror = ko; setTimeout(ko, 8000); });
+        for (const t of [0.4, v.duration * 0.5]) {
+          v.currentTime = Math.min(t, Math.max(0, v.duration - 0.1));
+          await new Promise((ok) => { v.onseeked = ok; setTimeout(ok, 3000); });
+          frames.push(rowsOf(v, v.videoWidth, v.videoHeight));
+        }
+      } else {
+        const im = new Image(); im.src = abs(url);
+        await new Promise((ok, ko) => { im.onload = ok; im.onerror = ko; setTimeout(ko, 8000); });
+        frames.push(rowsOf(im, im.naturalWidth, im.naturalHeight));
+      }
+    } catch (e) { console.info("análise do original", e && e.message); return; }
+    const H = frames[0].length, rows = frames[0].map((_, y) => Math.max(...frames.map((f) => f[y] || 0)));
+    const hot = rows.map((r) => r > 0.06);
+    if (hot.filter(Boolean).length > H * 0.5) return;   // filmagem com muito detalhe: não dá para adivinhar
+    const bands = [];
+    for (let y = 0; y < H; y++) {
+      if (!hot[y]) continue;
+      let z = y; while (z + 1 < H && (hot[z + 1] || (z + 2 < H && hot[z + 2]))) z++;
+      bands.push([Math.max(0, y / H - 0.015), Math.min(1, (z + 1) / H + 0.015)]); y = z;
+    }
+    busy = bands;
+    console.info("faixas com texto no original", bands.map((b) => b.map((x) => x.toFixed(2)).join("–")));
+  }
+
+  function busyBoxes() {
+    // as faixas do original no sítio onde o original está agora na página (depois de cortar/ajustar ao formato)
+    if (!busy.length || !mainBlock || !alive(mainBlock)) return [];
+    const m = box(mainBlock), pw = engine.block.getWidth(page());
+    return m ? busy.map(([a, z]) => ({ x: 0, y: m.y + a * m.h, w: pw, h: (z - a) * m.h })) : [];
+  }
+
   function box(b) {
     try { return { x: engine.block.getPositionX(b), y: engine.block.getPositionY(b), w: frameW(b), h: frameH(b) }; }
     catch (e) { return null; }
@@ -289,14 +349,14 @@
     if (!me) return;
     const gap = Math.round(ph * 0.012);
     const others = (engine.block.getChildren(p) || []).filter((o) => o !== b && o !== mainBlock && alive(o)
-      && !/audio|track/.test(engine.block.getType(o))).map(box).filter(Boolean);
+      && !/audio|track/.test(engine.block.getType(o))).map(box).filter(Boolean).concat(busyBoxes());
     const x = Math.round(Math.max(0, (pw - me.w) / 2));
     let best = null, bestArea = Infinity;
     // o centro costuma ter o texto do próprio vídeo/imagem: primeiro o terço de cima, depois o de baixo, só no fim o centro
     const step = Math.max(8, Math.round(ph * 0.02)), ys = [];
     for (let f = 0.17; f <= 0.33; f += 0.02) ys.push(f);
     for (let f = 0.64; f <= 0.84; f += 0.02) ys.push(f);
-    for (let f = 0.35; f <= 0.62; f += 0.03) ys.push(f);
+    for (let f = 0.35; f <= 0.62; f += 0.03) ys.push(f);   // centro: só se o resto estiver ocupado (e sem texto do original)
     for (const fy of ys) {
       // terço de baixo: o texto COMEÇA em 64%+ (antes acabava aí e ficava no centro, por cima do texto do vídeo)
       const y = Math.round(Math.max(0, Math.min(ph - me.h, ph * fy)));
@@ -310,8 +370,22 @@
     }
     void step;
     if (onlyIfOverlap && !overlaps(b, others)) return;
+    if (bestArea > 0) {   // não há lugar livre: empilha no terço de baixo, por cima das legendas
+      const caps = others.filter((o) => o.y > ph * 0.6).map((o) => o.y);
+      best = Math.max(Math.round(ph * 0.5), Math.round((caps.length ? Math.min(...caps) : ph * 0.9) - me.h - gap));
+    }
     engine.block.setPositionX(b, x);
     engine.block.setPositionY(b, Math.round(Math.min(best ?? ph * 0.4, ph - me.h)));
+  }
+
+  function replaceFree() {
+    // os elementos da biblioteca que ficaram por baixo de um elemento do Studio (logótipo, abertura, legendas) mudam de sítio
+    try {
+      for (const b of engine.block.getChildren(page()) || []) {
+        if (b === mainBlock || roles.has(b) || !alive(b) || /audio|track/.test(engine.block.getType(b))) continue;
+        freeSpot(b, true);
+      }
+    } catch (e) { /* opcional */ }
   }
 
   function placeNew(b) {
@@ -338,6 +412,19 @@
         for (const ev of events) if (ev.type === "Created") setTimeout(() => onCreated(ev.block), 0);
       });
     } catch (e) { console.info("eventos", e.message); }
+  }
+
+  function capTimeline(el) {
+    // a linha do tempo cresce com cada faixa até tapar a pré-visualização: altura máxima com scroll só nas faixas
+    const css = `[class*="UBQ_NewTimeline-module__timelineContent"]{max-height:min(30vh,240px)!important;overflow-y:auto!important}`;
+    const add = (root) => {
+      if (!root || root.querySelector?.("#studio-timeline-cap")) return;
+      const st = document.createElement("style"); st.id = "studio-timeline-cap"; st.textContent = css;
+      (root.head || root).appendChild(st);
+    };
+    add(document);
+    const roots = [el, ...el.querySelectorAll("*")].map((n) => n.shadowRoot).filter(Boolean);
+    roots.forEach(add);
   }
 
   function onDeleteKey(ev) {
@@ -381,7 +468,7 @@
     engine.block.setPositionY(block, opts.y ?? Math.round(ph * 0.06));
     engine.block.appendChild(p, block);
     fitTime(block, 0, pageDuration());
-    roles.set(block, "logo"); relayout();
+    roles.set(block, "logo"); relayout(); replaceFree();
     return block;
   }
 
@@ -419,7 +506,7 @@
     }
     engine.block.appendChild(p, t);
     if (kind === "video") fitTime(t, opts.at || 0, opts.duration || pageDuration());
-    roles.set(t, opts.title ? "title" : "caption"); relayout();
+    roles.set(t, opts.title ? "title" : "caption"); relayout(); replaceFree();
     return t;
   }
 

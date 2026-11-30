@@ -50,6 +50,11 @@ que aponta esse nome para o mesmo ficheiro do CDN (mesma versão).
 - Barra do Studio numa só linha (a locução abre com «🎙 Locução») e botão **«⛶ Ecrã inteiro»** (Esc para sair).
   Os avisos da IMG.LY estão desligados (os erros aparecem na barra do Studio). Textos/formas novos vão primeiro
   para o terço de cima, depois o de baixo, num lugar livre (o centro costuma ter o texto do próprio vídeo).
+- Ao abrir, o Studio analisa o original (2 imagens do vídeo, ou a imagem) e marca as faixas com texto (título,
+  subtítulo); os textos/formas novos evitam essas faixas, a abertura, o logótipo e as legendas. Sem lugar livre:
+  empilham no terço de baixo, por cima das legendas. Filmagens com muito detalhe não são analisadas.
+- Linha do tempo com altura máxima (30% da janela, máx. 240 px) e scroll só nas faixas.
+- Ecrã inteiro: se o navegador recusar, ocupa a janela inteira (Esc ou ✕ para sair).
 - O editor ajusta-se à janela: botões do Studio logo abaixo do cabeçalho e o editor a acabar no fundo da janela.
 - Elementos da biblioteca: nomes em português (ou o próprio texto), posições diferentes (não ficam empilhados),
   textos medidos para não partir palavras, e mantêm a posição relativa ao mudar de formato. 16:9: logótipo no canto
