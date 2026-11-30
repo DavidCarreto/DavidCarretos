@@ -31,9 +31,12 @@
   }
 
   $("ed-format").onchange = (e) => { const f = cfg.formats.find((x) => x.id === e.target.value); if (f) A.setFormat(f.w, f.h); };
-  $("ed-logo").onclick = () => A.addImage(cfg.logo, { ratio: cfg.logo_ratio || 0.12 });
-  $("ed-intro").onclick = () => A.addText(cfg.intro_text, { title: true, at: 0, duration: 2.5 });
-  $("ed-outro").onclick = () => A.addText(cfg.outro_text, { title: true, at: Math.max(0, (cfg.duration || 10) - 3), duration: 3 });
+  const safe = async (fn, ok) => { try { await fn(); status(ok); } catch (e) { status("✕ " + e.message, true); } };
+  $("ed-logo").onclick = () => safe(() => A.addImage(cfg.logo, { ratio: cfg.logo_ratio || 0.12 }), "✓ Logótipo acrescentado (em cima, durante todo o vídeo).");
+  $("ed-intro").onclick = () => safe(() => A.addText(cfg.intro_text, { title: true, at: 0, duration: 2.5 }),
+    cfg.kind === "video" ? `✓ Abertura acrescentada: «${cfg.intro_text}» (0–2,5 s).` : `✓ Texto «${cfg.intro_text}» acrescentado.`);
+  $("ed-outro").onclick = () => safe(() => A.addText(cfg.outro_text, { title: true, at: Math.max(0, (cfg.duration || 10) - 3), duration: 3 }),
+    cfg.kind === "video" ? `✓ Fecho acrescentado: «${cfg.outro_text}» (últimos 3 s).` : `✓ Texto «${cfg.outro_text}» acrescentado.`);
 
   $("ed-voice").onclick = async () => {
     const text = $("ed-voice-text").value.trim();

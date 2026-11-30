@@ -536,11 +536,20 @@ def cmd_editor_test(a):
     f1 = frame("ed_1.jpg", 1080, 1920, [("[TESTE] 1/2", 110, (255, 255, 255)), ("Editor do Carretos Studio", 48, (212, 175, 55))])
     f2 = frame("ed_2.jpg", 1080, 1920, [("[TESTE] 2/2", 110, (255, 255, 255)), ("Cortar · texto · legendas", 48, (212, 175, 55))])
     video = out / "teste_editor.mp4"
+    voice_wav = out / "teste_editor_voz.wav"
+    audio_in = ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=8"]
+    try:                                    # com fala (voz genérica, local) para se testarem as legendas automáticas
+        from .media.voice import speak
+        speak("Olá, isto é um teste do editor do Carretos Studio. Revisões Mercedes com preço na hora.", voice_wav,
+              narrator_name="generica")
+        audio_in = ["-i", str(voice_wav)]
+    except Exception as exc:  # noqa: BLE001
+        print(f"(sem voz no vídeo de teste: {exc}; vai com um tom)")
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", "4", "-i", f1, "-loop", "1", "-t", "4", "-i", f2,
-                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=8",
+                    *audio_in,
                     "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0,scale=1080:1920,fps=30,format=yuv420p[v]",
-                    "-map", "[v]", "-map", "2:a", "-shortest", "-c:v", "libx264", "-c:a", "aac", "-b:a", "96k",
-                    str(video)], check=True)
+                    "-map", "[v]", "-map", "2:a", "-t", "8", "-c:v", "libx264", "-c:a", "aac", "-b:a", "96k",
+                    "-af", "apad", str(video)], check=True)
     img = frame("teste_editor.jpg", 1080, 1350, [("[TESTE]", 120, (255, 255, 255)), ("Imagem para o editor", 52, (212, 175, 55))])
     with connect() as conn:
         vid = add_media(conn, "video", str(video))
@@ -551,7 +560,9 @@ def cmd_editor_test(a):
         p2 = add_post(conn, account_id=acc.id, format="image", media_ids=[im],
                       title="[TESTE] Imagem para o editor", caption="[TESTE] Publicação de teste do editor (sem data: nunca sai).",
                       status="draft")
-    print(f"✔ Criadas #{p1} (vídeo) e #{p2} (imagem) em «Para aprovar», sem data. Abra-as e carregue em «✂ Editar».")
+    print(f"✔ Imagem de teste: publicação #{p2}")
+    print(f"✔ Vídeo de teste: Publicação #{p1}")
+    print("Ambas em «Para aprovar», sem data (nunca saem). Abra-as e carregue em «✂ Editar».")
 
 
 def cmd_youtube_test(a):

@@ -13,6 +13,46 @@
   let cesdk = null, engine = null, kind = "video";
   // O motor resolve endereços relativos a partir do CDN da IMG.LY: os ficheiros do Studio vão sempre como absolutos.
   const abs = (url) => new URL(url, location.origin).href;
+  let mainBlock = null;
+
+  function enableUi() {
+    // Liga os elementos da interface (linha do tempo, painel de ferramentas, inspetor), se a versão os tiver como
+    // funcionalidades que se ligam/desligam. Cada chamada é opcional (versões diferentes do CE.SDK).
+    const ids = ["ly.img.video.timeline", "ly.img.timeline", "ly.img.dock", "ly.img.inspector", "ly.img.inspectorBar",
+                 "ly.img.navigation.bar", "ly.img.canvas.bar", "ly.img.canvas.menu", "ly.img.video.clip",
+                 "ly.img.text", "ly.img.crop", "ly.img.trim", "ly.img.delete", "ly.img.duplicate"];
+    try { if (cesdk.feature && cesdk.feature.enable) cesdk.feature.enable(ids, true); } catch (e) { console.info("feature.enable", e.message); }
+    try { if (cesdk.ui && cesdk.ui.setPanelPosition) cesdk.ui.setPanelPosition("//ly.img.panel/inspector", "right"); } catch (e) { /* opcional */ }
+  }
+
+  function pageDuration() {
+    try { return engine.block.getDuration(page()); } catch (e) { return 0; }
+  }
+
+  function fitMain() {
+    // ajusta o vídeo/imagem original ao formato novo (cobre a página, sem sair para fora)
+    if (!mainBlock) return;
+    try { if (engine.block.fillParent) { engine.block.fillParent(mainBlock); return; } } catch (e) { /* segue */ }
+    try {
+      const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p);
+      const w = engine.block.getWidth(mainBlock), h = engine.block.getHeight(mainBlock);
+      const s = Math.max(pw / w, ph / h);
+      engine.block.setWidth(mainBlock, w * s); engine.block.setHeight(mainBlock, h * s);
+      engine.block.setPositionX(mainBlock, (pw - w * s) / 2); engine.block.setPositionY(mainBlock, (ph - h * s) / 2);
+    } catch (e) { console.info("ajustar ao formato", e.message); }
+  }
+
+  function fitTime(block, at, duration) {
+    // os blocos acrescentados nunca passam do fim do vídeo (senão a exportação fica à espera)
+    if (kind !== "video") return;
+    const total = pageDuration();
+    try {
+      const start = Math.max(0, Math.min(at || 0, Math.max(0, total - 0.5)));
+      const dur = Math.max(0.3, Math.min(duration || total || 3, (total || 3) - start));
+      engine.block.setTimeOffset(block, start);
+      engine.block.setDuration(block, dur);
+    } catch (e) { /* opcional */ }
+  }
 
   function page() {
     const pages = engine.scene.getPages ? engine.scene.getPages() : [];
@@ -44,24 +84,26 @@
       locale: "pt",
       theme: "dark",
       role: "Creator",
-      ui: { elements: { navigation: { action: { export: false, save: false, load: false, download: false, close: false } } } },
       callbacks: { onUpload: "local" },
       i18n: { pt: opts.translations || {} },     // português de Portugal (o que faltar aparece em inglês)
     };
     cesdk = await CreativeEditorSDK.create(el, config);
     engine = cesdk.engine;
     try { cesdk.i18n && cesdk.i18n.setTranslations && cesdk.i18n.setTranslations({ pt: opts.translations || {} }); } catch (e) { /* versões antigas */ }
-    try { await cesdk.addDefaultAssetSources(); } catch (e) { console.warn("assets", e); }
-    // recursos de demonstração da IMG.LY (exemplos e carregar ficheiros do computador): opcionais; se falharem, segue
+    try { await cesdk.addDefaultAssetSources(); } catch (e) { console.info("assets", e); }
+    // recursos de demonstração da IMG.LY (exemplos e carregar ficheiros do computador): opcionais, uma só tentativa
     try { await cesdk.addDemoAssetSources({ sceneMode: kind === "video" ? "Video" : "Design", withUploadAssetSources: true }); }
-    catch (e) { try { await cesdk.addDemoAssetSources(); } catch (e2) { console.info("Recursos de demonstração da IMG.LY indisponíveis (não é preciso para editar).", e2); } }
+    catch (e) { console.info("Recursos de demonstração da IMG.LY: " + e.message); }
+    // pelo EDITOR (cesdk.*) e não só pelo motor: assim a interface fica no modo certo (vídeo: linha do tempo)
     if (kind === "video") {
-      if (engine.scene.createFromVideo) await engine.scene.createFromVideo(abs(opts.url));
-      else await cesdk.createFromVideo(abs(opts.url));
+      if (cesdk.createFromVideo) await cesdk.createFromVideo(abs(opts.url));
+      else await engine.scene.createFromVideo(abs(opts.url));
     } else {
-      if (engine.scene.createFromImage) await engine.scene.createFromImage(abs(opts.url));
-      else await cesdk.createFromImage(abs(opts.url));
+      if (cesdk.createFromImage) await cesdk.createFromImage(abs(opts.url));
+      else await engine.scene.createFromImage(abs(opts.url));
     }
+    enableUi();
+    mainBlock = (engine.block.getChildren(page()) || [])[0] || null;   // o vídeo/imagem original
     return cesdk;
   }
 
@@ -69,6 +111,7 @@
     const p = page();
     engine.block.setWidth(p, w);
     engine.block.setHeight(p, h);
+    fitMain();
     try { engine.scene.zoomToBlock && engine.scene.zoomToBlock(p, 40, 40, 40, 40); } catch (e) { /* opcional */ }
   }
 
@@ -86,6 +129,7 @@
     engine.block.setPositionX(block, opts.x ?? Math.round((pw - w) / 2));
     engine.block.setPositionY(block, opts.y ?? Math.round(ph * 0.06));
     engine.block.appendChild(p, block);
+    fitTime(block, 0, pageDuration());
     return block;
   }
 
@@ -94,12 +138,14 @@
     const audio = engine.block.create("audio");
     engine.block.setString(audio, "audio/fileURI", abs(url));
     engine.block.appendChild(p, audio);
+    fitTime(audio, 0, pageDuration());
     return audio;
   }
 
   function addText(text, opts = {}) {
     const p = page();
     const t = engine.block.create("text");
+    if (opts.title) { try { engine.block.setName && engine.block.setName(t, opts.at ? "Fecho" : "Abertura"); } catch (e) { /* opcional */ } }
     engine.block.replaceText(t, text);
     const pw = engine.block.getWidth(p), ph = engine.block.getHeight(p);
     engine.block.setWidth(t, Math.round(pw * 0.86));
@@ -110,9 +156,7 @@
     try { engine.block.setTextColor && engine.block.setTextColor(t, opts.color || { r: 1, g: 1, b: 1, a: 1 }); } catch (e) { /* opcional */ }
     try { engine.block.setEnum(t, "text/horizontalAlignment", "Center"); } catch (e) { /* opcional */ }
     engine.block.appendChild(p, t);
-    if (kind === "video" && opts.at !== undefined) {
-      try { engine.block.setTimeOffset(t, opts.at); engine.block.setDuration(t, opts.duration || 3); } catch (e) { /* opcional */ }
-    }
+    if (kind === "video") fitTime(t, opts.at || 0, opts.duration || pageDuration());
     return t;
   }
 
@@ -129,6 +173,11 @@
   async function exportFile(onProgress) {
     const p = page();
     if (kind === "video") {
+      try {   // diagnóstico na consola (F12): blocos e tempos, para perceber exportações presas
+        const rows = (engine.block.getChildren(p) || []).map((b) => ({ id: b, tipo: engine.block.getType(b),
+          inicio: engine.block.getTimeOffset ? engine.block.getTimeOffset(b) : "?", duracao: engine.block.getDuration ? engine.block.getDuration(b) : "?" }));
+        console.table(rows); console.info("duração da página", pageDuration());
+      } catch (e) { /* opcional */ }
       const blob = await engine.block.exportVideo(p, "video/mp4",
         (rendered, encoded, total) => onProgress && onProgress(total ? encoded / total : 0),
         { targetWidth: engine.block.getWidth(p), targetHeight: engine.block.getHeight(p), framerate: 30 });
