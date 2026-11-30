@@ -64,11 +64,11 @@ def handle_message(msg) -> bool:
 
 
 def interval_minutes() -> int:
-    """A caixa de email não gasta pedidos do LinkedIn: pode ler-se de 10 em 10 minutos."""
+    """A caixa de email não gasta pedidos do LinkedIn: lê-se de minuto a minuto (decisão do David, 30/11/2026)."""
     try:
-        return max(5, int(os.environ.get("LINKEDIN_EMAILS_MINUTES", "10")))
+        return max(1, int(os.environ.get("LINKEDIN_EMAILS_MINUTES", "1")))
     except ValueError:
-        return 10
+        return 1
 
 
 def enabled() -> bool:
