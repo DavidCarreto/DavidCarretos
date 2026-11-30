@@ -1,0 +1,50 @@
+{% extends "base.html" %}{% block body %}
+<p><a class="muted" href="/contas">‹ Contas</a></p>
+<h1>🎙 Vozes</h1>
+<p class="muted" style="font-size:14px">Teste e afine cada voz da ElevenLabs. <b>Uma voz só entra nos vídeos (gerados por IA e no editor)
+depois de carregar em «✓ Aprovar para os vídeos».</b> Até lá, os vídeos usam a voz genérica. Cada teste gasta caracteres
+da ElevenLabs (o texto de exemplo tem cerca de 180).</p>
+{% if msg %}<p class="fmt-line ok">{{ msg }}</p>{% endif %}
+{% if erro %}<p class="fmt-line ajustar">✕ {{ erro }}</p>{% endif %}
+
+{% for it in items %}{% set c = it.c %}{% set cfg = it.cfg %}
+<div class="card" id="voz-{{ c.id }}" style="margin-bottom:12px{% if sel == c.id %};border-color:var(--gold){% endif %}">
+ <h3 style="margin-top:0">{{ c.label }}
+  {% if c.approved %}<span class="fmt-line ok" style="font-size:13px">✓ aprovada{% if it.t.aprovada_em %} a {{ it.t.aprovada_em.replace('T',' ') }}{% endif %}</span>
+  {% else %}<span class="fmt-line ajustar" style="font-size:13px">por aprovar: não entra nos vídeos</span>{% endif %}</h3>
+ {% if not c.configured %}<p class="fmt-line ajustar">Ainda não dá para testar: {{ c.why }} (⚙ Configurar).</p>{% endif %}
+ <form method="post" action="/vozes/{{ c.id }}/testar">
+  <label style="font-size:13px">Texto do teste
+   <textarea name="texto" rows="3" style="width:100%">{{ it.tests[0].texto if it.tests else sample }}</textarea></label>
+  <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:8px 0;font-size:13px">
+   <label>Modelo <select name="model" style="width:auto">{% for k, lbl in models.items() %}<option value="{{ k }}" {% if cfg.model == k %}selected{% endif %}>{{ lbl }}</option>{% endfor %}</select></label>
+   <label title="Mais alto = mais constante; mais baixo = mais emotivo">Estabilidade <input type="range" name="stability" min="0" max="1" step="0.05" value="{{ cfg.stability or 0.5 }}" oninput="this.nextElementSibling.textContent=this.value"><b>{{ cfg.stability or 0.5 }}</b></label>
+   <label title="Mais alto = mais parecida com a gravação original">Semelhança <input type="range" name="similarity" min="0" max="1" step="0.05" value="{{ cfg.similarity or 0.85 }}" oninput="this.nextElementSibling.textContent=this.value"><b>{{ cfg.similarity or 0.85 }}</b></label>
+   <label title="Exagero do estilo de falar (0 = neutro)">Estilo <input type="range" name="style" min="0" max="1" step="0.05" value="{{ cfg.style if cfg.style is not none else 0.2 }}" oninput="this.nextElementSibling.textContent=this.value"><b>{{ cfg.style if cfg.style is not none else 0.2 }}</b></label>
+   <label>Velocidade <input type="range" name="speed" min="0.7" max="1.2" step="0.05" value="{{ cfg.speed or 1.0 }}" oninput="this.nextElementSibling.textContent=this.value"><b>{{ cfg.speed or 1.0 }}</b></label>
+  </div>
+  <button class="btn" {% if not c.configured %}disabled{% endif %}>▶ Gerar teste</button>
+  <span class="muted" style="font-size:12px">A afinação usada no último teste fica guardada; a aprovação não muda.</span>
+ </form>
+
+ {% if it.tests %}<h4 style="margin:12px 0 4px">Testes (mais recente primeiro)</h4>
+ {% for t in it.tests %}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0;font-size:12px">
+  <audio controls preload="none" src="/vozes/ficheiro/{{ t.file }}" style="height:32px"></audio>
+  <span class="muted">{{ t.quando[6:8] }}/{{ t.quando[4:6] }} {{ t.quando[9:11] }}:{{ t.quando[11:13] }} · {{ models.get(t.model, t.model) }} ·
+   estab. {{ t.stability }} · semelh. {{ t.similarity }} · estilo {{ t.style }} · vel. {{ t.speed }}</span>
+ </div>{% endfor %}{% endif %}
+
+ <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+  {% if not c.approved %}
+  <form method="post" action="/vozes/{{ c.id }}/aprovar"><input type="hidden" name="ok" value="sim">
+   <button class="btn gold" {% if not it.tests %}disabled title="Gere e ouça pelo menos um teste primeiro"{% endif %}
+     data-confirm="Aprovar «{{ c.label }}» com a afinação do último teste? Passa a entrar nos vídeos das contas que a usam.">✓ Aprovar para os vídeos</button></form>
+  {% else %}
+  <form method="post" action="/vozes/{{ c.id }}/aprovar"><input type="hidden" name="ok" value="nao">
+   <button class="btn" data-confirm="Retirar a aprovação? Os vídeos voltam à voz genérica.">Retirar aprovação</button></form>
+  {% endif %}
+ </div>
+</div>
+{% endfor %}
+{% if not items %}<p class="muted">Ainda não há vozes da ElevenLabs. Ponha a chave e o Voice ID em ⚙ Configurar.</p>{% endif %}
+{% endblock %}

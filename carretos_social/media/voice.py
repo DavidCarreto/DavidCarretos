@@ -54,22 +54,82 @@ def extra_voices() -> dict[str, dict]:
     return out
 
 
+# ------------------------------------------------------------------ afinação e aprovação (página 🎙 Vozes)
+# As vozes da ElevenLabs (a do David e as outras) só entram nos vídeos depois de o David as testar e APROVAR.
+# Até lá: vídeos gerados por IA usam a voz genérica e o editor não deixa usá-las (só a página de testes as usa).
+MODELS_EL = {"eleven_multilingual_v2": "Multilingual v2 (mais fiel)", "eleven_v3": "v3 (mais expressivo)",
+             "eleven_turbo_v2_5": "Turbo v2.5 (rápido)", "eleven_flash_v2_5": "Flash v2.5 (mais rápido)"}
+
+
+def _store_path() -> Path:
+    return DATA_DIR / "vozes.json"
+
+
+def store() -> dict:
+    import json
+    try:
+        return json.loads(_store_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_store(data: dict) -> None:
+    import json
+    _store_path().parent.mkdir(parents=True, exist_ok=True)
+    _store_path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def needs_approval(name: str | None) -> bool:
+    cfg = {**brand().get("narrators", {}), **extra_voices()}.get(name or "") or {}
+    return cfg.get("engine") == "elevenlabs"
+
+
+def approved(name: str | None) -> bool:
+    return not needs_approval(name) or bool((store().get(name or "") or {}).get("aprovada"))
+
+
+def set_tuning(name: str, **fields) -> None:
+    data = store()
+    entry = data.setdefault(name, {})
+    entry.update({k: v for k, v in fields.items() if v is not None})
+    _save_store(data)
+
+
+def set_approved(name: str, ok: bool, by: str = "") -> None:
+    from datetime import datetime
+    set_tuning(name, aprovada=ok, aprovada_em=datetime.now().isoformat(timespec="minutes") if ok else "",
+               aprovada_por=by if ok else "")
+
+
 def choices() -> list[dict]:
     """Vozes que se podem escolher (editor e contas): a do David, as outras da ElevenLabs e a genérica gratuita.
     ready = pronta a usar; why = o que falta."""
     key = bool(os.environ.get("ELEVENLABS_API_KEY"))
     own = (brand().get("narrators", {}).get("david_elevenlabs") or {}).get("voice_id") or os.environ.get("ELEVENLABS_VOICE_ID")
-    out = [{"id": "david_elevenlabs", "label": "David Carreto (ElevenLabs)", "ready": key and bool(own),
-            "why": "" if key and own else ("falta a chave da ElevenLabs" if not key else "falta o Voice ID do David")}]
+    pend = "por aprovar (teste em 🎙 Vozes)"
+    why = "" if key and own else ("falta a chave da ElevenLabs" if not key else "falta o Voice ID do David")
+    ok = approved("david_elevenlabs")
+    out = [{"id": "david_elevenlabs", "label": "David Carreto (ElevenLabs)", "ready": not why and ok,
+            "configured": not why, "approved": ok, "why": why or ("" if ok else pend)}]
     for k, v in extra_voices().items():
-        out.append({"id": k, "label": f"{v['label']} (ElevenLabs)", "ready": key, "why": "" if key else "falta a chave da ElevenLabs"})
-    out.append({"id": "generica", "label": "Voz genérica (gratuita)", "ready": True, "why": ""})
+        ok = approved(k)
+        out.append({"id": k, "label": f"{v['label']} (ElevenLabs)", "ready": key and ok, "configured": key, "approved": ok,
+                    "why": ("falta a chave da ElevenLabs" if not key else "" if ok else pend)})
+    out.append({"id": "generica", "label": "Voz genérica (gratuita)", "ready": True, "configured": True, "approved": True, "why": ""})
     return out
 
 
-def narrator(name: str | None) -> dict:
+def narrator(name: str | None, test: bool = False) -> dict:
     narrators = {**brand().get("narrators", {}), **extra_voices()}
     cfg = dict(narrators.get(name or "", {}) or DEFAULT_NARRATOR)
+    if cfg.get("engine") == "elevenlabs":
+        t = store().get(name or "") or {}
+        for k in ("model", "stability", "similarity", "style", "speed"):
+            if t.get(k) not in (None, ""):
+                cfg[k] = t[k]
+        if not test and not t.get("aprovada"):
+            print(f"⚠️  Voz '{name}' ainda não aprovada pelo David (🎙 Vozes); a usar a voz genérica.")
+            return dict(narrators.get("generica", DEFAULT_NARRATOR))
     if cfg.get("engine") == "elevenlabs" and not os.environ.get("ELEVENLABS_API_KEY"):
         print(f"⚠️  Narrador '{name}' (ElevenLabs) sem chave; a usar a voz genérica.")
         return dict(narrators.get("generica", DEFAULT_NARRATOR))
@@ -239,10 +299,12 @@ def duration(path: str | Path) -> float:
         return w.getnframes() / float(w.getframerate())
 
 
-def speak(text: str, out: str | Path, speed: float = 1.0, narrator_name: str | None = None) -> float:
-    """Gera a narração em WAV e devolve a duração (s). Resultados em cache (texto+voz+velocidade)."""
+def speak(text: str, out: str | Path, speed: float = 1.0, narrator_name: str | None = None, test: bool = False) -> float:
+    """Gera a narração em WAV e devolve a duração (s). Resultados em cache (texto+voz+velocidade).
+    test=True: só a página 🎙 Vozes (deixa usar uma voz ainda por aprovar)."""
     out = Path(out)
-    cfg = narrator(narrator_name)
+    cfg = narrator(narrator_name, test=test)
+    speed = speed * float(cfg.get("speed", 1.0) or 1.0) if cfg.get("engine") == "elevenlabs" else speed
     key = hashlib.sha1(f"{sorted(cfg.items())}|{speed}|{text}".encode()).hexdigest()[:16]
     cache = DATA_DIR / "cache" / "tts" / f"{key}.wav"
     if not cache.exists():

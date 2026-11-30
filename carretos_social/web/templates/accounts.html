@@ -70,7 +70,8 @@
 <div class="card" style="margin-bottom:12px">
  <h3 style="margin-top:0">🎙 Voz dos vídeos gerados por IA</h3>
  <p class="muted" style="font-size:13px;margin:4px 0 10px">Voz da narração de cada conta. No editor («🎙 Locução») pode-se escolher
- outra para cada vídeo. Outras vozes da ElevenLabs: ⚙ Configurar → «Outras vozes da ElevenLabs».</p>
+ outra para cada vídeo. Outras vozes da ElevenLabs: ⚙ Configurar → «Outras vozes da ElevenLabs».
+ As vozes da ElevenLabs só entram nos vídeos depois de aprovadas em <a class="gold" href="/vozes">🎙 Vozes (testar e aprovar)</a>.</p>
  <form method="post" action="/contas/vozes">
   {% for g, items in rows %}{% for it in items %}
   <label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14px"><span style="min-width:260px">{{ it.a.name }}</span>

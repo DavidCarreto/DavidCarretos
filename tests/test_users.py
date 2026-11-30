@@ -3207,3 +3207,38 @@ def test_editor_test_posts_and_absolute_urls(client):
     with connect() as conn:
         job = conn.execute("SELECT kind, args FROM jobs ORDER BY id DESC LIMIT 1").fetchone()
     assert job["kind"] == "editor-teste" and "ig_carretosgroup" in _json.loads(job["args"])
+
+
+def test_voices_need_approval(client, monkeypatch):
+    """A voz do David (ElevenLabs) só entra nos vídeos depois de testada e aprovada em 🎙 Vozes."""
+    from carretos_social.media import voice
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk_" + "a" * 48)
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "AbCdEfGhIjKlMnOpQrSt")
+    assert not voice.approved("david_elevenlabs") and voice.approved("generica")
+    assert voice.narrator("david_elevenlabs")["engine"] == "piper"            # por aprovar: vídeos com a genérica
+    assert voice.narrator("david_elevenlabs", test=True)["engine"] == "elevenlabs"
+    c = {x["id"]: x for x in voice.choices()}["david_elevenlabs"]
+    assert c["configured"] and not c["ready"] and "aprovar" in c["why"]
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    page = client.get("/vozes").text
+    assert "por aprovar" in page and "Gerar teste" in page
+
+    def fake_speak(text, out, speed=1.0, narrator_name=None, test=False):
+        assert test and narrator_name == "david_elevenlabs"
+        import subprocess
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=22050:cl=mono", "-t", "0.5",
+                        str(out)], check=True)
+        return 0.5
+    monkeypatch.setattr(voice, "speak", fake_speak)
+    r = client.post("/vozes/david_elevenlabs/testar", data={"texto": "Olá", "model": "eleven_v3", "stability": "0.3",
+                                                            "similarity": "0.9", "style": "0", "speed": "1.05"},
+                    follow_redirects=False)
+    assert r.status_code == 303 and "erro" not in r.headers["location"]
+    assert voice.store()["david_elevenlabs"]["model"] == "eleven_v3" and not voice.approved("david_elevenlabs")
+    assert client.post("/vozes/david_elevenlabs/aprovar", data={"ok": "sim"}, follow_redirects=False).status_code == 303
+    assert voice.approved("david_elevenlabs")
+    n = voice.narrator("david_elevenlabs")
+    assert n["engine"] == "elevenlabs" and n["model"] == "eleven_v3" and n["stability"] == 0.3
+    client.post("/vozes/david_elevenlabs/aprovar", data={"ok": "nao"})
+    assert not voice.approved("david_elevenlabs")

@@ -37,3 +37,7 @@ por isso estão abandonados. Solução escolhida: o clone profissional da Eleven
   (⚙ «Outras vozes da ElevenLabs»: `Nome = Voice ID; …`) e a voz genérica gratuita.
 - Cada conta tem a sua voz para os vídeos gerados por IA (Contas → «🎙 Voz dos vídeos gerados por IA»); no editor
   («🎙 Locução») escolhe-se a voz de cada locução (por omissão a da conta).
+- **A voz do David ainda NÃO está aprovada (30/11/2026):** o clone não ficou como ele pretende. Nenhuma voz da
+  ElevenLabs entra nos vídeos (gerados por IA ou no editor) sem o David a testar e aprovar em **Contas → 🎙 Vozes**
+  (afinação: modelo, estabilidade, semelhança, estilo e velocidade; testes guardados para comparar). Até lá os vídeos
+  usam a voz genérica. A aprovação pode ser retirada.

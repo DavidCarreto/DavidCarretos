@@ -1115,6 +1115,98 @@ async def meta_associate(request: Request):
     return RedirectResponse(f"/contas?msg={quote(msg)}&erro={quote('; '.join(errors))}", 303)
 
 
+VOICE_SAMPLE = ("Olá, sou o David Carreto. Hoje vou explicar-vos uma coisa simples: porque é que a manutenção a "
+                "tempo poupa dinheiro. Marquem já a vossa visita pelo WhatsApp.")
+
+
+def _voice_tests_dir() -> Path:
+    from ..config import DATA_DIR
+    d = DATA_DIR / "vozes_testes"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+@app.get("/vozes", response_class=HTMLResponse)
+def voices_page(request: Request, msg: str = "", erro: str = "", v: str = ""):
+    """🎙 Vozes: testar, afinar e APROVAR cada voz da ElevenLabs antes de entrar nos vídeos."""
+    from ..media import voice
+    if not request.state.user.is_admin:
+        return _forbidden("Só o administrador testa e aprova as vozes.")
+    st = voice.store()
+    items = []
+    for c in voice.choices():
+        if c["id"] == "generica":
+            continue
+        cfg = voice.narrator(c["id"], test=True)
+        t = st.get(c["id"]) or {}
+        tests = sorted(_voice_tests_dir().glob(f"{c['id']}__*.json"), reverse=True)[:8]
+        items.append({"c": c, "cfg": cfg, "t": t,
+                      "tests": [json.loads(x.read_text(encoding="utf-8")) for x in tests]})
+    return _render(request, "vozes.html", {"page": "accounts", "items": items, "models": voice.MODELS_EL,
+                                           "sample": VOICE_SAMPLE, "msg": msg, "erro": erro, "sel": v})
+
+
+@app.post("/vozes/{vid}/testar")
+def voices_test(request: Request, vid: str, texto: str = Form(""), model: str = Form(""), stability: float = Form(0.5),
+                similarity: float = Form(0.85), style: float = Form(0.2), speed: float = Form(1.0)):
+    """Gera um teste com a afinação do formulário (gasta caracteres da ElevenLabs; NÃO aprova nem muda os vídeos)."""
+    from urllib.parse import quote
+    from ..media import voice
+    from ..redact import redact
+    import subprocess as _sp
+    if not request.state.user.is_admin:
+        return _forbidden()
+    if vid not in {c["id"] for c in voice.choices()} or not voice.needs_approval(vid):
+        return _forbidden("Voz desconhecida.")
+    texto = (texto.strip() or VOICE_SAMPLE)[:600]
+    clamp = lambda x, a, b: max(a, min(b, float(x)))  # noqa: E731
+    tune = {"model": model if model in voice.MODELS_EL else "eleven_multilingual_v2",
+            "stability": clamp(stability, 0, 1), "similarity": clamp(similarity, 0, 1), "style": clamp(style, 0, 1),
+            "speed": clamp(speed, 0.7, 1.2)}
+    st = voice.store()
+    old = dict(st.get(vid) or {})
+    voice.set_tuning(vid, **tune)             # o teste usa (e guarda) esta afinação; a aprovação não muda
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = _voice_tests_dir() / f"{vid}__{stamp}"
+    try:
+        voice.speak(texto, base.with_suffix(".wav"), narrator_name=vid, test=True)
+        _sp.run(["ffmpeg", "-y", "-v", "error", "-i", str(base.with_suffix(".wav")), "-b:a", "160k",
+                 str(base.with_suffix(".mp3"))], check=True)
+        base.with_suffix(".wav").unlink(missing_ok=True)
+    except Exception as exc:  # noqa: BLE001
+        if old:
+            voice.set_tuning(vid, **{k: old.get(k) for k in tune})
+        return RedirectResponse(f"/vozes?v={vid}&erro={quote('O teste falhou: ' + redact(str(exc))[:200])}", 303)
+    base.with_suffix(".json").write_text(json.dumps({"file": base.with_suffix(".mp3").name, "texto": texto, "quando": stamp,
+                                                     **tune}, ensure_ascii=False), encoding="utf-8")
+    return RedirectResponse(f"/vozes?v={vid}&msg={quote('Teste gerado: ouça-o em baixo.')}#voz-{vid}", 303)
+
+
+@app.get("/vozes/ficheiro/{name}")
+def voices_file(request: Request, name: str):
+    if not request.state.user.is_admin or "/" in name or not name.endswith(".mp3"):
+        return _forbidden()
+    f = _voice_tests_dir() / name
+    if not f.exists():
+        return HTMLResponse("Não existe.", status_code=404)
+    return FileResponse(f, media_type="audio/mpeg")
+
+
+@app.post("/vozes/{vid}/aprovar")
+def voices_approve(request: Request, vid: str, ok: str = Form("sim")):
+    """Aprovar (ou retirar) uma voz para os vídeos. Só depois de aprovada entra nos vídeos gerados por IA e no editor."""
+    from urllib.parse import quote
+    from ..media import voice
+    me = request.state.user
+    if not me.is_admin or not voice.needs_approval(vid):
+        return _forbidden()
+    yes = ok == "sim"
+    voice.set_approved(vid, yes, by=me.name)
+    txt = "Voz aprovada: passa a entrar nos vídeos das contas que a usam." if yes else \
+          "Aprovação retirada: os vídeos voltam à voz genérica até nova aprovação."
+    return RedirectResponse(f"/vozes?v={vid}&msg={quote(txt)}#voz-{vid}", 303)
+
+
 @app.post("/contas/vozes")
 async def account_voices(request: Request):
     """Voz dos vídeos gerados por IA em cada conta (a do David, outras da ElevenLabs ou a genérica)."""
