@@ -1991,9 +1991,13 @@ def editor_voice(request: Request, texto: str = Form(""), conta: str = Form(""))
     texto = texto.strip()[:2000]
     if not texto:
         return JSONResponse({"erro": "Texto vazio."}, status_code=400)
-    narr = accounts()[conta].narrator or "david_elevenlabs"
+    # o botão é «com a sua voz»: sempre o clone do David na ElevenLabs, mesmo nas contas cuja narração automática
+    # usa a voz genérica (o editor é uma escolha explícita de quem edita)
+    narr = "david_elevenlabs"
     if not os.environ.get("ELEVENLABS_API_KEY"):
-        return JSONResponse({"erro": "A ElevenLabs não está configurada no servidor (⚙ ELEVENLABS_API_KEY)."}, status_code=400)
+        return JSONResponse({"erro": "A ElevenLabs não está configurada no servidor (⚙ «Chave da ElevenLabs»)."}, status_code=400)
+    if not os.environ.get("ELEVENLABS_VOICE_ID") and not (voice.narrator("david_elevenlabs") or {}).get("voice_id"):
+        return JSONResponse({"erro": "Falta o Voice ID da voz do David na ElevenLabs (⚙ «Voice ID da voz 'David Carreto'»)."}, status_code=400)
     name = f"voz_{secrets.token_hex(8)}"
     wav = editor.editor_dir("voz") / f"{name}.wav"
     try:
