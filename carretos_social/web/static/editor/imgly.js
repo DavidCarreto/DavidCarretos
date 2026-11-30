@@ -113,7 +113,8 @@
       else await engine.scene.createFromImage(abs(opts.url));
     }
     mainBlock = (engine.block.getChildren(page()) || [])[0] || null;   // o vídeo/imagem original
-    el.addEventListener("keydown", onDeleteKey, true);
+    document.addEventListener("keydown", onDeleteKey, true);   // em qualquer sítio da página (também logo após «Dividir clip»)
+    watchNewBlocks();
     return cesdk;
   }
 
@@ -123,7 +124,7 @@
     engine.block.setHeight(p, h);
     fitMain();
     relayout();
-    try { engine.scene.zoomToBlock && engine.scene.zoomToBlock(p, 40, 40, 40, 40); } catch (e) { /* opcional */ }
+    zoomPage();
   }
 
   function frameH(b) {
@@ -148,10 +149,66 @@
     for (const [b, r] of roles) {
       if (r === "logo" || !alive(b)) continue;
       engine.block.setWidth(b, Math.round(pw * 0.86)); engine.block.setPositionX(b, Math.round(pw * 0.07));
-      try { engine.block.setTextFontSize(b, Math.round((r === "title" ? 22 : 14) * Math.min(1, ph / pw * 0.9 + 0.1))); } catch (e) { /* opcional */ }
-      if (r === "title") engine.block.setPositionY(b, top + 18);
+      // em 16:9 a página é baixa: letra pela menor dimensão, para não ficar minúscula nem tapar tudo
+      const base = r === "title" ? 22 : 14, k = pw > ph ? 0.85 : Math.min(1, ph / pw * 0.9 + 0.1);
+      try { engine.block.setTextFontSize(b, Math.round(base * k)); } catch (e) { /* opcional */ }
+      if (r === "title") engine.block.setPositionY(b, top + Math.round(margin * (pw > ph ? 1.2 : 0.6)) + 18);
       else engine.block.setPositionY(b, Math.max(top, ph - frameH(b) - margin * 1.5));
     }
+  }
+
+  const NAMES = { Title: "Título", Headline: "Título principal", Subtitle: "Subtítulo", Text: "Texto", Paragraph: "Parágrafo",
+                  Body: "Texto", Caption: "Legenda", Quote: "Citação", Shape: "Forma", Sticker: "Autocolante", Image: "Imagem",
+                  Video: "Vídeo", Audio: "Áudio" };
+
+  function clampTime(b) {
+    // nada pode passar do fim do vídeo (formas e textos novos entram com 5 s, mesmo num vídeo de 4 s)
+    if (kind !== "video" || b === mainBlock) return;
+    const total = pageDuration();
+    try {
+      if (!total || !engine.block.supportsDuration(b)) return;
+      const off = engine.block.getTimeOffset(b), dur = engine.block.getDuration(b);
+      if (off >= total) engine.block.setTimeOffset(b, Math.max(0, total - 0.5));
+      const o2 = engine.block.getTimeOffset(b);
+      if (o2 + dur > total + 0.01) engine.block.setDuration(b, Math.max(0.3, total - o2));
+    } catch (e) { /* opcional */ }
+  }
+
+  function isVideoClip(b) {
+    try { const f = engine.block.getFill(b); return /fill\/video/.test(engine.block.getType(f)); } catch (e) { return false; }
+  }
+
+  function onCreated(b) {
+    if (!alive(b) || roles.has(b)) return;           // os do Studio (logótipo, abertura, legendas) já vêm arrumados
+    let type = ""; try { type = engine.block.getType(b); } catch (e) { return; }
+    if (/page|scene|stack|track|fill|shape|effect|blur/.test(type) && !/graphic/.test(type)) return;
+    try {   // nomes em português na linha do tempo e nas camadas
+      const n = engine.block.getName(b); if (NAMES[n]) engine.block.setName(b, NAMES[n]);
+    } catch (e) { /* opcional */ }
+    if (/text/.test(type)) {   // textos da biblioteca entram minúsculos (12 pt) numa página de 1080×1920
+      try {
+        const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p);
+        const sizes = engine.block.getTextFontSizes ? engine.block.getTextFontSizes(b) : [engine.block.getFloat(b, "text/fontSize")];
+        const max = Math.max(...sizes), want = Math.round(Math.min(pw, ph) * 0.06);   // ≈ 65 pt em 1080
+        if (max && max < want * 0.5) {
+          const k = want / max;
+          try { engine.block.setTextFontSize(b, Math.round(max * k)); } catch (e) { engine.block.setFloat(b, "text/fontSize", Math.round(max * k)); }
+          engine.block.setWidth(b, Math.round(pw * 0.8)); engine.block.setPositionX(b, Math.round(pw * 0.1));
+        }
+      } catch (e) { console.info("tamanho do texto", e.message); }
+    }
+    clampTime(b);
+    if (kind === "video" && isVideoClip(b)) {   // «Dividir clip»: fica selecionada a parte nova, para o Delete funcionar logo
+      try { engine.block.select(b); } catch (e) { /* opcional */ }
+    }
+  }
+
+  function watchNewBlocks() {
+    try {
+      engine.event.subscribe([], (events) => {
+        for (const ev of events) if (ev.type === "Created") setTimeout(() => onCreated(ev.block), 0);
+      });
+    } catch (e) { console.info("eventos", e.message); }
   }
 
   function onDeleteKey(ev) {
@@ -169,6 +226,15 @@
       sel.forEach((b) => { if (alive(b)) engine.block.destroy(b); });
       try { engine.editor.addUndoStep(); } catch (e) { /* opcional */ }
     } catch (e) { console.info("apagar", e.message); }
+  }
+
+  function zoomPage() {
+    // a página toda à vista (por cima da linha do tempo), depois de a interface se redesenhar
+    const go = () => {
+      try { cesdk.actions.run("zoom.toPage", { page: "current", padding: 40 }); return; } catch (e) { /* alternativa */ }
+      try { engine.scene.zoomToBlock(page(), 40, 40, 40, 40); } catch (e) { /* opcional */ }
+    };
+    go(); setTimeout(go, 150); setTimeout(go, 600);
   }
 
   async function addImage(url, opts = {}) {
@@ -241,6 +307,7 @@
   async function exportFile(onProgress) {
     const p = page();
     if (kind === "video") {
+      try { (engine.block.getChildren(p) || []).forEach(clampTime); } catch (e) { /* opcional */ }
       try {   // diagnóstico na consola (F12): blocos e tempos, para perceber exportações presas
         const rows = (engine.block.getChildren(p) || []).map((b) => ({ id: b, tipo: engine.block.getType(b),
           inicio: engine.block.getTimeOffset ? engine.block.getTimeOffset(b) : "?", duracao: engine.block.getDuration ? engine.block.getDuration(b) : "?" }));

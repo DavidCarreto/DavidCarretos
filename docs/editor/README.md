@@ -47,6 +47,9 @@ Os plugins (`<CDN>/plugins/index.js`) importam `@cesdk/cesdk-js` pelo nome: `edi
 que aponta esse nome para o mesmo ficheiro do CDN (mesma versão).
 
 ## Atalhos e formatos
+- Depois de «Dividir clip» fica selecionada a parte nova (o Delete funciona logo). Textos da biblioteca entram com
+  tamanho legível (≈6% da página); formas e textos novos nunca passam do fim do vídeo; ao mudar de formato a página
+  volta a caber toda no ecrã.
 - **Delete/Backspace** apaga o elemento selecionado (nunca a página, nem enquanto se escreve num campo ou texto).
 - Ao mudar de formato (9:16, 1:1, 4:5, 16:9), logótipo, abertura/fecho e legendas voltam a ser arrumados dentro da página.
 - Transcrição: nomes próprios corrigidos em `config/brand.yaml → transcription_fixes` (Carretos Studio, AURON…).
