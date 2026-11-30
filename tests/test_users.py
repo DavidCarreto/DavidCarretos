@@ -3050,3 +3050,42 @@ def test_multi_run_reuses_media(client, monkeypatch):
         rows = {r["account_id"]: dict(r) for r in conn.execute("SELECT * FROM posts WHERE media_ids='[9]'")}
     assert set(rows) == {"ig_carretosgroup", "fb_carretosgroup", "tt_carretosgroup"}
     assert rows["fb_carretosgroup"]["format"] == "video" and rows["ig_carretosgroup"]["scheduled_at"].startswith("2026-12-06T19:30")
+
+
+def test_approve_all_button(client, monkeypatch):
+    from carretos_social.db import add_post, connect
+    import carretos_social.scheduler as sch
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    with connect() as conn:
+        ok1 = add_post(conn, account_id="ig_carretosgroup", format="reel", caption="a", status="draft")
+        ok2 = add_post(conn, account_id="fb_carretosgroup", format="video", caption="b", status="draft")
+        bad = add_post(conn, account_id="tt_carretosgroup", format="video", caption="[PREENCHER: x]", status="draft")
+        other = add_post(conn, account_id="fb_auron", format="video", caption="c", status="draft")
+    monkeypatch.setattr(sch, "all_problems", lambda conn, r: ["legenda por preencher"] if "[PREENCHER" in (r["caption"] or "") else [])
+    page = client.get("/aprovar").text
+    assert "Aprovar todas (4)" in page and "Aprovar todas de" in page
+    r = client.post("/aprovar/todas", data={"grupo": "carretos"}, follow_redirects=False)
+    assert r.status_code == 303 and "Aprovadas%202" in r.headers["location"]
+    with connect() as conn:
+        st = {r["id"]: r["status"] for r in conn.execute("SELECT id, status FROM posts")}
+    assert st[ok1] == st[ok2] == "approved" and st[bad] == "draft" and st[other] == "draft"   # só a marca pedida
+
+
+def test_approve_selected(client, monkeypatch):
+    from carretos_social.db import add_post, connect
+    import carretos_social.scheduler as sch
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    with connect() as conn:
+        a = add_post(conn, account_id="ig_carretosgroup", format="reel", caption="a", status="draft")
+        b = add_post(conn, account_id="yt_carretosgroup", format="video", caption="b", status="draft")
+        c = add_post(conn, account_id="tt_carretosgroup", format="video", caption="c", status="draft")
+    monkeypatch.setattr(sch, "all_problems", lambda conn, r: [])
+    page = client.get("/aprovar").text
+    assert 'form="sel-form"' in page and "Aprovar as selecionadas" in page
+    assert "Selecione pelo menos" in client.post("/aprovar/todas", data={"so_selecionadas": "1"}).text
+    client.post("/aprovar/todas", data={"so_selecionadas": "1", "ids": [str(a), str(c)]})
+    with connect() as conn:
+        st = {r["id"]: r["status"] for r in conn.execute("SELECT id, status FROM posts")}
+    assert st[a] == st[c] == "approved" and st[b] == "draft"

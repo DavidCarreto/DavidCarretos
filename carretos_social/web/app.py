@@ -361,6 +361,41 @@ def approve_page(request: Request):
     return _render(request, "approve.html", {"posts": rows, "post_groups": _group_posts(rows), "page": "approve"})
 
 
+@app.post("/aprovar/todas")
+async def approve_all(request: Request):
+    """Aprova de uma vez as publicações «Para aprovar» (de um grupo/marca, ou todas) que a pessoa pode aprovar e
+    que estão prontas. As que têm problemas (formato, [PREENCHER], palavras proibidas…) ficam e são indicadas."""
+    from urllib.parse import quote
+    from ..scheduler import all_problems
+    me = request.state.user
+    form = await request.form()
+    grupo = str(form.get("grupo", ""))
+    ids = {int(x) for x in form.getlist("ids") if str(x).isdigit()}       # «Aprovar as selecionadas»
+    if form.get("so_selecionadas") and not ids:
+        from urllib.parse import quote as _q
+        return RedirectResponse("/aprovar?msg=" + _q("Selecione pelo menos uma publicação (as caixas ☐)."), 303)
+    where, params = _visible_clause(me)
+    done, blocked = [], []
+    with connect() as conn:
+        rows = conn.execute(f"SELECT * FROM posts WHERE status='draft' AND {where}", params).fetchall()
+        for r in rows:
+            acc = accounts().get(r["account_id"])
+            if not acc or not me.can_approve(acc.id) or (grupo and acc.group != grupo) or (ids and r["id"] not in ids):
+                continue
+            problems = all_problems(conn, r)
+            if problems:
+                update_post(conn, r["id"], error="; ".join(problems))
+                blocked.append(r["id"])
+            else:
+                update_post(conn, r["id"], _by=me.id, status="approved", error=None, approved_by=me.id,
+                            _note="aprovada em «Aprovar todas»")
+                done.append(r["id"])
+    msg = f"✓ Aprovadas {len(done)} publicação(ões)." + (
+        f" Ficaram {len(blocked)} por aprovar porque têm problemas a corrigir: " + ", ".join(f"#{i}" for i in blocked)
+        if blocked else "")
+    return RedirectResponse("/aprovar?msg=" + quote(msg), 303)
+
+
 def _li_preview(p: dict) -> dict | None:
     """Pré-visualização ao estilo do LinkedIn (só contas LinkedIn). Sem publicar nada."""
     import re as _re2
