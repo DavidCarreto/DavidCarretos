@@ -3186,3 +3186,19 @@ def test_editor_poc(client, monkeypatch, tmp_path):
     _login(client, "david", "segredo123")
     r = client.post("/editor/voz", data={"texto": "Olá", "conta": "ig_carretosgroup"})
     assert r.status_code == 400 and "ElevenLabs" in r.json()["erro"]
+
+
+def test_editor_test_posts_and_absolute_urls(client):
+    import json as _json
+    from pathlib import Path
+    js = Path("carretos_social/web/static/editor/imgly.js").read_text()
+    assert "new URL(url, location.origin).href" in js and "createFromVideo(abs(opts.url))" in js
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    assert "Criar publicações de teste para o editor" in client.get("/configurar").text
+    r = client.post("/configurar/post-teste-editor", follow_redirects=False)
+    assert r.status_code == 303
+    from carretos_social.db import connect
+    with connect() as conn:
+        job = conn.execute("SELECT kind, args FROM jobs ORDER BY id DESC LIMIT 1").fetchone()
+    assert job["kind"] == "editor-teste" and "ig_carretosgroup" in _json.loads(job["args"])

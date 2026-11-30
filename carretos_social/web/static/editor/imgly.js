@@ -11,6 +11,8 @@
  */
 (function () {
   let cesdk = null, engine = null, kind = "video";
+  // O motor resolve endereços relativos a partir do CDN da IMG.LY: os ficheiros do Studio vão sempre como absolutos.
+  const abs = (url) => new URL(url, location.origin).href;
 
   function page() {
     const pages = engine.scene.getPages ? engine.scene.getPages() : [];
@@ -50,13 +52,15 @@
     engine = cesdk.engine;
     try { cesdk.i18n && cesdk.i18n.setTranslations && cesdk.i18n.setTranslations({ pt: opts.translations || {} }); } catch (e) { /* versões antigas */ }
     try { await cesdk.addDefaultAssetSources(); } catch (e) { console.warn("assets", e); }
-    try { await cesdk.addDemoAssetSources({ sceneMode: kind === "video" ? "Video" : "Design", withUploadAssetSources: true }); } catch (e) { console.warn("demo assets", e); }
+    // recursos de demonstração da IMG.LY (exemplos e carregar ficheiros do computador): opcionais; se falharem, segue
+    try { await cesdk.addDemoAssetSources({ sceneMode: kind === "video" ? "Video" : "Design", withUploadAssetSources: true }); }
+    catch (e) { try { await cesdk.addDemoAssetSources(); } catch (e2) { console.info("Recursos de demonstração da IMG.LY indisponíveis (não é preciso para editar).", e2); } }
     if (kind === "video") {
-      if (engine.scene.createFromVideo) await engine.scene.createFromVideo(opts.url);
-      else await cesdk.createFromVideo(opts.url);
+      if (engine.scene.createFromVideo) await engine.scene.createFromVideo(abs(opts.url));
+      else await cesdk.createFromVideo(abs(opts.url));
     } else {
-      if (engine.scene.createFromImage) await engine.scene.createFromImage(opts.url);
-      else await cesdk.createFromImage(opts.url);
+      if (engine.scene.createFromImage) await engine.scene.createFromImage(abs(opts.url));
+      else await cesdk.createFromImage(abs(opts.url));
     }
     return cesdk;
   }
@@ -73,7 +77,7 @@
     const block = engine.block.create("graphic");
     engine.block.setShape(block, engine.block.createShape("rect"));
     const fill = engine.block.createFill("image");
-    engine.block.setString(fill, "fill/image/imageFileURI", url);
+    engine.block.setString(fill, "fill/image/imageFileURI", abs(url));
     engine.block.setFill(block, fill);
     const pw = engine.block.getWidth(p), ph = engine.block.getHeight(p);
     const w = opts.width || Math.round(pw * 0.5);
@@ -88,7 +92,7 @@
   async function addAudio(url) {
     const p = page();
     const audio = engine.block.create("audio");
-    engine.block.setString(audio, "audio/fileURI", url);
+    engine.block.setString(audio, "audio/fileURI", abs(url));
     engine.block.appendChild(p, audio);
     return audio;
   }

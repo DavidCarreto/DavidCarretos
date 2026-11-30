@@ -2690,6 +2690,16 @@ def create_test_post(request: Request):
     return RedirectResponse("/tarefas", 303)
 
 
+@app.post("/configurar/post-teste-editor")
+def create_editor_test_posts(request: Request):
+    me = _admin_only(request)
+    if not me:
+        return _forbidden("Só o administrador.")
+    jobs.enqueue("editor-teste", ["--account", "ig_carretosgroup"], "Publicações de teste para o editor (vídeo e imagem)",
+                 user_id=me.id)
+    return RedirectResponse("/tarefas", 303)
+
+
 @app.post("/configurar/reinicio-visto")
 def reboot_seen(request: Request):
     from . import system

@@ -16,7 +16,7 @@
     try {
       status("A abrir o editor…");
       await A.open($("ed-canvas"), cfg);
-      status(cfg.kind === "video" ? "Pronto. Edite e carregue em «Guardar como nova versão»." : "Pronto.");
+      if (!$("ed-save").disabled) status("Pronto. Edite e carregue em «Guardar como nova versão».");
     } catch (e) {
       status("✕ Não foi possível abrir o editor: " + e.message, true);
       console.error(e);

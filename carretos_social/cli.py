@@ -513,6 +513,47 @@ def cmd_example_carousel(a):
     print(f"Criada publicação de teste #{pid}: carrossel com 3 imagens, Para aprovar, sem data.")
 
 
+def cmd_editor_test(a):
+    """Cria 2 publicações de TESTE «Para aprovar», sem data (nunca saem): um vídeo 9:16 de 8 s e uma imagem 4:5,
+    para experimentar o editor de vídeo e imagem."""
+    import subprocess
+    from PIL import Image, ImageDraw
+    from .media import image_gen
+    acc = account(a.account)
+    out = _out_dir("teste_editor", acc.id)
+    def frame(name, w, h, lines):
+        im = Image.new("RGB", (w, h), (17, 17, 17))
+        d = ImageDraw.Draw(im)
+        d.rectangle([40, 40, w - 40, h - 40], outline=(212, 175, 55), width=10)
+        y = h // 2 - 120
+        for text, size, fill in lines:
+            f = image_gen._font(True, size)
+            d.text(((w - d.textlength(text, font=f)) / 2, y), text, font=f, fill=fill)
+            y += size + 40
+        p = out / name
+        im.save(p, quality=92)
+        return str(p)
+    f1 = frame("ed_1.jpg", 1080, 1920, [("[TESTE] 1/2", 110, (255, 255, 255)), ("Editor do Carretos Studio", 48, (212, 175, 55))])
+    f2 = frame("ed_2.jpg", 1080, 1920, [("[TESTE] 2/2", 110, (255, 255, 255)), ("Cortar · texto · legendas", 48, (212, 175, 55))])
+    video = out / "teste_editor.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", "4", "-i", f1, "-loop", "1", "-t", "4", "-i", f2,
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=8",
+                    "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0,scale=1080:1920,fps=30,format=yuv420p[v]",
+                    "-map", "[v]", "-map", "2:a", "-shortest", "-c:v", "libx264", "-c:a", "aac", "-b:a", "96k",
+                    str(video)], check=True)
+    img = frame("teste_editor.jpg", 1080, 1350, [("[TESTE]", 120, (255, 255, 255)), ("Imagem para o editor", 52, (212, 175, 55))])
+    with connect() as conn:
+        vid = add_media(conn, "video", str(video))
+        im = add_media(conn, "image", img)
+        p1 = add_post(conn, account_id=acc.id, format="reel" if acc.platform == "instagram" else "video", media_ids=[vid],
+                      title="[TESTE] Vídeo para o editor", caption="[TESTE] Publicação de teste do editor (sem data: nunca sai).",
+                      status="draft")
+        p2 = add_post(conn, account_id=acc.id, format="image", media_ids=[im],
+                      title="[TESTE] Imagem para o editor", caption="[TESTE] Publicação de teste do editor (sem data: nunca sai).",
+                      status="draft")
+    print(f"✔ Criadas #{p1} (vídeo) e #{p2} (imagem) em «Para aprovar», sem data. Abra-as e carregue em «✂ Editar».")
+
+
 def cmd_youtube_test(a):
     """Envia para o canal de YouTube um Short de TESTE de 5 s, sempre PRIVADO (ninguém o vê; pode ser apagado)."""
     import html as _html
@@ -1097,6 +1138,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = add("multi", cmd_multi, "cria para várias contas da mesma marca (o conteúdo é feito uma vez)")
     s.add_argument("--accounts", required=True); s.add_argument("--when", default="{}")
     s.add_argument("rest", nargs=argparse.REMAINDER)
+    s = add("editor-teste", cmd_editor_test, "cria 2 publicações de TESTE (vídeo e imagem, sem data) para o editor")
+    s.add_argument("--account", default="ig_carretosgroup")
     s = add("youtube-teste", cmd_youtube_test, "envia um Short de TESTE (privado) para o canal de YouTube")
     s.add_argument("--account", required=True)
     s = add("repor", cmd_restore, "repõe a imagem/vídeo de uma publicação (ficheiro ou histórico)")
