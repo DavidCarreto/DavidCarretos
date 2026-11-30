@@ -18,7 +18,7 @@ from pathlib import Path
 
 ENGINES = {
     "imgly": {"name": "IMG.LY CreativeEditor SDK", "script": "/static/editor/imgly.js",
-              "default_version": "1.84.0"},
+              "default_version": "1.87.0"},
 }
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".m4v")
 FORMATS = [("9:16", 1080, 1920, "Reels · TikTok · Shorts"), ("1:1", 1080, 1080, "Quadrado"),

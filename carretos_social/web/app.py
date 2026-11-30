@@ -75,12 +75,16 @@ def _tema(pillar) -> str:
     return names.get(pillar or "", pillar or "Sem tema")
 
 
+import re as _re_mod
+_re_posts = _re_mod.compile(r"[Pp]ublica[çc][ãa]o #(\d+)")
 tpl.env.globals.update(STATUS=STATUS, ICON=ICON, accounts=accounts, tema=_tema, groups=groups,
                        accounts_by_group=accounts_by_group, group_of=group_of,
                        LEVELS=users.LEVELS, LEVEL_LABELS=users.LEVEL_LABELS,
                        NOTICE_EXAMPLES=__import__("carretos_social.notice_examples", fromlist=["x"]).EXAMPLES,
                        editor_ok=lambda me, acc: __import__("carretos_social.editor", fromlist=["x"]).allowed(me, acc))
 tpl.env.filters["quando"] = _quando
+# todas as publicações referidas no registo de uma tarefa (ex.: o teste do editor cria duas)
+tpl.env.globals["post_ids_in"] = lambda log: list(dict.fromkeys(int(n) for n in _re_posts.findall(log or "")))
 
 
 # ------------------------------------------------------------------ sessão
@@ -2460,7 +2464,7 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("EDITOR_ATIVO", "Editor de vídeo e imagem · quem usa: nao / admin (só acesso total, fase de teste) / todos (segue as permissões «Criar»)", False),
     ("EDITOR_MOTOR", "Editor · motor (imgly por omissão; no futuro opencut ou twick)", False),
     ("IMGLY_LICENSE", "Editor · licença do IMG.LY CE.SDK (sem ela: modo de avaliação, com marca de água)", True),
-    ("IMGLY_VERSION", "Editor · versão do IMG.LY CE.SDK (por omissão 1.84.0)", False),
+    ("IMGLY_VERSION", "Editor · versão do IMG.LY CE.SDK (por omissão 1.87.0)", False),
     ("GOOGLE_VERIFY_FILE", "Google Search Console · nome do ficheiro de verificação (ex.: google1a2b3c4d5e6f7a8b.html)", False),
     ("YT_COMMENTS_MINUTES", "YouTube · ler os comentários de quantos em quantos minutos (por omissão 15)", False),
     ("TIKTOK_CAPTION_EMAIL", "TikTok · email para onde vão as legendas dos vídeos (rascunhos)", False),
@@ -2512,7 +2516,7 @@ KEY_FORMATS = {
     "GOOGLE_VERIFY_FILE": (_re.compile(r"^google[0-9a-f]{8,32}\.html$"), "google + letras/números + .html"),
     "EDITOR_ATIVO": (_re.compile(r"^(nao|não|admin|todos)$", _re.I), "nao, admin ou todos"),
     "EDITOR_MOTOR": (_re.compile(r"^(imgly)$", _re.I), "imgly"),
-    "IMGLY_VERSION": (_re.compile(r"^\d+\.\d+\.\d+$"), "número de versão, ex.: 1.84.0"),
+    "IMGLY_VERSION": (_re.compile(r"^\d+\.\d+\.\d+$"), "número de versão, ex.: 1.87.0"),
     "TIKTOK_CAPTION_EMAIL": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(,[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),
                              "um email (ou vários separados por vírgula)"),
     "TIKTOK_PULL_FROM_URL": (_re.compile(r"^(sim|não|nao)$", _re.I), "escreva sim ou não"),

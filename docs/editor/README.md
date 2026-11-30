@@ -18,6 +18,9 @@ Botão **«✂ Editar»** em cada imagem/vídeo das publicações (página da pu
   (`EDITOR_ATIVO`), configuração enviada ao navegador e `save_version()` (gravar a nova versão).
 - `carretos_social/web/static/editor/studio-editor.js` — a página do Studio (botões, voz, legendas, guardar). Fala só
   com `window.EditorAdapter`.
+- `carretos_social/web/static/editor/imgly-starterkit.js` — configuração da interface (linha do tempo, painel de
+  ferramentas, inspetor, biblioteca de recursos) adaptada do **Video Editor Starter Kit oficial 1.87.0** da IMG.LY (MIT).
+  A partir da 1.84 o CE.SDK abre só a tela sem esta configuração.
 - `carretos_social/web/static/editor/imgly.js` — o adaptador IMG.LY (`supports`, `open`, `setFormat`, `addImage`,
   `addAudio`, `addText`, `addCaptions`, `exportFile`).
 - Trocar para **OpenCut** ou **Twick**: criar `static/editor/opencut.js` com a mesma interface e uma entrada em
@@ -37,7 +40,11 @@ Botão **«✂ Editar»** em cada imagem/vídeo das publicações (página da pu
   grupos) · `nao` (desligado).
 - `IMGLY_LICENSE` — licença da IMG.LY. **Sem ela: modo de avaliação** (aviso no editor e marca de água nos ficheiros).
   É uma chave de *cliente* (o SDK precisa dela no navegador); nunca vai para o repositório.
-- `IMGLY_VERSION` — por omissão `1.84.0` (carregada de `cdn.img.ly`). `EDITOR_MOTOR` — `imgly`.
+- `IMGLY_VERSION` — por omissão `1.87.0` (carregada de `cdn.img.ly`). `EDITOR_MOTOR` — `imgly`.
+
+## Abertura e fecho
+Texto da marca numa faixa no topo do vídeo com fundo escuro (não fica por cima do texto do vídeo); pode ser movido e
+editado no editor.
 
 ## IA
 - **Não** se usa o AI Gateway da IMG.LY (pago à parte).
@@ -52,7 +59,7 @@ deixa guardar vídeo.
 ## Por confirmar com a licença de teste da IMG.LY (falta)
 1. A documentação da IMG.LY não estava acessível no ambiente de desenvolvimento: as chamadas usadas (`create`,
    `createFromVideo/Image`, `exportVideo`, `export`, blocos de texto/áudio/imagem) seguem a API do CE.SDK conhecida e
-   têm alternativas para versões diferentes, mas **têm de ser testadas** no browser com a versão 1.84.0.
+   têm alternativas para versões diferentes, mas **têm de ser testadas** no browser com a versão 1.87.0.
 2. **Tradução completa** para português de Portugal: `static/editor/pt.json` tem só as chaves principais; completar com
    a lista oficial de chaves da IMG.LY.
 3. **Kit de marca completo** (tipos de letra da Carretos, paletas, modelos de abertura/fecho desenhados): hoje há os

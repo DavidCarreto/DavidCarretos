@@ -90,10 +90,18 @@
     cesdk = await CreativeEditorSDK.create(el, config);
     engine = cesdk.engine;
     try { cesdk.i18n && cesdk.i18n.setTranslations && cesdk.i18n.setTranslations({ pt: opts.translations || {} }); } catch (e) { /* versões antigas */ }
-    try { await cesdk.addDefaultAssetSources(); } catch (e) { console.info("assets", e); }
-    // recursos de demonstração da IMG.LY (exemplos e carregar ficheiros do computador): opcionais, uma só tentativa
-    try { await cesdk.addDemoAssetSources({ sceneMode: kind === "video" ? "Video" : "Design", withUploadAssetSources: true }); }
-    catch (e) { console.info("Recursos de demonstração da IMG.LY: " + e.message); }
+    // Interface completa (linha do tempo, painel de ferramentas, inspetor): configuração do Starter Kit oficial.
+    // Sem isto, a partir da 1.84 o editor abre só com a tela, sem barras nem painéis.
+    if (window.ImglyStarterKit) {
+      await cesdk.addPlugin({ name: "carretos-studio-editor", version: opts.version,
+                              initialize: ({ cesdk: c }) => window.ImglyStarterKit.setup(c, kind) });
+      await window.ImglyStarterKit.assets(cesdk, base, kind);
+    } else {
+      try { await cesdk.addDefaultAssetSources(); } catch (e) { console.info("assets", e); }
+      try { await cesdk.addDemoAssetSources({ sceneMode: kind === "video" ? "Video" : "Design", withUploadAssetSources: true }); }
+      catch (e) { console.info("Recursos de demonstração da IMG.LY: " + e.message); }
+      enableUi();
+    }
     // pelo EDITOR (cesdk.*) e não só pelo motor: assim a interface fica no modo certo (vídeo: linha do tempo)
     if (kind === "video") {
       if (cesdk.createFromVideo) await cesdk.createFromVideo(abs(opts.url));
@@ -102,7 +110,6 @@
       if (cesdk.createFromImage) await cesdk.createFromImage(abs(opts.url));
       else await engine.scene.createFromImage(abs(opts.url));
     }
-    enableUi();
     mainBlock = (engine.block.getChildren(page()) || [])[0] || null;   // o vídeo/imagem original
     return cesdk;
   }
@@ -151,10 +158,20 @@
     engine.block.setWidth(t, Math.round(pw * 0.86));
     engine.block.setHeightMode && engine.block.setHeightMode(t, "Auto");
     engine.block.setPositionX(t, Math.round(pw * 0.07));
-    engine.block.setPositionY(t, Math.round(ph * (opts.title ? 0.42 : 0.78)));
+    // abertura/fecho numa faixa no topo (com fundo escuro), para não ficar por cima do texto do vídeo; legendas em baixo
+    engine.block.setPositionY(t, Math.round(ph * (opts.title ? 0.16 : 0.78)));
     try { engine.block.setTextFontSize && engine.block.setTextFontSize(t, opts.title ? 22 : 14); } catch (e) { /* opcional */ }
     try { engine.block.setTextColor && engine.block.setTextColor(t, opts.color || { r: 1, g: 1, b: 1, a: 1 }); } catch (e) { /* opcional */ }
     try { engine.block.setEnum(t, "text/horizontalAlignment", "Center"); } catch (e) { /* opcional */ }
+    if (opts.title || opts.background) {
+      try {
+        engine.block.setBool(t, "backgroundColor/enabled", true);
+        engine.block.setColor(t, "backgroundColor/color", { r: 0, g: 0, b: 0, a: 0.72 });
+        engine.block.setFloat(t, "backgroundColor/paddingTop", 18); engine.block.setFloat(t, "backgroundColor/paddingBottom", 18);
+        engine.block.setFloat(t, "backgroundColor/paddingLeft", 24); engine.block.setFloat(t, "backgroundColor/paddingRight", 24);
+        engine.block.setFloat(t, "backgroundColor/cornerRadius", 12);
+      } catch (e) { console.info("fundo do texto", e.message); }
+    }
     engine.block.appendChild(p, t);
     if (kind === "video") fitTime(t, opts.at || 0, opts.duration || pageDuration());
     return t;
