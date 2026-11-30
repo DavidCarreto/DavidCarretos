@@ -38,8 +38,37 @@ DEFAULT_NARRATOR = {"engine": "piper", "voice": PIPER_VOICE}
 
 
 # ------------------------------------------------------------------ narradores
+def extra_voices() -> dict[str, dict]:
+    """Outras vozes da ElevenLabs (⚙ ELEVENLABS_VOZES_EXTRA = "Nome = VoiceID; Outro nome = VoiceID")."""
+    out: dict[str, dict] = {}
+    for part in re.split(r"[;\n]", os.environ.get("ELEVENLABS_VOZES_EXTRA", "")):
+        if "=" not in part and ":" not in part:
+            continue
+        label, vid = re.split(r"[=:]", part, maxsplit=1)
+        label, vid = label.strip(), vid.strip()
+        if not label or not re.fullmatch(r"[A-Za-z0-9]{15,40}", vid):
+            continue
+        key = "el_" + (re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") or vid.lower())
+        out[key] = {"engine": "elevenlabs", "voice_id": vid, "label": label, "model": "eleven_multilingual_v2",
+                    "stability": 0.5, "similarity": 0.85}
+    return out
+
+
+def choices() -> list[dict]:
+    """Vozes que se podem escolher (editor e contas): a do David, as outras da ElevenLabs e a genérica gratuita.
+    ready = pronta a usar; why = o que falta."""
+    key = bool(os.environ.get("ELEVENLABS_API_KEY"))
+    own = (brand().get("narrators", {}).get("david_elevenlabs") or {}).get("voice_id") or os.environ.get("ELEVENLABS_VOICE_ID")
+    out = [{"id": "david_elevenlabs", "label": "David Carreto (ElevenLabs)", "ready": key and bool(own),
+            "why": "" if key and own else ("falta a chave da ElevenLabs" if not key else "falta o Voice ID do David")}]
+    for k, v in extra_voices().items():
+        out.append({"id": k, "label": f"{v['label']} (ElevenLabs)", "ready": key, "why": "" if key else "falta a chave da ElevenLabs"})
+    out.append({"id": "generica", "label": "Voz genérica (gratuita)", "ready": True, "why": ""})
+    return out
+
+
 def narrator(name: str | None) -> dict:
-    narrators = brand().get("narrators", {})
+    narrators = {**brand().get("narrators", {}), **extra_voices()}
     cfg = dict(narrators.get(name or "", {}) or DEFAULT_NARRATOR)
     if cfg.get("engine") == "elevenlabs" and not os.environ.get("ELEVENLABS_API_KEY"):
         print(f"⚠️  Narrador '{name}' (ElevenLabs) sem chave; a usar a voz genérica.")

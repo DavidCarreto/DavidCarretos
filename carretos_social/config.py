@@ -130,6 +130,8 @@ def accounts() -> dict[str, Account]:
         a = dict(a)
         if o.get("handle"):
             a["handle"] = o["handle"]
+        if o.get("narrator"):                # voz dos vídeos gerados por IA escolhida em Contas
+            a["narrator"] = o["narrator"]
         if o.get("status") == "ligada" and a.get("status") == "por_ligar":
             a["status"] = ""                 # ligada no dashboard: deixa de estar "por ligar"
         out[a["id"]] = Account(**a)

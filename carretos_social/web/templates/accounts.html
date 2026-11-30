@@ -67,6 +67,20 @@
 </div>
 </div>
 
+<div class="card" style="margin-bottom:12px">
+ <h3 style="margin-top:0">🎙 Voz dos vídeos gerados por IA</h3>
+ <p class="muted" style="font-size:13px;margin:4px 0 10px">Voz da narração de cada conta. No editor («🎙 Locução») pode-se escolher
+ outra para cada vídeo. Outras vozes da ElevenLabs: ⚙ Configurar → «Outras vozes da ElevenLabs».</p>
+ <form method="post" action="/contas/vozes">
+  {% for g, items in rows %}{% for it in items %}
+  <label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14px"><span style="min-width:260px">{{ it.a.name }}</span>
+   <select name="voz_{{ it.a.id }}" style="width:auto">{% for v in voices %}<option value="{{ v.id }}" {% if v.id == it.a.narrator %}selected{% endif %}>{{ v.label }}{% if not v.ready %} · {{ v.why }}{% endif %}</option>{% endfor %}
+    {% if it.a.narrator not in voices|map(attribute='id')|list %}<option value="{{ it.a.narrator }}" selected>{{ it.a.narrator }} (antiga)</option>{% endif %}</select></label>
+  {% endfor %}{% endfor %}
+  <button class="btn gold" style="margin-top:6px">Guardar vozes</button>
+ </form>
+</div>
+
 <form method="post" action="/contas/verificar" style="margin:0 0 12px"><button class="btn">🩺 Verificar todas as ligações agora</button>
 <span class="muted" style="font-size:12px">Também é feito sozinho uma vez por dia; se alguma deixar de funcionar, avisa aqui, por email e pelo Telegram.</span></form>
 <form method="post" action="/contas/meta/associar">

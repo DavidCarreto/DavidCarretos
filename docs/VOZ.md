@@ -31,3 +31,9 @@ Aplica-se aos vídeos do YouTube (2020/2021, com datas desatualizadas) e à grav
 
 Testes gratuitos (Chatterbox e Piper com conversão): o timbre não ficou parecido e os L e os R saíram fracos,
 por isso estão abandonados. Solução escolhida: o clone profissional da ElevenLabs.
+
+## Vozes no Studio (decisão do David, 30/11/2026)
+- A voz do David **não é a única**: há a dele (clone na ElevenLabs, `david_elevenlabs`), outras vozes da ElevenLabs
+  (⚙ «Outras vozes da ElevenLabs»: `Nome = Voice ID; …`) e a voz genérica gratuita.
+- Cada conta tem a sua voz para os vídeos gerados por IA (Contas → «🎙 Voz dos vídeos gerados por IA»); no editor
+  («🎙 Locução») escolhe-se a voz de cada locução (por omissão a da conta).

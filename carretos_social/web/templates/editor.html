@@ -18,11 +18,13 @@
  <button class="btn sm" id="ed-intro" type="button">＋ Abertura</button>
  <button class="btn sm" id="ed-outro" type="button">＋ Fecho</button>
  {% if kind == 'video' %}<button class="btn sm" id="ed-captions" type="button">💬 Legendas</button>
- <button class="btn sm" id="ed-voice-toggle" type="button" title="Locução com a sua voz (ElevenLabs)">🎙 Locução</button>{% else %}<span id="ed-captions"></span>{% endif %}
+ <button class="btn sm" id="ed-voice-toggle" type="button" title="Locução (escolha a voz)">🎙 Locução</button>{% else %}<span id="ed-captions"></span>{% endif %}
  <button class="btn sm" id="ed-full" type="button" title="Editor em ecrã inteiro (Esc para sair)">⛶ Ecrã inteiro</button>
  <button class="btn gold sm" id="ed-save" type="button" style="margin-left:auto">💾 Guardar como nova versão</button>
 </div>
-{% if kind == 'video' %}<div class="ed-bar" id="ed-voice-row" style="display:none"><input id="ed-voice-text" placeholder="Texto para a locução com a sua voz (ElevenLabs)" style="flex:1;min-width:240px">
+{% if kind == 'video' %}<div class="ed-bar" id="ed-voice-row" style="display:none">
+ <select id="ed-voice-name" title="Voz" style="width:auto">{% for v in cfg.voices %}<option value="{{ v.id }}" {% if v.id == cfg.voice_default %}selected{% endif %}>{{ v.label }}{% if not v.ready %} · {{ v.why }}{% endif %}</option>{% endfor %}</select>
+ <input id="ed-voice-text" placeholder="Texto para a locução" style="flex:1;min-width:240px">
  <button class="btn sm" id="ed-voice" type="button">🎙 Gerar locução</button></div>{% else %}<span id="ed-voice"></span><input type="hidden" id="ed-voice-text">{% endif %}
 <p id="ed-status" style="font-size:13px;margin:0 0 4px;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></p>
 <div id="ed-canvas"></div>

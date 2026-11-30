@@ -1034,6 +1034,7 @@ def accounts_page(request: Request, msg: str = "", erro: str = ""):
     from .. import tiktok_connect as tc
     from .. import health
     return _render(request, "accounts.html", {"rows": rows, "found": found, "configured": mc.configured(),
+                                              "voices": __import__("carretos_social.media.voice", fromlist=["x"]).choices(),
                                               "health": health.results(),
                                               "li": {"configured": lc.configured(), "org": lc.org_enabled(),
                                                      "org_app": lc.configured("pagina"),
@@ -1112,6 +1113,25 @@ async def meta_associate(request: Request):
         envfile.set_env(updates, root=ROOT)
     msg = f"Ligadas: {', '.join(done)}." if done else ""
     return RedirectResponse(f"/contas?msg={quote(msg)}&erro={quote('; '.join(errors))}", 303)
+
+
+@app.post("/contas/vozes")
+async def account_voices(request: Request):
+    """Voz dos vídeos gerados por IA em cada conta (a do David, outras da ElevenLabs ou a genérica)."""
+    from urllib.parse import quote
+    from ..config import save_account_override
+    from ..media import voice
+    if not request.state.user.is_admin:
+        return _forbidden()
+    form = await request.form()
+    valid = {c["id"] for c in voice.choices()}
+    n = 0
+    for acc_id, acc in accounts().items():
+        v = str(form.get(f"voz_{acc_id}") or "")
+        if v in valid and v != acc.narrator:
+            save_account_override(acc_id, narrator=v)
+            n += 1
+    return RedirectResponse(f"/contas?msg={quote(f'Vozes guardadas ({n} alterada(s)).')}", 303)
 
 
 @app.post("/contas/{acc_id}/testar")
@@ -1944,6 +1964,10 @@ def editor_page(request: Request, mid: int, post: int = 0):
             pass
     b = brand_assets.get(getattr(acc, "theme", "")) or {}
     label = "CARRETO'S GROUP" if acc.theme == "carretos" else ("AURON" if acc.theme == "auron" else "CARRETO'S GROUP")
+    from ..media import voice as _voice
+    _vs = _voice.choices()
+    _def = acc.narrator if any(v["id"] == acc.narrator for v in _vs) else "david_elevenlabs"
+    cfg.update(voices=_vs, voice_default=_def)
     cfg.update(url=f"/media/{mid}", kind=kind, media_id=mid, post_id=prow["id"], account=acc.id, userId=f"studio-{me.id}",
                translations=tr, duration=dur, logo=f"/editor/marca/logo.png?conta={acc.id}", logo_ratio=0.12,
                intro_text="CARRETO'S GROUP" if acc.theme != "auron" else "AURON",
@@ -1981,8 +2005,9 @@ async def editor_save(request: Request, mid: int):
 
 
 @app.post("/editor/voz")
-def editor_voice(request: Request, texto: str = Form(""), conta: str = Form("")):
-    """Locução com a voz do David (ElevenLabs) pedida pelo navegador; a chave fica SEMPRE no servidor."""
+def editor_voice(request: Request, texto: str = Form(""), conta: str = Form(""), voz: str = Form("")):
+    """Locução pedida pelo navegador, com a voz escolhida (a do David na ElevenLabs, outras da ElevenLabs ou a genérica);
+    a chave fica SEMPRE no servidor."""
     from .. import editor
     from ..media import voice
     me = request.state.user
@@ -1991,13 +2016,12 @@ def editor_voice(request: Request, texto: str = Form(""), conta: str = Form(""))
     texto = texto.strip()[:2000]
     if not texto:
         return JSONResponse({"erro": "Texto vazio."}, status_code=400)
-    # o botão é «com a sua voz»: sempre o clone do David na ElevenLabs, mesmo nas contas cuja narração automática
-    # usa a voz genérica (o editor é uma escolha explícita de quem edita)
-    narr = "david_elevenlabs"
-    if not os.environ.get("ELEVENLABS_API_KEY"):
-        return JSONResponse({"erro": "A ElevenLabs não está configurada no servidor (⚙ «Chave da ElevenLabs»)."}, status_code=400)
-    if not os.environ.get("ELEVENLABS_VOICE_ID") and not (voice.narrator("david_elevenlabs") or {}).get("voice_id"):
-        return JSONResponse({"erro": "Falta o Voice ID da voz do David na ElevenLabs (⚙ «Voice ID da voz 'David Carreto'»)."}, status_code=400)
+    # voz escolhida na lista do editor (por omissão a da conta); só vozes da lista
+    opts = {c["id"]: c for c in voice.choices()}
+    narr = voz if voz in opts else (accounts()[conta].narrator if accounts()[conta].narrator in opts else "david_elevenlabs")
+    if not opts[narr]["ready"]:
+        return JSONResponse({"erro": f"A voz «{opts[narr]['label']}» ainda não está pronta: {opts[narr]['why']} (⚙ Configurar)."},
+                            status_code=400)
     name = f"voz_{secrets.token_hex(8)}"
     wav = editor.editor_dir("voz") / f"{name}.wav"
     try:
@@ -2423,6 +2447,7 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("SOCIAL_ANTHROPIC_API_KEY", "Chave da IA", True),
     ("ELEVENLABS_API_KEY", "Chave da ElevenLabs", True),
     ("ELEVENLABS_VOICE_ID", "Voice ID da voz 'David Carreto'", False),
+    ("ELEVENLABS_VOZES_EXTRA", "Outras vozes da ElevenLabs (Nome = Voice ID; separadas por ;)", False),
     ("PIXABAY_API_KEY", "Chave da Pixabay", True),
     ("PEXELS_API_KEY", "Chave do Pexels (opcional; se existir, tem prioridade sobre a Pixabay)", True),
     # envio de emails (convites e "esqueci-me da palavra-passe"): conta PRÓPRIA deste sistema
@@ -2485,6 +2510,8 @@ KEY_FORMATS = {
     "SOCIAL_ANTHROPIC_API_KEY": (_re.compile(r"^sk-ant-[A-Za-z0-9_\-]{20,}$"), "começa por sk-ant-"),
     "ELEVENLABS_API_KEY": (_re.compile(r"^(sk_)?[0-9a-fA-F]{32,64}$"), "começa por sk_ seguido de letras/números"),
     "ELEVENLABS_VOICE_ID": (_re.compile(r"^[A-Za-z0-9]{15,40}$"), "só letras e números, sem espaços (~20)"),
+    "ELEVENLABS_VOZES_EXTRA": (_re.compile(r"^\s*[^=;:]{1,40}[=:]\s*[A-Za-z0-9]{15,40}\s*(;\s*[^=;:]{1,40}[=:]\s*[A-Za-z0-9]{15,40}\s*)*;?\s*$"),
+                               "Nome = VoiceID; Outro nome = VoiceID"),
     "PIXABAY_API_KEY": (_re.compile(r"^\d+-[0-9a-fA-F]{20,}$"), "números, um hífen e letras/números"),
     "TELEGRAM_BOT_TOKEN": (_re.compile(r"^\d{6,12}:[A-Za-z0-9_\-]{30,}$"), "números, dois pontos e letras (ex.: 123456:ABC…)"),
     "TELEGRAM_CHAT_ID": (_re.compile(r"^-?\d{4,20}$"), "só números (pode começar por -)"),

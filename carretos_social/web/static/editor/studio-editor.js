@@ -84,8 +84,9 @@
     const text = $("ed-voice-text").value.trim();
     if (!text) return status("Escreva o texto da locução.", true);
     try {
-      status("A gerar a locução com a sua voz (ElevenLabs, pelo servidor)…");
-      const fd = new FormData(); fd.append("texto", text); fd.append("conta", cfg.account);
+      const sel = $("ed-voice-name"), vname = sel ? sel.options[sel.selectedIndex].text.split(" · ")[0] : "";
+      status(`A gerar a locução (${vname || "voz da conta"}, pelo servidor)…`);
+      const fd = new FormData(); fd.append("texto", text); fd.append("conta", cfg.account); if (sel) fd.append("voz", sel.value);
       const j = await post("/editor/voz", fd);
       await A.addAudio(j.url);
       status(`✓ Locução acrescentada (${j.seconds}s). Ajuste-a na linha do tempo.`);
