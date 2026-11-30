@@ -129,7 +129,7 @@
     const p = page();
     // elementos da biblioteca (textos, formas…): guardam a posição relativa e voltam a caber na página nova
     const ow = engine.block.getWidth(p), oh = engine.block.getHeight(p);
-    const free = (engine.block.getChildren(p) || []).filter((b) => b !== mainBlock && !roles.has(b) && alive(b)
+    const free = (engine.block.getChildren(p) || []).filter((b) => b !== mainBlock && !roles.has(b) && !auto.has(b) && alive(b)
       && !/audio|track/.test(engine.block.getType(b))).map((b) => ({ b,
         cx: (engine.block.getPositionX(b) + frameW(b) / 2) / ow, cy: (engine.block.getPositionY(b) + frameH(b) / 2) / oh }));
     engine.block.setWidth(p, w);
@@ -146,7 +146,7 @@
       } catch (e) { /* opcional */ }
     }
     // no formato novo, os que ficaram encavalitados noutro elemento vão para um lugar livre
-    for (const f of free) { try { if (!/audio/.test(engine.block.getType(f.b))) freeSpot(f.b, true); } catch (e) { /* opcional */ } }
+    arrangeAll();   // os arrumados automaticamente: disposição nova para este formato (a mesma sempre que se volta a ele)
     zoomPage();
   }
 
@@ -342,66 +342,67 @@
     return others.some((o) => Math.min(m.x + m.w, o.x + o.w) - Math.max(m.x, o.x) > 4 && Math.min(m.y + m.h, o.y + o.h) - Math.max(m.y, o.y) > 4);
   }
 
-  function freeSpot(b, onlyIfOverlap) {
-    // 1.º lugar livre (de cima para baixo, entre 18% e 82% da página) que não toque em nenhum outro elemento;
-    // se não houver, o que se sobrepõe menos
-    const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p), me = box(b);
-    if (!me) return;
+  // Arrumação automática dos elementos da biblioteca (textos, formas, autocolantes): toda de uma vez, do maior para o
+  // menor, cada um num lugar livre que não toque nos já arrumados, nos do Studio (logótipo, abertura, legendas) nem no
+  // texto do próprio vídeo/imagem. Um elemento que a pessoa arrastou deixa de ser arrumado (fica onde ela o pôs).
+  const auto = new Set(), placedAt = new Map();
+  let arrangeT = null;
+  const scheduleArrange = (ms = 1300) => { clearTimeout(arrangeT); arrangeT = setTimeout(arrangeAll, ms); };
+
+  function findSpot(me, obstacles, pw, ph) {
     const gap = Math.round(ph * 0.012);
-    const elems = (engine.block.getChildren(p) || []).filter((o) => o !== b && o !== mainBlock && alive(o)
-      && !/audio|track/.test(engine.block.getType(o))).map(box).filter(Boolean);
-    const others = elems.concat(busyBoxes());
-    // tapar outro elemento (texto, logótipo, abertura, legenda) pesa 10× mais do que tapar o texto do original:
-    // os elementos nunca ficam uns em cima dos outros se houver alternativa
-    const weighted = elems.map((o) => ({ ...o, k: 10 })).concat(busyBoxes().map((o) => ({ ...o, k: 1 })));
     const area = (x, y) => {
       let t = 0;
-      for (const o of weighted) {
+      for (const o of obstacles) {
         const ix = Math.min(x + me.w, o.x + o.w) - Math.max(x, o.x), iy = Math.min(y + me.h + gap, o.y + o.h + gap) - Math.max(y - gap, o.y - gap);
-        if (ix > 0 && iy > 0) t += ix * iy * o.k;
+        if (ix > 0 && iy > 0) t += ix * iy * (o.k || 10);
       }
       return t;
     };
-    // ao centro primeiro; elementos estreitos (formas, autocolantes) também à esquerda ou à direita
-    const m = Math.round(pw * 0.05), xs = [Math.round(Math.max(0, (pw - me.w) / 2))];
-    if (me.w < pw * 0.6) xs.push(m, Math.round(pw - me.w - m));
+    const m = Math.round(pw * 0.05), cx = Math.round(Math.max(0, (pw - me.w) / 2));
+    const xs = me.w < pw * 0.7 ? [cx, m, Math.round(Math.max(0, pw - me.w - m))] : [cx];
     const ys = [];
     for (let f = 0.12; f <= 0.34; f += 0.01) ys.push(f);
     for (let f = 0.62; f <= 0.88; f += 0.01) ys.push(f);
     for (let f = 0.35; f <= 0.61; f += 0.02) ys.push(f);   // centro: só se o resto estiver ocupado
-    let best = null, bestArea = Infinity;
-    search: for (const fy of ys) {
+    let best = { x: cx, y: Math.round(Math.max(0, (ph - me.h) / 2)) }, bestArea = Infinity;
+    for (const fy of ys) {
       const y = Math.round(Math.max(0, Math.min(ph - me.h, ph * fy)));
       for (const x of xs) {
         const a2 = area(x, y);
         if (a2 < bestArea) { bestArea = a2; best = { x, y }; }
-        if (a2 === 0) break search;
+        if (a2 === 0) return best;
       }
     }
-    if (bestArea > 0) {   // não há lugar livre: tenta empilhar no terço de baixo, por cima das legendas (se tapar menos)
-      const caps = others.filter((o) => o.y > ph * 0.6).map((o) => o.y);
-      const y = Math.max(Math.round(ph * 0.5), Math.round((caps.length ? Math.min(...caps) : ph * 0.9) - me.h - gap));
-      for (const x of xs) { const a2 = area(x, y); if (a2 < bestArea) { bestArea = a2; best = { x, y }; } }
-    }
-    if (onlyIfOverlap && !overlaps(b, elems) && !(bestArea === 0 && overlaps(b, others))) return;
-    if (!best) return;
-    engine.block.setPositionX(b, best.x);
-    engine.block.setPositionY(b, best.y);
+    return best;
   }
 
-  function replaceFree() {
-    // os elementos da biblioteca que ficaram por baixo de um elemento do Studio (logótipo, abertura, legendas) mudam de sítio
+  function arrangeAll() {
     try {
-      for (const b of engine.block.getChildren(page()) || []) {
-        if (b === mainBlock || roles.has(b) || !alive(b) || /audio|track/.test(engine.block.getType(b))) continue;
-        freeSpot(b, true);
+      const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p);
+      const kids = (engine.block.getChildren(p) || []).filter((b) => b !== mainBlock && alive(b)
+        && !/audio|track/.test(engine.block.getType(b)));
+      for (const b of [...auto]) {   // arrastado pela pessoa (ou apagado): sai da arrumação
+        const at = placedAt.get(b), bx = alive(b) ? box(b) : null;
+        if (!bx) { auto.delete(b); continue; }
+        if (at && (Math.abs(bx.x - at.x) > 3 || Math.abs(bx.y - at.y) > 3)) auto.delete(b);
       }
-    } catch (e) { /* opcional */ }
-  }
-
-  function placeNew(b) {
-    // elementos da biblioteca num lugar livre (não empilhados uns nos outros nem por cima da abertura/legendas)
-    setTimeout(() => { if (alive(b)) { try { freeSpot(b); } catch (e) { console.info("posição", e.message); } } }, 1300);
+      const obstacles = kids.filter((b) => !auto.has(b)).map(box).filter(Boolean).map((o) => ({ ...o, k: 10 }))
+        .concat(busyBoxes().map((o) => ({ ...o, k: 1 })));
+      const list = kids.filter((b) => auto.has(b)).map((b) => ({ b, me: box(b) })).filter((x) => x.me && x.me.w > 0 && x.me.h > 0)
+        .sort((a, b) => b.me.w * b.me.h - a.me.w * a.me.h);
+      for (const { b, me } of list) {
+        if (me.w > pw * 0.95) {   // mais largo do que a página: encolhe (formas e imagens mantêm a proporção)
+          const k = pw * 0.9 / me.w;
+          try { engine.block.setWidth(b, me.w * k); if (!/text/.test(engine.block.getType(b))) engine.block.setHeight(b, me.h * k); } catch (e) { /* opcional */ }
+          me.w = frameW(b); me.h = frameH(b);
+        }
+        const spot = findSpot(me, obstacles, pw, ph);
+        engine.block.setPositionX(b, spot.x); engine.block.setPositionY(b, spot.y);
+        placedAt.set(b, spot);
+        obstacles.push({ x: spot.x, y: spot.y, w: me.w, h: me.h, k: 10 });
+      }
+    } catch (e) { console.info("arrumar", e.message); }
   }
 
   function onCreated(b) {
@@ -410,7 +411,7 @@
     if (/page|scene|stack|track|fill|shape|effect|blur/.test(type) && !/graphic/.test(type)) return;
     [0, 400, 1200, 3000].forEach((t) => setTimeout(() => rename(b, type), t));   // o nome da biblioteca às vezes chega depois
     if (/text/.test(type)) [0, 300, 1000].forEach((t) => setTimeout(() => fitNewText(b), t));   // depois de o tipo de letra carregar
-    if (!isVideoClip(b) && !/audio/.test(type)) placeNew(b);
+    if (!isVideoClip(b) && !/audio/.test(type)) { auto.add(b); scheduleArrange(1300); setTimeout(() => scheduleArrange(0), 3000); }
     clampTime(b);
     if (kind === "video" && isVideoClip(b)) {   // «Dividir clip»: fica selecionada a parte nova, para o Delete funcionar logo
       try { engine.block.select(b); } catch (e) { /* opcional */ }
@@ -484,7 +485,7 @@
     engine.block.setPositionY(block, opts.y ?? Math.round(ph * 0.06));
     engine.block.appendChild(p, block);
     fitTime(block, 0, pageDuration());
-    roles.set(block, "logo"); relayout(); replaceFree();
+    roles.set(block, "logo"); relayout(); scheduleArrange(200);
     return block;
   }
 
@@ -522,7 +523,7 @@
     }
     engine.block.appendChild(p, t);
     if (kind === "video") fitTime(t, opts.at || 0, opts.duration || pageDuration());
-    roles.set(t, opts.title ? "title" : "caption"); relayout(); replaceFree();
+    roles.set(t, opts.title ? "title" : "caption"); relayout(); scheduleArrange(200);
     return t;
   }
 

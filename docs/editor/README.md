@@ -50,6 +50,10 @@ que aponta esse nome para o mesmo ficheiro do CDN (mesma versão).
 - Barra do Studio numa só linha (a locução abre com «🎙 Locução») e botão **«⛶ Ecrã inteiro»** (Esc para sair).
   Os avisos da IMG.LY estão desligados (os erros aparecem na barra do Studio). Textos/formas novos vão primeiro
   para o terço de cima, depois o de baixo, num lugar livre (o centro costuma ter o texto do próprio vídeo).
+- Arrumação automática **de uma vez**: os elementos da biblioteca são arrumados todos juntos (do maior para o menor,
+  esquerda/centro/direita), sem tocarem uns nos outros, nos do Studio nem no texto do original; volta a arrumar ao
+  acrescentar logótipo/abertura/legendas e ao mudar de formato (o mesmo formato dá sempre a mesma disposição). Um
+  elemento arrastado pela pessoa deixa de ser arrumado.
 - Ao abrir, o Studio analisa o original (2 imagens do vídeo, ou a imagem) e marca as faixas com texto (título,
   subtítulo); os textos/formas novos evitam essas faixas, a abertura, o logótipo e as legendas. Sem lugar livre:
   empilham no terço de baixo, por cima das legendas. Filmagens com muito detalhe não são analisadas.
