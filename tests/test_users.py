@@ -3184,8 +3184,13 @@ def test_editor_poc(client, monkeypatch, tmp_path):
     monkeypatch.setenv("EDITOR_ATIVO", "admin")
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     _login(client, "david", "segredo123")
-    r = client.post("/editor/voz", data={"texto": "Olá", "conta": "ig_carretosgroup"})
-    assert r.status_code == 400 and "ElevenLabs" in r.json()["erro"]
+    r = client.post("/editor/voz", data={"texto": "Olá", "conta": "ig_carretosgroup", "voz": "david_elevenlabs"})
+    assert r.status_code == 400 and "chave da ElevenLabs" in r.json()["erro"]
+    # a voz do David é uma das opções: há outras (ElevenLabs extra e a genérica)
+    from carretos_social.media import voice as _v
+    monkeypatch.setenv("ELEVENLABS_VOZES_EXTRA", "Locutora = AbCdEfGhIjKlMnOpQrSt")
+    ids = [c["id"] for c in _v.choices()]
+    assert ids[0] == "david_elevenlabs" and "el_locutora" in ids and "generica" in ids
 
 
 def test_editor_test_posts_and_absolute_urls(client):
