@@ -270,19 +270,44 @@
     } catch (e) { /* opcional */ }
   }
 
-  let placed = 0;
+  function box(b) {
+    try { return { x: engine.block.getPositionX(b), y: engine.block.getPositionY(b), w: frameW(b), h: frameH(b) }; }
+    catch (e) { return null; }
+  }
+
+  function freeSpot(b) {
+    // 1.º lugar livre (de cima para baixo, entre 18% e 82% da página) que não toque em nenhum outro elemento;
+    // se não houver, o que se sobrepõe menos
+    const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p), me = box(b);
+    if (!me) return;
+    const gap = Math.round(ph * 0.012);
+    const others = (engine.block.getChildren(p) || []).filter((o) => o !== b && o !== mainBlock && alive(o)
+      && !/audio|track/.test(engine.block.getType(o))).map(box).filter(Boolean);
+    const x = Math.round(Math.max(0, (pw - me.w) / 2));
+    let best = null, bestArea = Infinity;
+    // o centro costuma ter o texto do próprio vídeo/imagem: primeiro o terço de cima, depois o de baixo, só no fim o centro
+    const step = Math.max(8, Math.round(ph * 0.02)), ys = [];
+    for (let f = 0.17; f <= 0.33; f += 0.02) ys.push(f);
+    for (let f = 0.64; f <= 0.84; f += 0.02) ys.push(f);
+    for (let f = 0.35; f <= 0.62; f += 0.03) ys.push(f);
+    for (const fy of ys) {
+      const y = Math.round(Math.max(0, Math.min(ph - me.h, ph * fy - (fy > 0.5 ? me.h : 0))));
+      let area = 0;
+      for (const o of others) {
+        const ix = Math.min(x + me.w, o.x + o.w) - Math.max(x, o.x), iy = Math.min(y + me.h + gap, o.y + o.h + gap) - Math.max(y - gap, o.y - gap);
+        if (ix > 0 && iy > 0) area += ix * iy;
+      }
+      if (area < bestArea) { bestArea = area; best = y; }
+      if (area === 0) break;
+    }
+    void step;
+    engine.block.setPositionX(b, x);
+    engine.block.setPositionY(b, Math.round(Math.min(best ?? ph * 0.4, ph - me.h)));
+  }
+
   function placeNew(b) {
-    // elementos da biblioteca em posições diferentes (não todos no centro, uns em cima dos outros)
-    setTimeout(() => {
-      if (!alive(b)) return;
-      try {
-        const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p);
-        const slots = [0.30, 0.48, 0.66, 0.39, 0.57], y = slots[placed++ % slots.length];
-        const h = frameH(b), w = frameW(b);
-        engine.block.setPositionY(b, Math.round(Math.max(0, Math.min(ph - h, ph * y - h / 2))));
-        engine.block.setPositionX(b, Math.round(Math.max(0, Math.min(pw - w, (pw - w) / 2))));
-      } catch (e) { /* opcional */ }
-    }, 1100);
+    // elementos da biblioteca num lugar livre (não empilhados uns nos outros nem por cima da abertura/legendas)
+    setTimeout(() => { if (alive(b)) { try { freeSpot(b); } catch (e) { console.info("posição", e.message); } } }, 1300);
   }
 
   function onCreated(b) {
@@ -419,5 +444,5 @@
     return { blob, ext: ".jpg" };
   }
 
-  window.EditorAdapter = { name: "IMG.LY CE.SDK", supports, open, setFormat, addImage, addAudio, addText, addCaptions, exportFile };
+  window.EditorAdapter = { name: "IMG.LY CE.SDK", zoomPage: () => { try { zoomPage(); } catch (e) { /* opcional */ } }, supports, open, setFormat, addImage, addAudio, addText, addCaptions, exportFile };
 })();

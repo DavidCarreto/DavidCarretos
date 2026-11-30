@@ -8,6 +8,12 @@
   let busy = false;
 
   function fitWindow() {
+    if (document.fullscreenElement) {   // ecrã inteiro: o editor ocupa tudo menos as barras do Studio
+      const c = $("ed-canvas");
+      c.style.height = Math.max(400, Math.round(window.innerHeight - c.getBoundingClientRect().top - 12)) + "px";
+      if (A.zoomPage) A.zoomPage();
+      return;
+    }
     // botões do Studio logo abaixo do cabeçalho e o editor a acabar no fundo da janela (nada fica de fora)
     try {
       for (let i = 0; i < 2; i++) {   // 2.ª volta: a página pode ter encolhido e o scroll mudado
@@ -15,9 +21,23 @@
         const c = $("ed-canvas"), top = c.getBoundingClientRect().top;
         c.style.height = Math.max(460, Math.round(window.innerHeight - top - 10)) + "px";
       }
+      if (A.zoomPage) A.zoomPage();   // a página inteira à vista com a altura nova
     } catch (e) { /* opcional */ }
   }
   window.addEventListener("resize", () => { clearTimeout(fitWindow.t); fitWindow.t = setTimeout(fitWindow, 200); });
+
+  document.addEventListener("fullscreenchange", () => {
+    $("ed-full").textContent = document.fullscreenElement ? "✕ Sair do ecrã inteiro" : "⛶ Ecrã inteiro";
+    setTimeout(fitWindow, 120);
+  });
+  $("ed-full").onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else ($("ed-wrap").requestFullscreen ? $("ed-wrap").requestFullscreen() : status("Este navegador não tem ecrã inteiro.", true));
+  };
+  if ($("ed-voice-toggle")) $("ed-voice-toggle").onclick = () => {
+    const r = $("ed-voice-row"); r.style.display = r.style.display === "none" ? "flex" : "none"; fitWindow();
+    if (r.style.display !== "none") $("ed-voice-text").focus();
+  };
 
   async function start() {
     if (cfg.kind === "video") {

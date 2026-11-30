@@ -47,6 +47,9 @@ Os plugins (`<CDN>/plugins/index.js`) importam `@cesdk/cesdk-js` pelo nome: `edi
 que aponta esse nome para o mesmo ficheiro do CDN (mesma versão).
 
 ## Atalhos e formatos
+- Barra do Studio numa só linha (a locução abre com «🎙 Locução») e botão **«⛶ Ecrã inteiro»** (Esc para sair).
+  Os avisos da IMG.LY estão desligados (os erros aparecem na barra do Studio). Textos/formas novos vão primeiro
+  para o terço de cima, depois o de baixo, num lugar livre (o centro costuma ter o texto do próprio vídeo).
 - O editor ajusta-se à janela: botões do Studio logo abaixo do cabeçalho e o editor a acabar no fundo da janela.
 - Elementos da biblioteca: nomes em português (ou o próprio texto), posições diferentes (não ficam empilhados),
   textos medidos para não partir palavras, e mantêm a posição relativa ao mudar de formato. 16:9: logótipo no canto

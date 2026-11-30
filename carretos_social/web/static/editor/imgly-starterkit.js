@@ -69,7 +69,7 @@ window.ImglyStarterKit = {
       "ly.img.fill": { enabled: true, options: { color: rgb } }, "ly.img.filter": { enabled: true },
       "ly.img.group": { enabled: true }, "ly.img.inspector": { enabled: true }, "ly.img.inspector.bar": { enabled: true },
       "ly.img.keyboard.shortcuts": { enabled: true }, "ly.img.library": { enabled: true },
-      "ly.img.navigation.bar": { enabled: true }, "ly.img.notifications": { enabled: true }, "ly.img.opacity": { enabled: true },
+      "ly.img.navigation.bar": { enabled: true }, "ly.img.notifications": { enabled: false }, /* Studio: sem os avisos da IMG.LY (ex.: «Comportamento da moldura…»); os erros aparecem na barra do Studio */ "ly.img.opacity": { enabled: true },
       "ly.img.page": { enabled: true, options: { move: { enabled: false }, add: { enabled: false },
         bleedMargin: { enabled: false, options: { color: { enabled: false } } },
         printMarks: { enabled: false, options: { crop: { enabled: false }, registration: { enabled: false } } },
