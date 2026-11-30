@@ -143,6 +143,8 @@
         engine.block.setPositionY(f.b, Math.round(Math.max(0, Math.min(h - fh, f.cy * h - fh / 2))));
       } catch (e) { /* opcional */ }
     }
+    // no formato novo, os que ficaram encavalitados noutro elemento vão para um lugar livre
+    for (const f of free) { try { if (!/audio/.test(engine.block.getType(f.b))) freeSpot(f.b, true); } catch (e) { /* opcional */ } }
     zoomPage();
   }
 
@@ -275,7 +277,12 @@
     catch (e) { return null; }
   }
 
-  function freeSpot(b) {
+  function overlaps(b, others) {
+    const m = box(b); if (!m) return false;
+    return others.some((o) => Math.min(m.x + m.w, o.x + o.w) - Math.max(m.x, o.x) > 4 && Math.min(m.y + m.h, o.y + o.h) - Math.max(m.y, o.y) > 4);
+  }
+
+  function freeSpot(b, onlyIfOverlap) {
     // 1.º lugar livre (de cima para baixo, entre 18% e 82% da página) que não toque em nenhum outro elemento;
     // se não houver, o que se sobrepõe menos
     const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p), me = box(b);
@@ -291,7 +298,8 @@
     for (let f = 0.64; f <= 0.84; f += 0.02) ys.push(f);
     for (let f = 0.35; f <= 0.62; f += 0.03) ys.push(f);
     for (const fy of ys) {
-      const y = Math.round(Math.max(0, Math.min(ph - me.h, ph * fy - (fy > 0.5 ? me.h : 0))));
+      // terço de baixo: o texto COMEÇA em 64%+ (antes acabava aí e ficava no centro, por cima do texto do vídeo)
+      const y = Math.round(Math.max(0, Math.min(ph - me.h, ph * fy)));
       let area = 0;
       for (const o of others) {
         const ix = Math.min(x + me.w, o.x + o.w) - Math.max(x, o.x), iy = Math.min(y + me.h + gap, o.y + o.h + gap) - Math.max(y - gap, o.y - gap);
@@ -301,6 +309,7 @@
       if (area === 0) break;
     }
     void step;
+    if (onlyIfOverlap && !overlaps(b, others)) return;
     engine.block.setPositionX(b, x);
     engine.block.setPositionY(b, Math.round(Math.min(best ?? ph * 0.4, ph - me.h)));
   }
