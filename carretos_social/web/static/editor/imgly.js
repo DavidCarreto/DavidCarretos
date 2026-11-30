@@ -146,7 +146,7 @@
       } catch (e) { /* opcional */ }
     }
     // no formato novo, os que ficaram encavalitados noutro elemento vão para um lugar livre
-    arrangeAll();   // os arrumados automaticamente: disposição nova para este formato (a mesma sempre que se volta a ele)
+    if (AUTO_ARRANGE) arrangeAll();   // os arrumados automaticamente: disposição nova para este formato (a mesma sempre que se volta a ele)
     zoomPage();
   }
 
@@ -345,6 +345,7 @@
   // Arrumação automática dos elementos da biblioteca (textos, formas, autocolantes): toda de uma vez, do maior para o
   // menor, cada um num lugar livre que não toque nos já arrumados, nos do Studio (logótipo, abertura, legendas) nem no
   // texto do próprio vídeo/imagem. Um elemento que a pessoa arrastou deixa de ser arrumado (fica onde ela o pôs).
+  const AUTO_ARRANGE = false;
   const auto = new Set(), placedAt = new Map();
   let arrangeT = null;
   const scheduleArrange = (ms = 1300) => { clearTimeout(arrangeT); arrangeT = setTimeout(arrangeAll, ms); };
@@ -375,6 +376,19 @@
       }
     }
     return best;
+  }
+
+  function keepInside(b) {
+    // só garante que o elemento fica dentro da página (com margem); não o muda de sítio se já estiver dentro
+    if (!alive(b)) return;
+    try {
+      const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p), m = Math.round(Math.min(pw, ph) * 0.03);
+      let { x, y, w, h } = box(b);
+      if (w > pw - 2 * m) { const k = (pw - 2 * m) / w; engine.block.setWidth(b, w * k); if (!/text/.test(engine.block.getType(b))) engine.block.setHeight(b, h * k); w = frameW(b); h = frameH(b); }
+      const nx = Math.max(m, Math.min(pw - w - m, x)), ny = Math.max(m, Math.min(ph - h - m, y));
+      if (nx !== x) engine.block.setPositionX(b, Math.round(nx));
+      if (ny !== y) engine.block.setPositionY(b, Math.round(ny));
+    } catch (e) { /* opcional */ }
   }
 
   function arrangeAll() {
@@ -411,7 +425,10 @@
     if (/page|scene|stack|track|fill|shape|effect|blur/.test(type) && !/graphic/.test(type)) return;
     [0, 400, 1200, 3000].forEach((t) => setTimeout(() => rename(b, type), t));   // o nome da biblioteca às vezes chega depois
     if (/text/.test(type)) [0, 300, 1000].forEach((t) => setTimeout(() => fitNewText(b), t));   // depois de o tipo de letra carregar
-    if (!isVideoClip(b) && !/audio/.test(type)) { auto.add(b); scheduleArrange(1300); setTimeout(() => scheduleArrange(0), 3000); }
+    // Elementos da biblioteca: ficam onde a IMG.LY os põe (como no CapCut/Canva) e a pessoa arrasta-os.
+    // A arrumação automática (AUTO_ARRANGE) ficou desligada: nos testes amontoava e tirava elementos da página.
+    if (!AUTO_ARRANGE && !isVideoClip(b) && !/audio/.test(type)) [1300, 3000].forEach((t) => setTimeout(() => keepInside(b), t));
+    if (AUTO_ARRANGE && !isVideoClip(b) && !/audio/.test(type)) { auto.add(b); scheduleArrange(1300); setTimeout(() => scheduleArrange(0), 3000); }
     clampTime(b);
     if (kind === "video" && isVideoClip(b)) {   // «Dividir clip»: fica selecionada a parte nova, para o Delete funcionar logo
       try { engine.block.select(b); } catch (e) { /* opcional */ }
@@ -485,7 +502,7 @@
     engine.block.setPositionY(block, opts.y ?? Math.round(ph * 0.06));
     engine.block.appendChild(p, block);
     fitTime(block, 0, pageDuration());
-    roles.set(block, "logo"); relayout(); scheduleArrange(200);
+    roles.set(block, "logo"); relayout(); if (AUTO_ARRANGE) scheduleArrange(200);
     return block;
   }
 
@@ -523,7 +540,7 @@
     }
     engine.block.appendChild(p, t);
     if (kind === "video") fitTime(t, opts.at || 0, opts.duration || pageDuration());
-    roles.set(t, opts.title ? "title" : "caption"); relayout(); scheduleArrange(200);
+    roles.set(t, opts.title ? "title" : "caption"); relayout(); if (AUTO_ARRANGE) scheduleArrange(200);
     return t;
   }
 

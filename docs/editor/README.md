@@ -50,6 +50,10 @@ que aponta esse nome para o mesmo ficheiro do CDN (mesma versão).
 - Barra do Studio numa só linha (a locução abre com «🎙 Locução») e botão **«⛶ Ecrã inteiro»** (Esc para sair).
   Os avisos da IMG.LY estão desligados (os erros aparecem na barra do Studio). Textos/formas novos vão primeiro
   para o terço de cima, depois o de baixo, num lugar livre (o centro costuma ter o texto do próprio vídeo).
+- ⚠ **Arrumação automática dos elementos da biblioteca DESLIGADA** (`AUTO_ARRANGE = false` em `imgly.js`, 30/11/2026):
+  nos testes amontoava elementos e tirava-os da página. Os elementos da biblioteca ficam onde a IMG.LY os põe e a
+  pessoa arrasta-os; o Studio só garante que ficam dentro da página (também ao mudar de formato). Logótipo, abertura,
+  fecho e legendas continuam arrumados pelo Studio. Descrição do que estava ligado:
 - Arrumação automática **de uma vez**: os elementos da biblioteca são arrumados todos juntos (do maior para o menor,
   esquerda/centro/direita), sem tocarem uns nos outros, nos do Studio nem no texto do original; volta a arrumar ao
   acrescentar logótipo/abertura/legendas e ao mudar de formato (o mesmo formato dá sempre a mesma disposição). Um
