@@ -543,15 +543,31 @@ def cmd_youtube_test(a):
                     "-i", frames[1], "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
                     "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0,scale=1080:1920,fps=30,format=yuv420p[v]",
                     "-map", "[v]", "-map", "2:a", "-shortest", "-c:v", "libx264", "-c:a", "aac", str(video)], check=True)
+    import time as _time
+    from .youtube_connect import public_uploads, video_status
+    wants = "unlisted" if public_uploads() else "private"   # com os públicos ligados: testa «não listado» (ninguém o vê)
     res = YouTubePublisher().publish(PublishRequest(
-        account=acc, format="reel", media=[str(video)], private=True, title="[TESTE] Carretos Studio",
-        caption="Teste automático do Carretos Studio (vídeo privado: ninguém o vê). Pode ser apagado."))
+        account=acc, format="reel", media=[str(video)], private=wants == "private", unlisted=wants == "unlisted",
+        title="[TESTE] Carretos Studio",
+        caption="Teste automático do Carretos Studio (ninguém o vê: privado ou não listado). Pode ser apagado."))
     save_account_override(acc.id, yt_test_video=res.remote_id)
-    print(f"✔ Short de TESTE enviado como PRIVADO: {res.url} (id {res.remote_id})")
+    _time.sleep(5)
     try:
-        notify.send(f"✅ <b>Short de teste enviado</b> · <b>{_html.escape(acc.name.split('(')[0].strip())}</b> · "
-                    "<b>YouTube</b>\n<b>Privado</b>: ninguém o vê. Confirme no YouTube Studio e depois apague-o "
-                    "(Studio → Contas → «Apagar o Short de teste»).",
+        st = video_status(acc, res.remote_id)
+    except Exception:  # noqa: BLE001
+        st = {}
+    got = st.get("privacyStatus") or "?"
+    names = {"private": "PRIVADO", "unlisted": "NÃO LISTADO", "public": "PÚBLICO", "?": "desconhecido"}
+    locked = wants == "unlisted" and got == "private"
+    verdict = ("✘ A Google BLOQUEOU como privado: os vídeos da API ainda ficam privados (é preciso a auditoria)."
+               if locked else "✔ Ficou como pedido: os vídeos públicos já não ficam presos." if wants == "unlisted"
+               else "✔ Ficou privado (os vídeos públicos estão desligados no ⚙).")
+    print(f"✔ Short de TESTE enviado: pedido {names[wants]}, ficou {names.get(got, got)}: {res.url} (id {res.remote_id})")
+    print(verdict)
+    try:
+        notify.send(f"{'⚠️' if locked else '✅'} <b>Short de teste enviado</b> · <b>{_html.escape(acc.name.split('(')[0].strip())}</b> · "
+                    f"<b>YouTube</b>\nPedido: <b>{names[wants]}</b> · ficou: <b>{names.get(got, got)}</b>\n{_html.escape(verdict)}\n"
+                    "Ninguém o vê. Depois apague-o (Studio → Contas → «Apagar o Short de teste»).",
                     buttons=[("▶️ Ver no YouTube Studio", f"https://studio.youtube.com/video/{res.remote_id}/edit")],
                     html=True, silent=True)
     except Exception:  # noqa: BLE001

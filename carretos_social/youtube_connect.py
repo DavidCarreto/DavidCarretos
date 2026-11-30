@@ -152,4 +152,11 @@ def test_videos(acc: Account) -> list[str]:
     vids = _http.request("GET", f"{API}/videos", headers=h, params={"part": "snippet,status", "id": ",".join(ids)}
                          ).json().get("items", [])
     return [v["id"] for v in vids if (v.get("snippet") or {}).get("title", "").startswith(TEST_TITLE)
-            and (v.get("status") or {}).get("privacyStatus") == "private"]
+            and (v.get("status") or {}).get("privacyStatus") in ("private", "unlisted")]
+
+
+def video_status(acc: Account, video_id: str) -> dict:
+    """Estado do vídeo no YouTube (privacyStatus, uploadStatus, motivo de rejeição/bloqueio)."""
+    items = _http.request("GET", f"{API}/videos", headers=headers(acc),
+                          params={"part": "status", "id": video_id}).json().get("items", [])
+    return (items[0].get("status") or {}) if items else {}

@@ -49,7 +49,8 @@ class YouTubePublisher(Publisher):
             raise PublishStepError("preparar", RuntimeError("o YouTube só aceita vídeo (este post não tem vídeo)"))
         path = videos[0]
         short = req.format == "reel" or _is_short(path)
-        privacy = "public" if public_uploads() and not req.private else "private"
+        privacy = ("private" if req.private else "unlisted" if req.unlisted
+                   else "public" if public_uploads() else "private")
         meta = {"snippet": {"title": _title(req, short), "description": (req.caption or "")[:4900],
                             "categoryId": CATEGORY_AUTOS, "defaultLanguage": "pt-PT", "defaultAudioLanguage": "pt-PT",
                             "tags": [t.lstrip("#") for t in re.findall(r"#\w+", req.caption or "")][:15]},
@@ -76,7 +77,7 @@ class YouTubePublisher(Publisher):
         if not vid:
             raise PublishStepError("confirmar", RuntimeError(f"resposta sem id: {str(done)[:300]}"))
         url = f"https://youtube.com/shorts/{vid}" if short else f"https://youtu.be/{vid}"
-        if privacy == "private" and not req.private:
+        if privacy == "private" and not req.private and not req.unlisted:
             _notify_private(acc, vid, short, meta["snippet"]["title"])
         return PublishResult(remote_id=vid, url=url,
                              note=("Short" if short else "Vídeo") + (" enviado como PRIVADO (falta a auditoria da "

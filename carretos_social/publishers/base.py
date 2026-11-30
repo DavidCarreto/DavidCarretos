@@ -15,6 +15,7 @@ class PublishRequest:
     title: str = ""
     article: dict | None = None     # LinkedIn só texto + link: cartão do link (url, title, description, image_bytes)
     private: bool = False           # YouTube: enviar sempre como privado (ex.: o teste)
+    unlisted: bool = False          # YouTube: enviar como «não listado» (teste de que os públicos já não ficam presos)
 
 
 @dataclass

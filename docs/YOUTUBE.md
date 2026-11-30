@@ -12,7 +12,11 @@
   Carretos** («Responder sozinho ao simples», limite 50/dia, avisos no Telegram, 🗑 Apagar resposta); métricas na Visão.
 - **Até à auditoria da Google** os vídeos enviados pela API ficam **privados** (regra da Google): o Studio avisa no
   Telegram com o link do YouTube Studio para os tornar públicos. Depois da auditoria: ⚙ `YT_PUBLICO` = sim.
-- **Quota grátis:** 10 000 unidades/dia (um envio ≈ 1 600 → ~6 vídeos/dia; ler comentários = 1 por leitura).
+- **Quota grátis:** envios num limite próprio de 100/dia (1 unidade cada, segundo a Google a 30/11/2026); o resto
+  (comentários, estatísticas) usa as 10 000 unidades/dia.
+- **30/11/2026, resposta da Google:** os vídeos públicos podem não precisar de auditoria. Teste: ⚙ YT_PUBLICO = sim →
+  "Enviar Short de teste" (vai como NÃO LISTADO e o Studio diz com que visibilidade ficou). Se ficar como pedido,
+  responder "Withdraw" à Google.
 
 ## Passo 1 · Prompt para o Claude no Chrome (criar o projeto e as credenciais)
 

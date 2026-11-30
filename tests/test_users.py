@@ -3115,3 +3115,24 @@ def test_linkedin_dm_reminder(client, monkeypatch, tmp_path):
     assert "Já respondi" in client.get(f"/mensagens/linkedin/tratada/{m['id']}").text
     client.post(f"/mensagens/linkedin/tratada/{m['id']}")
     assert linkedin_mail.pending_open() == [] and "mensagens por responder" not in client.get("/mensagens").text
+
+
+def test_youtube_unlisted_request(monkeypatch, tmp_path):
+    import json as _json
+    from carretos_social import youtube_connect
+    import carretos_social.http as http
+    from carretos_social.config import accounts
+    from carretos_social.publishers.base import PublishRequest
+    from carretos_social.publishers.youtube import YouTubePublisher
+    monkeypatch.setattr(youtube_connect, "headers", lambda acc: {"Authorization": "Bearer x"})
+    calls = []
+    class R:
+        def __init__(self, d, h=None): self._d, self.headers = d, h or {}
+        def json(self): return self._d
+    monkeypatch.setattr(http, "request", lambda m, u, **k: calls.append((m, u, k)) or (
+        R({}, {"Location": "https://up/s"}) if u == youtube_connect.UPLOAD else R({"id": "U1"})))
+    v = tmp_path / "t.mp4"; v.write_bytes(b"x")
+    YouTubePublisher().publish(PublishRequest(account=accounts()["yt_carretosgroup"], format="reel", caption="t",
+                                              media=[str(v)], unlisted=True))
+    meta = _json.loads(next(k["data"] for m, u, k in calls if u == youtube_connect.UPLOAD))
+    assert meta["status"]["privacyStatus"] == "unlisted"
