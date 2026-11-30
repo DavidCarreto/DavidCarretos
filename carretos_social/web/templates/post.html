@@ -17,6 +17,7 @@
 {% if p.type == 'carousel' and p.media %}{% include "_carousel.html" %}
 {% else %}
 <div class="{{ 'gallery' if p.media|length > 1 }}">{% for m in p.media %}{% if m.video %}<video class="media-big" src="/media/{{ m.id }}" controls playsinline preload="metadata"></video>{% else %}<img class="media-big" src="/media/{{ m.id }}" alt="">{% endif %}{% endfor %}</div>
+{% if p.media and editor_ok(me, p.account_id) %}<p style="margin:6px 0">{% for m in p.media %}<a class="btn" href="/editor/{{ m.id }}?post={{ p.id }}">✂ Editar{{ ' ' ~ loop.index if p.media|length > 1 }}</a> {% endfor %}</p>{% endif %}
 {% if not p.media %}<div class="card muted">Ainda sem vídeo/imagem.</div>{% endif %}
 {% endif %}
 {% if p.type == 'carousel' and can_create and p.media|length < p.carousel_max %}

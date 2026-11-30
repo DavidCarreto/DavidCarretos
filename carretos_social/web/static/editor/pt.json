@@ -1,0 +1,18 @@
+{
+  "_nota": "Traduções do editor para português de Portugal. Completar com a lista oficial de chaves da IMG.LY quando houver licença (o que faltar aparece em inglês).",
+  "common.save": "Guardar",
+  "common.cancel": "Cancelar",
+  "common.close": "Fechar",
+  "common.export": "Exportar",
+  "common.undo": "Anular",
+  "common.redo": "Refazer",
+  "common.delete": "Apagar",
+  "common.duplicate": "Duplicar",
+  "libraries.ly.img.text.label": "Texto",
+  "libraries.ly.img.image.label": "Imagens",
+  "libraries.ly.img.video.label": "Vídeos",
+  "libraries.ly.img.audio.label": "Áudio",
+  "libraries.ly.img.sticker.label": "Autocolantes",
+  "libraries.ly.img.vectorpath.label": "Formas",
+  "libraries.ly.img.upload.label": "Carregar"
+}

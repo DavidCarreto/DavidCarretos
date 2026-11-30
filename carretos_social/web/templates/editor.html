@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block body %}
+<style>
+ #ed-canvas{width:100%;height:78vh;min-height:520px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0b0b0d}
+ /* tema preto e dourado do Studio por cima do tema escuro do CE.SDK */
+ #ed-canvas .ubq-public{--ubq-interactive-accent-default:#D4AF37;--ubq-interactive-accent-hover:#e6c45a;--ubq-interactive-accent-pressed:#b8962c;--ubq-canvas:#000;--ubq-elevation-1:#111114;--ubq-elevation-2:#18181c}
+ .ed-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+</style>
+<p><a class="muted" href="/post/{{ post.id }}">‹ Publicação #{{ post.id }}</a></p>
+<h1>✂ Editor <span class="muted" style="font-size:15px">{{ acc.name }} · {{ 'vídeo' if kind == 'video' else 'imagem' }} · {{ engine_name }}</span></h1>
+<div id="ed-eval" class="card" style="display:none;border-color:var(--gold);margin-bottom:8px;font-size:13px">ℹ <b>Modo de avaliação</b>: sem a licença da IMG.LY (⚙ IMGLY_LICENSE), o editor funciona mas os ficheiros exportados levam a marca de água da IMG.LY. Use só para testar.</div>
+<div class="ed-bar">
+ <label style="font-size:13px">Formato <select id="ed-format" style="width:auto">{% for f in cfg.formats %}<option value="{{ f.id }}">{{ f.id }} · {{ f.label }}</option>{% endfor %}</select></label>
+ <button class="btn" id="ed-logo" type="button">＋ Logótipo {{ brand_label }}</button>
+ <button class="btn" id="ed-intro" type="button">＋ Abertura</button>
+ <button class="btn" id="ed-outro" type="button">＋ Fecho</button>
+ {% if kind == 'video' %}<button class="btn" id="ed-captions" type="button">💬 Legendas automáticas</button>{% else %}<span id="ed-captions"></span>{% endif %}
+ <button class="btn gold" id="ed-save" type="button" style="margin-left:auto">💾 Guardar como nova versão</button>
+</div>
+{% if kind == 'video' %}<div class="ed-bar"><input id="ed-voice-text" placeholder="Texto para a locução com a sua voz (ElevenLabs)" style="flex:1;min-width:240px">
+ <button class="btn" id="ed-voice" type="button">🎙 Gerar locução</button></div>{% else %}<span id="ed-voice"></span><input type="hidden" id="ed-voice-text">{% endif %}
+<p id="ed-status" style="font-size:14px;margin:4px 0 8px"></p>
+<div id="ed-canvas"></div>
+<p class="muted" style="font-size:12px;margin-top:6px">O editor nunca publica: ao guardar, o ficheiro editado fica como nova versão (o original fica guardado e pode ser reposto no histórico) e a publicação volta a «Para aprovar».</p>
+<script type="application/json" id="editor-config">{{ cfg_json|safe }}</script>
+<script src="{{ cfg.script }}"></script>
+<script src="/static/editor/studio-editor.js"></script>
+{% endblock %}

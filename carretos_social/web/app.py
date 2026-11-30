@@ -78,7 +78,8 @@ def _tema(pillar) -> str:
 tpl.env.globals.update(STATUS=STATUS, ICON=ICON, accounts=accounts, tema=_tema, groups=groups,
                        accounts_by_group=accounts_by_group, group_of=group_of,
                        LEVELS=users.LEVELS, LEVEL_LABELS=users.LEVEL_LABELS,
-                       NOTICE_EXAMPLES=__import__("carretos_social.notice_examples", fromlist=["x"]).EXAMPLES)
+                       NOTICE_EXAMPLES=__import__("carretos_social.notice_examples", fromlist=["x"]).EXAMPLES,
+                       editor_ok=lambda me, acc: __import__("carretos_social.editor", fromlist=["x"]).allowed(me, acc))
 tpl.env.filters["quando"] = _quando
 
 
@@ -1897,6 +1898,152 @@ def media(request: Request, mid: int):
     return FileResponse(row["path"])
 
 
+# ---------------- Editor de vídeo e imagem (prova de conceito; motor através de carretos_social/editor)
+def _editor_media(conn, me, mid: int, post_id: int):
+    from .. import editor
+    row = conn.execute("SELECT * FROM media WHERE id=?", (mid,)).fetchone()
+    post = get_post(conn, post_id) if post_id else None
+    if not row or not post or (mid not in json.loads(post["media_ids"] or "[]") and post["cover_id"] != mid):
+        return None, None, "Essa imagem/vídeo não pertence a esta publicação."
+    if not editor.allowed(me, post["account_id"]):
+        return None, None, ("O editor está em teste: por agora só para quem tem acesso total." if editor.mode() == "admin"
+                            else "Sem permissão para editar nesta conta.")
+    return row, post, ""
+
+
+@app.get("/editor/{mid}", response_class=HTMLResponse)
+def editor_page(request: Request, mid: int, post: int = 0):
+    from .. import editor
+    from ..media import brand_assets
+    me = request.state.user
+    if editor.mode() == "nao":
+        return _forbidden("O editor está desligado (⚙ Configurar → EDITOR_ATIVO).")
+    with connect() as conn:
+        row, prow, err = _editor_media(conn, me, mid, post)
+    if err:
+        return _forbidden(err)
+    acc = accounts()[prow["account_id"]]
+    kind = "video" if Path(row["path"]).suffix.lower() in editor.VIDEO_EXT else "image"
+    cfg = editor.client_config()
+    try:
+        tr = json.loads((Path(__file__).parent / "static" / "editor" / "pt.json").read_text(encoding="utf-8"))
+        tr.pop("_nota", None)
+    except (OSError, ValueError):
+        tr = {}
+    dur = 10.0
+    if kind == "video":
+        try:
+            import subprocess as _sp
+            dur = float(_sp.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                 row["path"]], capture_output=True, text=True, timeout=20).stdout.strip() or 10)
+        except Exception:  # noqa: BLE001
+            pass
+    b = brand_assets.get(getattr(acc, "theme", "")) or {}
+    label = "CARRETO'S GROUP" if acc.theme == "carretos" else ("AURON" if acc.theme == "auron" else "CARRETO'S GROUP")
+    cfg.update(url=f"/media/{mid}", kind=kind, media_id=mid, post_id=prow["id"], account=acc.id, userId=f"studio-{me.id}",
+               translations=tr, duration=dur, logo=f"/editor/marca/logo.png?conta={acc.id}", logo_ratio=0.12,
+               intro_text="CARRETO'S GROUP" if acc.theme != "auron" else "AURON",
+               outro_text="Marque já no WhatsApp · carretos.pt" if acc.theme != "pessoal" else "DAVID CARRETO")
+    return _render(request, "editor.html", {"page": "create", "post": prow, "acc": acc, "kind": kind, "cfg": cfg,
+                                            "cfg_json": json.dumps(cfg, ensure_ascii=False).replace("</", "<\\/"),
+                                            "engine_name": editor.ENGINES[cfg["engine"]]["name"], "brand_label": label})
+
+
+@app.post("/editor/{mid}/guardar")
+async def editor_save(request: Request, mid: int):
+    from .. import editor
+    me = request.state.user
+    form = await request.form()
+    f = form.get("ficheiro")
+    try:
+        post_id = int(form.get("post") or 0)
+    except ValueError:
+        post_id = 0
+    if not f or not getattr(f, "filename", ""):
+        return JSONResponse({"erro": "Não chegou nenhum ficheiro."}, status_code=400)
+    ext = Path(f.filename).suffix.lower()
+    if ext not in (".mp4", ".jpg", ".jpeg", ".png", ".webm"):
+        return JSONResponse({"erro": "Tipo de ficheiro não aceite."}, status_code=400)
+    tmp = editor.editor_dir("recebidos") / f"{secrets.token_hex(8)}{ext}"
+    with open(tmp, "wb") as out:
+        shutil.copyfileobj(f.file, out)
+    with connect() as conn:
+        row, prow, err = _editor_media(conn, me, mid, post_id)
+        if err:
+            tmp.unlink(missing_ok=True)
+            return JSONResponse({"erro": err}, status_code=403)
+        pid, new_mid, created = editor.save_version(conn, post_id, mid, tmp, me.id, f.filename)
+    return JSONResponse({"ok": True, "post": pid, "media": new_mid, "nova_publicacao": created, "url": f"/post/{pid}"})
+
+
+@app.post("/editor/voz")
+def editor_voice(request: Request, texto: str = Form(""), conta: str = Form("")):
+    """Locução com a voz do David (ElevenLabs) pedida pelo navegador; a chave fica SEMPRE no servidor."""
+    from .. import editor
+    from ..media import voice
+    me = request.state.user
+    if conta not in accounts() or not editor.allowed(me, conta):
+        return JSONResponse({"erro": "Sem permissão."}, status_code=403)
+    texto = texto.strip()[:2000]
+    if not texto:
+        return JSONResponse({"erro": "Texto vazio."}, status_code=400)
+    narr = accounts()[conta].narrator or "david_elevenlabs"
+    if not os.environ.get("ELEVENLABS_API_KEY"):
+        return JSONResponse({"erro": "A ElevenLabs não está configurada no servidor (⚙ ELEVENLABS_API_KEY)."}, status_code=400)
+    name = f"voz_{secrets.token_hex(8)}"
+    wav = editor.editor_dir("voz") / f"{name}.wav"
+    try:
+        secs = voice.speak(texto, wav, narrator_name=narr)
+        mp3 = wav.with_suffix(".mp3")
+        __import__("subprocess").run(["ffmpeg", "-y", "-v", "error", "-i", str(wav), "-b:a", "160k", str(mp3)], check=True)
+        wav.unlink(missing_ok=True)
+    except Exception as exc:  # noqa: BLE001
+        from ..redact import redact
+        return JSONResponse({"erro": "Não foi possível gerar a locução: " + redact(str(exc))[:200]}, status_code=500)
+    return JSONResponse({"url": f"/editor/ficheiro/{mp3.name}", "seconds": round(secs, 1)})
+
+
+@app.get("/editor/ficheiro/{name}")
+def editor_file(request: Request, name: str):
+    from .. import editor
+    if not _re.fullmatch(r"voz_[0-9a-f]{16}\.mp3", name):
+        return HTMLResponse("não encontrado", 404)
+    f = editor.editor_dir("voz") / name
+    return FileResponse(f) if f.exists() else HTMLResponse("não encontrado", 404)
+
+
+@app.get("/editor/legendas/{mid}")
+def editor_captions(request: Request, mid: int):
+    """Legendas automáticas: a transcrição que o Studio já tem (faster-whisper, local e gratuita). Guardada em cache."""
+    from .. import editor
+    me = request.state.user
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM media WHERE id=?", (mid,)).fetchone()
+        posts = conn.execute("SELECT account_id, media_ids FROM posts").fetchall()
+    accs = {p["account_id"] for p in posts if mid in json.loads(p["media_ids"] or "[]")}
+    if not row or not any(editor.allowed(me, a) for a in accs):
+        return JSONResponse({"erro": "Sem permissão."}, status_code=403)
+    cache = editor.editor_dir("legendas") / f"{mid}.json"
+    if cache.exists():
+        return JSONResponse({"segmentos": json.loads(cache.read_text(encoding="utf-8"))})
+    try:
+        from ..media.video_editor import transcribe
+        segs = [{"start": s["start"], "end": s["end"], "text": s["text"]} for s in transcribe(row["path"])]
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"erro": "A transcrição falhou: " + str(exc)[:200]}, status_code=500)
+    cache.write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
+    return JSONResponse({"segmentos": segs})
+
+
+@app.get("/editor/marca/logo.png")
+def editor_logo(request: Request, conta: str = ""):
+    from ..media import brand_assets
+    acc = accounts().get(conta)
+    b = brand_assets.get(getattr(acc, "theme", "carretos")) if acc else None
+    logo = (b or {}).get("logo") or brand_assets.BRANDS["carretos"]["logo"]
+    return FileResponse(str(logo))
+
+
 @app.get("/criar", response_class=HTMLResponse)
 def create_page(request: Request, erro: str = "", form: dict | None = None):
     me = request.state.user
@@ -2310,6 +2457,10 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("YT_CLIENT_ID", "YouTube · Client ID (projeto Google Cloud «carretos-studio-youtube»)", False),
     ("YT_CLIENT_SECRET", "YouTube · Client secret", True),
     ("YT_PUBLICO", "YouTube · os vídeos saem públicos? (sim só depois de a Google auditar a app; até lá ficam privados)", False),
+    ("EDITOR_ATIVO", "Editor de vídeo e imagem · quem usa: nao / admin (só acesso total, fase de teste) / todos (segue as permissões «Criar»)", False),
+    ("EDITOR_MOTOR", "Editor · motor (imgly por omissão; no futuro opencut ou twick)", False),
+    ("IMGLY_LICENSE", "Editor · licença do IMG.LY CE.SDK (sem ela: modo de avaliação, com marca de água)", True),
+    ("IMGLY_VERSION", "Editor · versão do IMG.LY CE.SDK (por omissão 1.84.0)", False),
     ("GOOGLE_VERIFY_FILE", "Google Search Console · nome do ficheiro de verificação (ex.: google1a2b3c4d5e6f7a8b.html)", False),
     ("YT_COMMENTS_MINUTES", "YouTube · ler os comentários de quantos em quantos minutos (por omissão 15)", False),
     ("TIKTOK_CAPTION_EMAIL", "TikTok · email para onde vão as legendas dos vídeos (rascunhos)", False),
@@ -2359,6 +2510,9 @@ KEY_FORMATS = {
     "YT_PUBLICO": (_re.compile(r"^(sim|não|nao)$", _re.I), "escreva sim ou não"),
     "YT_COMMENTS_MINUTES": (_re.compile(r"^[0-9]{1,3}$"), "um número de minutos"),
     "GOOGLE_VERIFY_FILE": (_re.compile(r"^google[0-9a-f]{8,32}\.html$"), "google + letras/números + .html"),
+    "EDITOR_ATIVO": (_re.compile(r"^(nao|não|admin|todos)$", _re.I), "nao, admin ou todos"),
+    "EDITOR_MOTOR": (_re.compile(r"^(imgly)$", _re.I), "imgly"),
+    "IMGLY_VERSION": (_re.compile(r"^\d+\.\d+\.\d+$"), "número de versão, ex.: 1.84.0"),
     "TIKTOK_CAPTION_EMAIL": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(,[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),
                              "um email (ou vários separados por vírgula)"),
     "TIKTOK_PULL_FROM_URL": (_re.compile(r"^(sim|não|nao)$", _re.I), "escreva sim ou não"),

@@ -1,0 +1,61 @@
+# Editor de vídeo e imagem (prova de conceito) · IMG.LY CE.SDK
+
+## O que é
+Botão **«✂ Editar»** em cada imagem/vídeo das publicações (página da publicação e «Para aprovar»). Abre
+`/editor/<id da media>?post=<id da publicação>` com o ficheiro já carregado no editor (tipo CapCut).
+
+- **Vídeo:** linha do tempo com faixas (vídeo, áudio, texto), cortar, dividir, velocidade, transições, música e texto
+  (ferramentas do CE.SDK); botões do Studio: formato (9:16 · 1:1 · 4:5 · 16:9, 1080p), logótipo, abertura, fecho,
+  **legendas automáticas** e **locução com a voz do David**.
+- **Imagem:** cortar, texto, logótipo, fundos e formatos das redes (ferramentas do CE.SDK).
+- **Guardar** («💾 Guardar como nova versão», com confirmação dentro da página): exporta no navegador e envia ao
+  servidor, que grava uma **NOVA VERSÃO** (o original fica guardado e no histórico, pode ser reposto) e a publicação
+  volta a **«Para aprovar»**. Se a publicação já tiver saído, cria uma publicação nova «Para aprovar». **O editor nunca
+  publica.**
+
+## Arquitetura (adaptador, para trocar de motor)
+- `carretos_social/editor/__init__.py` — motor ativo (`EDITOR_MOTOR`, por omissão `imgly`), quem pode usar
+  (`EDITOR_ATIVO`), configuração enviada ao navegador e `save_version()` (gravar a nova versão).
+- `carretos_social/web/static/editor/studio-editor.js` — a página do Studio (botões, voz, legendas, guardar). Fala só
+  com `window.EditorAdapter`.
+- `carretos_social/web/static/editor/imgly.js` — o adaptador IMG.LY (`supports`, `open`, `setFormat`, `addImage`,
+  `addAudio`, `addText`, `addCaptions`, `exportFile`).
+- Trocar para **OpenCut** ou **Twick**: criar `static/editor/opencut.js` com a mesma interface e uma entrada em
+  `ENGINES`; o resto do Studio não muda.
+
+## Rotas
+| Rota | O quê |
+|---|---|
+| `GET /editor/<media>?post=<id>` | página do editor |
+| `POST /editor/<media>/guardar` | recebe o ficheiro exportado e grava a nova versão |
+| `POST /editor/voz` | locução ElevenLabs (o navegador pede ao Studio; **a chave nunca sai do servidor**) |
+| `GET /editor/legendas/<media>` | transcrição para legendas (faster-whisper local, **gratuito**; em cache) |
+| `GET /editor/marca/logo.png?conta=` | logótipo da marca da conta (CARRETO'S GROUP, AURON) |
+
+## Configuração (⚙ Configurar)
+- `EDITOR_ATIVO` = `admin` (por omissão: só acesso total, fase de teste) · `todos` (segue as permissões «Criar» dos
+  grupos) · `nao` (desligado).
+- `IMGLY_LICENSE` — licença da IMG.LY. **Sem ela: modo de avaliação** (aviso no editor e marca de água nos ficheiros).
+  É uma chave de *cliente* (o SDK precisa dela no navegador); nunca vai para o repositório.
+- `IMGLY_VERSION` — por omissão `1.84.0` (carregada de `cdn.img.ly`). `EDITOR_MOTOR` — `imgly`.
+
+## IA
+- **Não** se usa o AI Gateway da IMG.LY (pago à parte).
+- **Locução:** voz do David na ElevenLabs através do servidor (`ELEVENLABS_API_KEY` só no servidor).
+- **Legendas automáticas:** o Studio já tinha transcrição local (faster-whisper) → entram como texto editável na linha
+  do tempo, sem custo.
+
+## Navegador
+Exportar vídeo usa **WebCodecs** (Chrome/Edge atuais no computador). Sem suporte, o editor mostra a mensagem e não
+deixa guardar vídeo.
+
+## Por confirmar com a licença de teste da IMG.LY (falta)
+1. A documentação da IMG.LY não estava acessível no ambiente de desenvolvimento: as chamadas usadas (`create`,
+   `createFromVideo/Image`, `exportVideo`, `export`, blocos de texto/áudio/imagem) seguem a API do CE.SDK conhecida e
+   têm alternativas para versões diferentes, mas **têm de ser testadas** no browser com a versão 1.84.0.
+2. **Tradução completa** para português de Portugal: `static/editor/pt.json` tem só as chaves principais; completar com
+   a lista oficial de chaves da IMG.LY.
+3. **Kit de marca completo** (tipos de letra da Carretos, paletas, modelos de abertura/fecho desenhados): hoje há os
+   botões de logótipo, abertura e fecho (texto); falta carregar os tipos de letra e criar modelos visuais.
+4. **Sem marca IMG.LY visível**: depende da licença (white-label) e de ajustar o tema (cores já em preto e dourado).
+5. Para produção, servir os ficheiros do SDK a partir do nosso servidor em vez do CDN da IMG.LY (o CDN é para testes).

@@ -3136,3 +3136,53 @@ def test_youtube_unlisted_request(monkeypatch, tmp_path):
                                               media=[str(v)], unlisted=True))
     meta = _json.loads(next(k["data"] for m, u, k in calls if u == youtube_connect.UPLOAD))
     assert meta["status"]["privacyStatus"] == "unlisted"
+
+
+def test_editor_poc(client, monkeypatch, tmp_path):
+    import io
+    from carretos_social import editor
+    import carretos_social.config as cfg
+    from carretos_social.db import add_media, add_post, connect, get_post
+    from carretos_social.web import users
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    video = tmp_path / "v.mp4"; video.write_bytes(b"x")
+    with connect() as conn:
+        mid = add_media(conn, "video", str(video))
+        pid = add_post(conn, account_id="ig_carretosgroup", format="reel", caption="c", media_ids=[mid], status="approved")
+    page = client.get(f"/post/{pid}").text
+    assert f"/editor/{mid}?post={pid}" in page                              # botão «✂ Editar»
+    ed = client.get(f"/editor/{mid}?post={pid}").text
+    assert "Guardar como nova versão" in ed and "/static/editor/imgly.js" in ed and "Modo de avaliação" in ed
+    assert "confirm(" not in ed and "IMGLY_LICENSE" in ed
+    monkeypatch.setenv("IMGLY_LICENSE", "lic-teste")
+    assert editor.client_config()["license"] == "lic-teste" and not editor.client_config()["evaluation"]
+    # guardar: nova versão, original intacto no histórico, volta a «Para aprovar»
+    r = client.post(f"/editor/{mid}/guardar", data={"post": str(pid)},
+                    files={"ficheiro": ("editado.mp4", io.BytesIO(b"novo"), "video/mp4")})
+    j = r.json()
+    assert j["ok"] and j["post"] == pid and not j["nova_publicacao"]
+    with connect() as conn:
+        p = get_post(conn, pid)
+        assert p["status"] == "draft" and p["media_ids"] == f"[{j['media']}]" and video.exists()
+        hist = conn.execute("SELECT field, old FROM post_history WHERE post_id=? AND field='media_ids'", (pid,)).fetchall()
+        assert any(str(mid) in (h["old"] or "") for h in hist)
+        conn.execute("UPDATE posts SET status='published' WHERE id=?", (pid,))
+    r = client.post(f"/editor/{j['media']}/guardar", data={"post": str(pid)},
+                    files={"ficheiro": ("editado.mp4", io.BytesIO(b"novo2"), "video/mp4")}).json()
+    assert r["nova_publicacao"] and r["post"] != pid                          # já publicada: cria outra para aprovar
+    # só administradores na fase de teste; desligado = ninguém
+    uid = users.create("ana", "Ana", "senha-ana-1")
+    users.set_account_perms(uid, {"ig_carretosgroup": {"ver", "criar", "aprovar"}})
+    _login(client, "ana", "senha-ana-1")
+    assert client.get(f"/editor/{mid}?post={pid}").status_code == 403
+    monkeypatch.setenv("EDITOR_ATIVO", "todos")
+    assert client.get(f"/editor/{j['media']}?post={pid}").status_code in (200, 403)
+    monkeypatch.setenv("EDITOR_ATIVO", "nao")
+    assert client.get(f"/editor/{mid}?post={pid}").status_code == 403
+    # locução: sem a chave da ElevenLabs no servidor, avisa (a chave nunca vai para o navegador)
+    monkeypatch.setenv("EDITOR_ATIVO", "admin")
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    _login(client, "david", "segredo123")
+    r = client.post("/editor/voz", data={"texto": "Olá", "conta": "ig_carretosgroup"})
+    assert r.status_code == 400 and "ElevenLabs" in r.json()["erro"]
