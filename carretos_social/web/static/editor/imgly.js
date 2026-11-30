@@ -290,7 +290,7 @@
         for (let x = 1; x < W; x++) {
           const i = (y * W + x) * 4, j = i - 4;
           const a = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11, b = d[j] * 0.3 + d[j + 1] * 0.59 + d[j + 2] * 0.11;
-          if (Math.abs(a - b) > 40) e++;
+          if (Math.abs(a - b) > 50) e++;
         }
         rows.push(e / W);
       }
@@ -313,7 +313,7 @@
       }
     } catch (e) { console.info("análise do original", e && e.message); return; }
     const H = frames[0].length, rows = frames[0].map((_, y) => Math.max(...frames.map((f) => f[y] || 0)));
-    const hot = rows.map((r) => r > 0.035);
+    const hot = rows.map((r) => r > 0.045);
     if (hot.filter(Boolean).length > H * 0.5) return;   // filmagem com muito detalhe: não dá para adivinhar
     const bands = [];
     for (let y = 0; y < H; y++) {
@@ -348,13 +348,17 @@
     const p = page(), pw = engine.block.getWidth(p), ph = engine.block.getHeight(p), me = box(b);
     if (!me) return;
     const gap = Math.round(ph * 0.012);
-    const others = (engine.block.getChildren(p) || []).filter((o) => o !== b && o !== mainBlock && alive(o)
-      && !/audio|track/.test(engine.block.getType(o))).map(box).filter(Boolean).concat(busyBoxes());
+    const elems = (engine.block.getChildren(p) || []).filter((o) => o !== b && o !== mainBlock && alive(o)
+      && !/audio|track/.test(engine.block.getType(o))).map(box).filter(Boolean);
+    const others = elems.concat(busyBoxes());
+    // tapar outro elemento (texto, logótipo, abertura, legenda) pesa 10× mais do que tapar o texto do original:
+    // os elementos nunca ficam uns em cima dos outros se houver alternativa
+    const weighted = elems.map((o) => ({ ...o, k: 10 })).concat(busyBoxes().map((o) => ({ ...o, k: 1 })));
     const area = (x, y) => {
       let t = 0;
-      for (const o of others) {
+      for (const o of weighted) {
         const ix = Math.min(x + me.w, o.x + o.w) - Math.max(x, o.x), iy = Math.min(y + me.h + gap, o.y + o.h + gap) - Math.max(y - gap, o.y - gap);
-        if (ix > 0 && iy > 0) t += ix * iy;
+        if (ix > 0 && iy > 0) t += ix * iy * o.k;
       }
       return t;
     };
@@ -362,9 +366,9 @@
     const m = Math.round(pw * 0.05), xs = [Math.round(Math.max(0, (pw - me.w) / 2))];
     if (me.w < pw * 0.6) xs.push(m, Math.round(pw - me.w - m));
     const ys = [];
-    for (let f = 0.17; f <= 0.33; f += 0.02) ys.push(f);
-    for (let f = 0.64; f <= 0.84; f += 0.02) ys.push(f);
-    for (let f = 0.35; f <= 0.62; f += 0.03) ys.push(f);   // centro: só se o resto estiver ocupado
+    for (let f = 0.12; f <= 0.34; f += 0.01) ys.push(f);
+    for (let f = 0.62; f <= 0.88; f += 0.01) ys.push(f);
+    for (let f = 0.35; f <= 0.61; f += 0.02) ys.push(f);   // centro: só se o resto estiver ocupado
     let best = null, bestArea = Infinity;
     search: for (const fy of ys) {
       const y = Math.round(Math.max(0, Math.min(ph - me.h, ph * fy)));
@@ -379,7 +383,7 @@
       const y = Math.max(Math.round(ph * 0.5), Math.round((caps.length ? Math.min(...caps) : ph * 0.9) - me.h - gap));
       for (const x of xs) { const a2 = area(x, y); if (a2 < bestArea) { bestArea = a2; best = { x, y }; } }
     }
-    if (onlyIfOverlap && !overlaps(b, others)) return;
+    if (onlyIfOverlap && !overlaps(b, elems) && !(bestArea === 0 && overlaps(b, others))) return;
     if (!best) return;
     engine.block.setPositionX(b, best.x);
     engine.block.setPositionY(b, best.y);
