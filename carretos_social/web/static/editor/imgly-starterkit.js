@@ -9,14 +9,15 @@ window.ImglyStarterKit = {
   async setup(cesdk, kind) {
     const engine = cesdk.engine, ui = cesdk.ui;
     try { cesdk.resetEditor(); cesdk.setEditorCompatibilityVersion(this.COMPAT); } catch (e) { console.info("versão", e.message); }
-    this.features(cesdk, kind);
-    this.panels(ui);
-    this.navigationBar(ui);
-    this.canvas(ui);
-    this.inspectorBar(ui);
-    this.dock(cesdk);
-    if (kind === "video") this.videoTimeline(ui);
-    this.settings(engine);
+    const step = (name, fn) => { try { fn(); } catch (e) { console.warn("configuração do editor:", name, e.message); } };
+    step("funcionalidades", () => this.features(cesdk, kind));
+    step("painéis", () => this.panels(ui));
+    step("barra de cima", () => this.navigationBar(ui));
+    step("tela", () => this.canvas(ui));
+    step("inspetor", () => this.inspectorBar(ui));
+    step("dock", () => this.dock(cesdk));
+    if (kind === "video") step("linha do tempo", () => this.videoTimeline(ui));
+    step("definições", () => this.settings(engine));
     try {
       await cesdk.actions.run("editor.checkBrowserSupport", { videoDecode: kind === "video" ? "block" : "warn",
                                                               videoEncode: "warn" });
@@ -53,7 +54,13 @@ window.ImglyStarterKit = {
 
   features(cesdk, kind) {
     const rgb = { options: { picker: { colorMode: "RGB" } } };
-    cesdk.features.configure({
+    // uma funcionalidade de cada vez: uma opção que a versão não aceite não impede o editor de abrir
+    const configure = (all) => {
+      for (const [id, conf] of Object.entries(all)) {
+        try { cesdk.features.configure({ [id]: conf }); } catch (e) { console.warn("funcionalidade", id, e.message); }
+      }
+    };
+    configure({
       "ly.img.adjustment": { enabled: true }, "ly.img.animations": { enabled: kind === "video" },
       "ly.img.blendMode": { enabled: true }, "ly.img.blur": { enabled: true }, "ly.img.canvas.bar": { enabled: true },
       "ly.img.canvas.menu": { enabled: true }, "ly.img.combine": { enabled: true }, "ly.img.crop": { enabled: true },
@@ -76,11 +83,14 @@ window.ImglyStarterKit = {
       "ly.img.timing": { enabled: kind === "video" }, "ly.img.transform": { enabled: true },
       "ly.img.transitions": { enabled: kind === "video" }, "ly.img.trim": { enabled: kind === "video" },
       "ly.img.video.caption": { enabled: kind === "video" },
-      // Studio: todas as faixas à vista (o kit oficial mostra só a do elemento selecionado)
-      "ly.img.video.timeline": { enabled: kind === "video", trackVisibility: "all", settings: { trackVisibility: "all" },
-                                 options: { ruler: { enabled: false } } },
+      "ly.img.video.timeline": { enabled: kind === "video" },
       "ly.img.volume": { enabled: kind === "video" },
     });
+    if (kind === "video") {
+      // Studio: todas as faixas à vista (o kit oficial mostra só a do elemento selecionado); opções à parte e opcionais
+      configure({ "ly.img.video.timeline": { enabled: true, trackVisibility: "all" } });
+      configure({ "ly.img.video.timeline": { enabled: true, options: { ruler: { enabled: false } } } });
+    }
   },
 
   panels(ui) {
@@ -134,7 +144,7 @@ window.ImglyStarterKit = {
   },
 
   dock(cesdk) {
-    cesdk.features.configure({ "ly.img.dock": { hideLabels: false, iconSize: "large" } });
+    try { cesdk.features.configure({ "ly.img.dock": { hideLabels: false, iconSize: "large" } }); } catch (e) { console.warn("dock", e.message); }
     const lib = (key, icon, label, entries) => ({ id: "ly.img.assetLibrary.dock", key, icon, label, entries });
     cesdk.ui.setComponentOrder({ in: "ly.img.dock" }, [
       lib("ly.img.elements", "@imgly/Library", "component.library.elements",

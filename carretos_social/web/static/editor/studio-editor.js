@@ -15,6 +15,8 @@
     if (cfg.evaluation) $("ed-eval").style.display = "block";
     try {
       status("A abrir o editor…");
+      // logo de início: botões do Studio no topo da janela e o editor inteiro à vista
+      try { document.querySelector(".ed-bar").scrollIntoView({ block: "start" }); } catch (e) { /* opcional */ }
       await A.open($("ed-canvas"), cfg);
       if (!$("ed-save").disabled) status("Pronto. Edite e carregue em «Guardar como nova versão».");
       // botões do Studio no topo da janela e o editor inteiro à vista (altura = janela − barras)
