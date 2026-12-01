@@ -65,19 +65,98 @@ def exchange(code: str, redirect_uri: str) -> dict:
 
 
 def user_info(token: str) -> dict:
-    # só os campos do scope user.info.basic (pedir "username" exige user.info.profile → 401 scope_not_authorized)
-    r = request("GET", f"{API}/user/info/", params={"fields": "open_id,union_id,avatar_url,display_name"},
-                headers={"Authorization": f"Bearer {token}"}).json()
-    return (r.get("data") or {}).get("user") or {}
+    """open_id, display_name e, se a app tiver user.info.profile, o username (@). Sem essa autorização a TikTok recusa
+    o campo username: volta a pedir só os campos de user.info.basic."""
+    from .http import ApiError
+    for fields in ("open_id,union_id,avatar_url,display_name,username", "open_id,union_id,avatar_url,display_name"):
+        try:
+            r = request("GET", f"{API}/user/info/", params={"fields": fields},
+                        headers={"Authorization": f"Bearer {token}"}).json()
+        except ApiError as exc:
+            if "scope" in str(exc).lower() and "username" in fields:
+                continue
+            raise
+        if "scope" in str((r.get("error") or {}).get("code", "")).lower() and "username" in fields:
+            continue
+        return (r.get("data") or {}).get("user") or {}
+    return {}
+
+
+# ------------------------------------------------------------------ que conta autorizou (02/12/2026)
+# Com o browser em sessão noutra conta, a TikTok autoriza essa conta sem perguntar: o Studio confirma antes de gravar.
+def _norm(h: str) -> str:
+    return (h or "").strip().lstrip("@").lower()
+
+
+def tiktok_accounts() -> list[Account]:
+    from .config import accounts
+    return [a for a in accounts().values() if a.platform == "tiktok"]
+
+
+def backfill_identities(skip: str = "") -> None:
+    """Contas já ligadas sem o open_id guardado: pergunta-o à TikTok com o token delas (para comparar)."""
+    for a in tiktok_accounts():
+        if a.id == skip or not a.secret("access_token_env") or (account_overrides().get(a.id) or {}).get("tt_open_id"):
+            continue
+        try:
+            u = user_info(ensure_fresh(a))
+            if u.get("open_id"):
+                save_account_override(a.id, tt_open_id=u["open_id"], tt_username=u.get("username") or None)
+        except Exception:  # noqa: BLE001
+            continue
+
+
+def check_identity(acc: Account, user: dict) -> tuple[bool, str]:
+    """(bate certo?, @ ou nome que a TikTok devolveu). Com o username: tem de ser o @ da conta pedida. Sem ele: o
+    open_id não pode ser o de outra conta TikTok do Studio, nem diferente do que esta conta já tinha."""
+    got = user.get("username") or user.get("display_name") or "?"
+    if user.get("username"):
+        return _norm(user["username"]) == _norm(acc.handle), got
+    oid = user.get("open_id") or ""
+    for a in tiktok_accounts():
+        if a.id != acc.id and oid and (account_overrides().get(a.id) or {}).get("tt_open_id") == oid:
+            uname = (account_overrides().get(a.id) or {}).get("tt_username") or a.handle
+            return False, uname
+    own = (account_overrides().get(acc.id) or {}).get("tt_open_id")
+    if own and oid and own != oid and not (account_overrides().get(acc.id) or {}).get("tt_wrong"):
+        return False, got
+    return True, got
+
+
+def mark_duplicates() -> list[str]:
+    """Contas TikTok com o mesmo open_id: as que não batem com o @ (ou todas, se não houver @ para decidir) ficam
+    «ligada à conta errada — religar» e não enviam rascunhos até serem religadas."""
+    groups: dict[str, list[Account]] = {}
+    for a in tiktok_accounts():
+        oid = (account_overrides().get(a.id) or {}).get("tt_open_id")
+        if oid and a.secret("access_token_env"):
+            groups.setdefault(oid, []).append(a)
+    wrong = []
+    for accs in groups.values():
+        if len(accs) < 2:
+            continue
+        for a in accs:
+            uname = (account_overrides().get(a.id) or {}).get("tt_username")
+            if not uname or _norm(uname) != _norm(a.handle):
+                save_account_override(a.id, tt_wrong=True)
+                wrong.append(a.id)
+    return wrong
+
+
+def wrong_account(acc: Account) -> bool:
+    return bool((account_overrides().get(acc.id) or {}).get("tt_wrong"))
 
 
 def _expiry(seconds) -> str:
     return (datetime.now() + timedelta(seconds=int(seconds or 0))).isoformat(timespec="seconds")
 
 
-def link(acc: Account, tok: dict) -> dict[str, str]:
-    """Liga a conta com o resultado da autorização. Devolve as variáveis a guardar no .env."""
-    user = user_info(tok["access_token"])
+def link(acc: Account, tok: dict, user: dict | None = None) -> dict[str, str]:
+    """Liga a conta com o resultado da autorização (já confirmada com check_identity). Devolve as variáveis a guardar
+    no .env."""
+    user = user if user is not None else user_info(tok["access_token"])
+    save_account_override(acc.id, tt_open_id=user.get("open_id") or None, tt_username=user.get("username") or None,
+                          tt_wrong=None)
     save_account_override(acc.id, status="ligada",                  # o @ fica o de accounts.yaml
                           meta_name=user.get("display_name") or "",
                           access_expires=_expiry(tok.get("expires_in", 86400)),

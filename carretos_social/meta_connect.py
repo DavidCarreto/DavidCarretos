@@ -26,7 +26,9 @@ SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "bus
           "instagram_basic", "instagram_content_publish", "instagram_manage_insights",
           # respostas automáticas (comentários e mensagens): ver docs/GUIA_RESPOSTAS.md
           "pages_manage_metadata", "pages_manage_engagement", "pages_read_user_content", "pages_messaging",
-          "instagram_manage_comments", "instagram_manage_messages"]
+          "instagram_manage_comments", "instagram_manage_messages",
+          # métricas das Páginas na Visão: alcance e visualizações (02/12/2026)
+          "read_insights"]
 MIN_VERSION = 24
 
 
@@ -269,3 +271,35 @@ def test(acc: Account) -> tuple[bool, str]:
 
 def meta_accounts() -> list[Account]:
     return [a for a in accounts().values() if a.platform in ("instagram", "facebook_page")]
+
+
+_SCOPES_CACHE: dict = {}
+
+
+def token_scopes(token: str) -> set[str] | None:
+    """Permissões de um token (debug_token com o token da app). None se não for possível saber. Em cache 6 h."""
+    import hashlib
+    import time
+    if not token or not configured():
+        return None
+    key = hashlib.sha256(token.encode()).hexdigest()[:16]
+    hit = _SCOPES_CACHE.get(key)
+    if hit and time.time() - hit[0] < 6 * 3600:
+        return hit[1]
+    try:
+        app = f"{os.environ['META_APP_ID']}|{os.environ['META_APP_SECRET']}"
+        d = (request("GET", f"{graph()}/debug_token", retries=1,
+                     params={"input_token": token, "access_token": app}).json() or {}).get("data") or {}
+        scopes = set(d.get("scopes") or [])
+    except Exception:  # noqa: BLE001
+        return None
+    _SCOPES_CACHE[key] = (time.time(), scopes)
+    return scopes
+
+
+def missing_insights(acc: Account) -> bool:
+    """A Página está ligada com um token sem read_insights (alcance e visualizações não chegam)."""
+    if acc.platform != "facebook_page" or not acc.secret("access_token_env"):
+        return False
+    s = token_scopes(acc.secret("access_token_env"))
+    return s is not None and "read_insights" not in s

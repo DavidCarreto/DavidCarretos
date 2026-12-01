@@ -918,6 +918,8 @@ def test_linkedin_member_org_assist_and_tiktok_refresh(client, monkeypatch):
                           "refresh_expires_in": 31536000, "open_id": "o1"})
             return R({"access_token": "TT2", "refresh_token": "RF2", "expires_in": 86400, "refresh_expires_in": 31536000})
         if url.endswith("/user/info/"):
+            if "username" in kw["params"]["fields"]:                     # sem user.info.profile: a TikTok recusa
+                return R({"error": {"code": "scope_not_authorized"}})
             assert kw["params"]["fields"] == "open_id,union_id,avatar_url,display_name"   # só user.info.basic
             return R({"data": {"user": {"display_name": "Carreto Clips"}}})
         raise AssertionError(url)

@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 from ..http import ApiError, request
-from .base import PublishRequest, PublishResult, Publisher
+from .base import PublishRequest, PublishResult, Publisher, PublishStepError
 
 API = "https://open.tiktokapis.com/v2"
 CHUNK = 10 * 1024 * 1024
@@ -38,7 +38,10 @@ class TikTokPublisher(Publisher):
     """Envia para os rascunhos da app TikTok (nunca publica em público)."""
 
     def publish(self, req: PublishRequest) -> PublishResult:
-        from ..tiktok_connect import ensure_fresh
+        from ..tiktok_connect import ensure_fresh, wrong_account
+        if wrong_account(req.account):
+            raise PublishStepError("preparar", RuntimeError(
+                f"{req.account.name} está ligada à conta errada do TikTok — volte a ligá-la em Contas (nada enviado)"))
         try:
             token = ensure_fresh(req.account)          # o token da TikTok dura 24 h: renova-se sozinho
             self.h = {"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8"}

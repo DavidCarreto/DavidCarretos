@@ -1085,8 +1085,12 @@ def accounts_page(request: Request, msg: str = "", erro: str = ""):
     from .. import tiktok_connect as tc
     from .. import health
     from ..analytics.analyzer import sync_status as _mst
-    from ..tiktok_connect import missing_metric_scopes as _ttmiss
+    from ..tiktok_connect import mark_duplicates as _ttdup, missing_metric_scopes as _ttmiss, wrong_account as _ttwrong
+    _ttdup()
+    _fbmiss = {a.id for a in accounts().values() if a.platform == "facebook_page" and a.has_credentials and mc.missing_insights(a)}
     return _render(request, "accounts.html", {"rows": rows, "found": found, "configured": mc.configured(),
+                                              "fb_insights_missing": _fbmiss,
+                                              "tt_wrong": {a.id for a in accounts().values() if a.platform == "tiktok" and _ttwrong(a)},
                                               "mstatus": _mst(), "tt_missing": {a.id: _ttmiss(a.id) for a in accounts().values()
                                                                                 if a.platform == "tiktok" and _ttmiss(a.id)},
                                               "voices": __import__("carretos_social.media.voice", fromlist=["x"]).choices(),
@@ -1470,12 +1474,22 @@ def tiktok_callback(request: Request, code: str = "", state: str = "", error: st
         return RedirectResponse("/contas?erro=Pedido+expirado:+carregue+outra+vez+em+Ligar+esta+conta", 303)
     acc = accounts()[conta]
     try:
-        envfile.set_env(tc.link(acc, tc.exchange(code, _base_url(request) + "/contas/tiktok/callback")), root=ROOT)
+        tok = tc.exchange(code, _base_url(request) + "/contas/tiktok/callback")
+        user = tc.user_info(tok["access_token"])
+        tc.backfill_identities(skip=acc.id)
+        ok, got = tc.check_identity(acc, user)
+        if not ok:                                   # NÃO grava o token numa conta errada
+            r = RedirectResponse(f"/contas?erro={quote(f'O TikTok autorizou @{got.lstrip(chr(64))}, não @{acc.handle}. Mude de conta em tiktok.com e tente outra vez.')}", 303)
+            r.delete_cookie("tt_state")
+            return r
+        envfile.set_env(tc.link(acc, tok, user), root=ROOT)
+        tc.mark_duplicates()
     except Exception as exc:  # noqa: BLE001
         log.exception("tiktok callback")
-        return RedirectResponse(f"/contas?erro={quote('Não foi possível ligar ' + acc.name + ': ' + str(exc))}", 303)
-    handle = accounts()[conta].handle
-    r = RedirectResponse(f"/contas?msg={quote(acc.name + ' ligada (@' + handle + ').')}", 303)
+        from ..redact import redact
+        return RedirectResponse(f"/contas?erro={quote('Não foi possível ligar ' + acc.name + ': ' + redact(str(exc))[:300])}", 303)
+    who = ("@" + user["username"].lstrip("@")) if user.get("username") else f"«{user.get('display_name') or '?'}»"
+    r = RedirectResponse(f"/contas?msg={quote(acc.name + ' ligada (' + who + ', confirmado pelo TikTok).')}", 303)
     r.delete_cookie("tt_state")
     return r
 

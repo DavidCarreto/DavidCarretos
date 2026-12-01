@@ -159,7 +159,11 @@ def _fb_permission_error(exc: Exception) -> str | None:
     return None
 
 
+FB_RELINK_INSIGHTS = "Volte a ligar o Facebook em Contas para dar a permissão read_insights"
+
+
 def _fb_insights(post_id: str, token: str) -> dict:
+    """{métrica: valor}; «_perm»: True se a Meta recusou por falta de permissão (read_insights)."""
     out = {}
     for metric in ("post_impressions_unique", "post_clicks", "post_video_views"):
         try:                                         # uma a uma: as descontinuadas dão erro e são ignoradas
@@ -167,7 +171,11 @@ def _fb_insights(post_id: str, token: str) -> dict:
                            params={"metric": metric, "access_token": token}).json().get("data", [])
             for d in data:
                 out[d["name"]] = (d.get("values") or [{}])[0].get("value", 0) or 0
-        except (ApiError, KeyError, IndexError, ValueError):
+        except ApiError as exc:
+            if _fb_permission_error(exc):
+                out["_perm"] = True
+            continue
+        except (KeyError, IndexError, ValueError):
             continue
     return out
 
@@ -203,12 +211,13 @@ def fetch_facebook_page(acc: Account, limit: int = 50) -> dict:
         if perm:
             raise NotConfigured(FB_PERMISSION_HELP.format(perm=perm)) from exc
         raise
-    posts = []
+    posts, perm_missing = [], False
     for p in items:
         st = str(p.get("status_type") or "")
         link = str(p.get("permalink_url") or "")
         fmt = "reel" if "/reel" in link else "video" if "video" in st else "image" if "photo" in st else "text"
         ins = _fb_insights(p["id"], token)
+        perm_missing = perm_missing or bool(ins.get("_perm"))
         views = ins.get("post_video_views") or (_fb_video_views(p["id"], token) if fmt in ("video", "reel") else 0)
         reach = ins.get("post_impressions_unique", 0)
         posts.append({
@@ -218,7 +227,10 @@ def fetch_facebook_page(acc: Account, limit: int = 50) -> dict:
             "comments": ((p.get("comments") or {}).get("summary") or {}).get("total_count", 0) or 0,
             "shares": (p.get("shares") or {}).get("count", 0) or 0, "saves": 0,
         })
-    return {"followers": page.get("followers_count") or page.get("fan_count"), "posts": posts}
+    out = {"followers": page.get("followers_count") or page.get("fan_count"), "posts": posts}
+    if perm_missing and not any(x["reach"] for x in posts):
+        out["note"] = FB_RELINK_INSIGHTS          # reações/comentários/partilhas lidos; alcance e visualizações não
+    return out
 
 
 # ---------------------------------------------------------------- LinkedIn
