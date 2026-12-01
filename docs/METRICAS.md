@@ -14,7 +14,10 @@ mostram o motivo.
 
 ## TikTok · passos do David
 1. developers.tiktok.com → Manage apps → app do Carretos Studio (a dos rascunhos).
-2. Products/Scopes: acrescentar **user.info.stats** e **video.list** (manter user.info.basic e video.upload; NÃO video.publish).
-3. Submeter para revisão com a justificação: «Mostrar ao dono da conta as métricas dos seus próprios vídeos num painel interno».
+2. Products/Scopes: acrescentar **user.info.stats**, **video.list** e **user.info.profile** (manter user.info.basic e
+   video.upload; NÃO video.publish).
+3. Submeter para revisão com as justificações: user.info.stats e video.list — «Mostrar ao dono da conta as métricas dos
+   seus próprios vídeos num painel interno»; user.info.profile — «Confirmar, ao ligar a conta, que o @ autorizado é a
+   conta pretendida (evitar ligar a conta errada quando o navegador tem outra sessão aberta)».
 4. Depois de aprovado: Studio → Contas → TikTok Carretos Group → voltar a ligar.
 Até à aprovação, se for preciso voltar a ligar o TikTok (rascunhos), pôr ⚙ `TIKTOK_SEM_METRICAS` = sim.

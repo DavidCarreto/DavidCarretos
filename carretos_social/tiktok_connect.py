@@ -21,13 +21,15 @@ TOKEN = "https://open.tiktokapis.com/v2/oauth/token/"
 API = "https://open.tiktokapis.com/v2"
 # sem video.publish: só rascunhos (a TikTok não aprova o Direct Post). user.info.stats + video.list: métricas na Visão
 # (precisam de aprovação na app em developers.tiktok.com; até lá ⚙ TIKTOK_SEM_METRICAS=sim deixa ligar só com rascunhos)
-SCOPES = ["user.info.basic", "video.upload", "user.info.stats", "video.list"]
+# user.info.profile: o @ (username) da conta que autorizou, para confirmar que é a conta pedida (02/12/2026)
+SCOPES = ["user.info.basic", "video.upload", "user.info.stats", "video.list", "user.info.profile"]
 METRIC_SCOPES = ("user.info.stats", "video.list")
+REVIEW_SCOPES = ("user.info.stats", "video.list", "user.info.profile")    # precisam de aprovação da TikTok
 
 
 def requested_scopes() -> list[str]:
     if os.environ.get("TIKTOK_SEM_METRICAS", "").strip().lower() in ("sim", "s", "1", "true", "yes"):
-        return [s for s in SCOPES if s not in METRIC_SCOPES]
+        return [s for s in SCOPES if s not in REVIEW_SCOPES]
     return SCOPES
 
 

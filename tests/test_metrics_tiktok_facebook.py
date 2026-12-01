@@ -66,6 +66,7 @@ def test_tiktok_login_asks_metric_scopes_unless_disabled(monkeypatch):
     assert "video.publish" not in tiktok_connect.login_url("https://x/cb", "s")
     monkeypatch.setenv("TIKTOK_SEM_METRICAS", "sim")
     assert "user.info.stats" not in tiktok_connect.login_url("https://x/cb", "s")
+    assert "user.info.profile" not in tiktok_connect.login_url("https://x/cb", "s")
 
 
 def test_facebook_page_metrics(monkeypatch):

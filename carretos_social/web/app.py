@@ -2762,7 +2762,7 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("CANDIDATURAS_EMAIL", "Respostas · email para candidaturas de emprego (público; rh@carretos.pt por omissão)", False),
     ("PARCERIAS_EMAIL_PUBLICO", "Respostas · email para parcerias (público; davidcarreto@carretos.pt por omissão)", False),
     ("PARCERIAS_AVISOS_EMAILS", "Respostas · avisos de parcerias por email (separados por vírgula; davidcarreto@carretos.pt e marcia.palmeirao@carretos.pt por omissão)", False),
-    ("TIKTOK_SEM_METRICAS", "TikTok · ligar só com rascunhos, sem as autorizações de métricas (sim enquanto a TikTok não as aprovar)", False),
+    ("TIKTOK_SEM_METRICAS", "TikTok · ligar só com rascunhos, sem as autorizações novas (métricas e @) — sim enquanto a TikTok não as aprovar", False),
     ("TTB_APP_ID", "TikTok for Business · App ID (app dos comentários, separada da dos rascunhos)", False),
     ("TTB_APP_SECRET", "TikTok for Business · App Secret", True),
     ("POUCOS_CANAIS_TEXTO", "Poucos canais · texto da 1.ª mensagem privada ({link} = link do WhatsApp da conta e canal; vazio = texto aprovado)", False),
