@@ -9,7 +9,7 @@ mostram o motivo.
 | Instagram | `fetch_instagram` | já a funcionar |
 | YouTube | `fetch_youtube` | já a funcionar |
 | LinkedIn (empresa) | `fetch_linkedin` | já a funcionar |
-| **Páginas de Facebook** | `fetch_facebook_page` | token de Página com `pages_read_engagement` e `read_insights` (alcance/visualizações). Métricas descontinuadas pela Meta são ignoradas. |
+| **Páginas de Facebook** | `fetch_facebook_page` | token de Página com `pages_read_engagement` e `read_insights`. Alcance = `post_total_media_view_unique`, visualizações = `post_media_view` (as de impressões foram descontinuadas pela Meta); vídeos/reels por `video_insights`. Sem alcance: «n/d (Meta)». Seguidores: `followers_count` → `fan_count` → `page_follows`. |
 | **TikTok** | `fetch_tiktok` (Display API v2, paginado até ~60 vídeos dos últimos 12 meses) | autorizações `user.info.stats` e `video.list` aprovadas na app do Studio em developers.tiktok.com e a conta voltar a ser ligada |
 
 ## TikTok · passos do David
@@ -21,3 +21,5 @@ mostram o motivo.
    conta pretendida (evitar ligar a conta errada quando o navegador tem outra sessão aberta)».
 4. Depois de aprovado: Studio → Contas → TikTok Carretos Group → voltar a ligar.
 Até à aprovação, se for preciso voltar a ligar o TikTok (rascunhos), pôr ⚙ `TIKTOK_SEM_METRICAS` = sim.
+
+Taxa de interação (todas as redes): (gostos/reações + comentários + partilhas + guardados) ÷ alcance; sem alcance, ÷ seguidores. A tabela indica a base usada.

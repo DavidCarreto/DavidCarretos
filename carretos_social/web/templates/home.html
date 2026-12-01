@@ -24,9 +24,9 @@
  {% for r in compare %}{% set a = accounts()[r.account_id] %}{% set st = mstatus.get(r.account_id) or {} %}
  <tr><td style="text-align:left">{{ net_name(a.name, a.platform) }}</td>
   {% if r.posts %}<td>{{ '{:,}'.format(r.followers).replace(',', ' ') if r.followers is not none else '—' }}</td>
-   <td>{{ '{:,}'.format(r.tot_views).replace(',', ' ') }}</td><td>{{ '{:,}'.format(r.tot_reach).replace(',', ' ') if r.tot_reach else '—' }}</td>
+   <td>{{ '{:,}'.format(r.tot_views).replace(',', ' ') }}</td><td>{{ '{:,}'.format(r.tot_reach).replace(',', ' ') if r.tot_reach else ('n/d (Meta)' if a.platform == 'facebook_page' else '—') }}</td>
    <td>{{ r.tot_likes }}</td><td>{{ r.tot_comments }}</td><td>{{ r.tot_shares }}</td>
-   <td>{{ (r.interaction_pct|string + '%') if r.interaction_pct is not none else '—' }}{% if '⚠' in (st.msg or '') %}<br><span class="muted" style="font-size:11px">{{ st.msg.split('⚠', 1)[1] }}</span>{% endif %}</td>
+   <td>{{ (r.interaction_pct|string + '%') if r.interaction_pct is not none else '—' }}{% if r.interaction_base %}<br><span class="muted" style="font-size:11px">÷ {{ r.interaction_base }}</span>{% endif %}{% if '⚠' in (st.msg or '') %}<br><span class="muted" style="font-size:11px">{{ st.msg.split('⚠', 1)[1] }}</span>{% endif %}</td>
   {% elif st and not st.ok %}<td colspan="7" style="text-align:left" class="muted">{{ st.msg }}</td>
   {% elif r.followers is not none %}<td>{{ '{:,}'.format(r.followers).replace(',', ' ') }}</td><td colspan="6" class="muted" style="text-align:left">sem publicações neste período</td>
   {% else %}<td colspan="7" class="muted" style="text-align:left">{{ 'por ligar' if not a.connected else 'ainda sem recolha' }}</td>{% endif %}

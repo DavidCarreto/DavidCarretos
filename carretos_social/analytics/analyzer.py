@@ -145,13 +145,16 @@ def summary(conn, account_id: str, days: int = 30) -> dict:
         "SELECT day, followers FROM account_stats WHERE account_id=? ORDER BY day", (account_id,)).fetchall()
     growth = (followers[-1]["followers"] - followers[0]["followers"]) if len(followers) > 1 else None
     tot = {k: sum(int(r[k] or 0) for r in recent) for k in ("views", "reach", "likes", "comments", "shares", "saves")}
-    base = tot["reach"] or tot["views"]
+    last_f = followers[-1]["followers"] if followers else None
+    # taxa de interação igual em todas as redes: interações ÷ alcance; sem alcance, interações ÷ seguidores
+    base, base_name = (tot["reach"], "alcance") if tot["reach"] else ((last_f or 0), "seguidores")
     return {
         "followers": followers[-1]["followers"] if followers else None,
         "tot_views": tot["views"], "tot_reach": tot["reach"], "tot_likes": tot["likes"],
         "tot_comments": tot["comments"], "tot_shares": tot["shares"],
         # taxa de interação simples: (gostos/reações + comentários + partilhas + guardados) / alcance (ou visualizações)
         "interaction_pct": round((tot["likes"] + tot["comments"] + tot["shares"] + tot["saves"]) / base * 100, 2) if base else None,
+        "interaction_base": base_name if base else "",
         "account_id": account_id,
         "posts": len(recent),
         "avg_views": avg("views"),

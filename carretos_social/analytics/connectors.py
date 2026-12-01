@@ -165,7 +165,10 @@ FB_RELINK_INSIGHTS = "Volte a ligar o Facebook em Contas para dar a permissão r
 def _fb_insights(post_id: str, token: str) -> dict:
     """{métrica: valor}; «_perm»: True se a Meta recusou por falta de permissão (read_insights)."""
     out = {}
-    for metric in ("post_impressions_unique", "post_clicks", "post_video_views"):
+    # Meta (v24/v25): as métricas de impressões foram descontinuadas; o alcance passou a «quem viu» =
+    # post_total_media_view_unique e as visualizações a post_media_view. As antigas ficam como último recurso.
+    for metric in ("post_total_media_view_unique", "post_media_view", "post_impressions_unique", "post_clicks",
+                   "post_video_views"):
         try:                                         # uma a uma: as descontinuadas dão erro e são ignoradas
             data = request("GET", f"{GRAPH}/{post_id}/insights", retries=1,
                            params={"metric": metric, "access_token": token}).json().get("data", [])
@@ -176,6 +179,32 @@ def _fb_insights(post_id: str, token: str) -> dict:
                 out["_perm"] = True
             continue
         except (KeyError, IndexError, ValueError):
+            continue
+    return out
+
+
+def _fb_video(post_id: str, token: str) -> dict:
+    """Vídeos/reels: /video_insights do vídeo → {views, reach} (o que a Meta der; o resto fica 0)."""
+    out = {"views": 0, "reach": 0}
+    try:
+        att = request("GET", f"{GRAPH}/{post_id}", retries=1, params={
+            "fields": "attachments{media_type,target}", "access_token": token}).json()
+        vid = next((a.get("target", {}).get("id") for a in (att.get("attachments") or {}).get("data", [])
+                    if "video" in str(a.get("media_type", "")).lower()), None)
+    except (ApiError, ValueError, TypeError):
+        return out
+    if not vid:
+        return out
+    for metric, key in (("total_video_views", "views"), ("blue_reels_play_count", "views"),
+                        ("total_video_views_unique", "reach"), ("post_total_media_view_unique", "reach"),
+                        ("post_impressions_unique", "reach")):
+        if out[key]:
+            continue
+        try:
+            data = request("GET", f"{GRAPH}/{vid}/video_insights", retries=1, params={
+                "metric": metric, "access_token": token}).json().get("data", [])
+            out[key] = int(((data[0].get("values") or [{}])[0].get("value")) or 0) if data else 0
+        except (ApiError, KeyError, IndexError, ValueError, TypeError):
             continue
     return out
 
@@ -218,8 +247,11 @@ def fetch_facebook_page(acc: Account, limit: int = 50) -> dict:
         fmt = "reel" if "/reel" in link else "video" if "video" in st else "image" if "photo" in st else "text"
         ins = _fb_insights(p["id"], token)
         perm_missing = perm_missing or bool(ins.get("_perm"))
-        views = ins.get("post_video_views") or (_fb_video_views(p["id"], token) if fmt in ("video", "reel") else 0)
-        reach = ins.get("post_impressions_unique", 0)
+        reach = ins.get("post_total_media_view_unique") or ins.get("post_impressions_unique") or 0
+        views = ins.get("post_media_view") or ins.get("post_video_views") or 0
+        if fmt in ("video", "reel") and (not views or not reach):
+            v = _fb_video(p["id"], token)
+            views, reach = views or v["views"], reach or v["reach"]
         posts.append({
             "remote_id": p["id"], "published_at": p.get("created_time", ""), "format": fmt,
             "caption": p.get("message", "") or "", "views": views or reach, "reach": reach,
@@ -227,10 +259,29 @@ def fetch_facebook_page(acc: Account, limit: int = 50) -> dict:
             "comments": ((p.get("comments") or {}).get("summary") or {}).get("total_count", 0) or 0,
             "shares": (p.get("shares") or {}).get("count", 0) or 0, "saves": 0,
         })
-    out = {"followers": page.get("followers_count") or page.get("fan_count"), "posts": posts}
+    out = {"followers": _fb_followers(page_id, token, page), "posts": posts}
     if perm_missing and not any(x["reach"] for x in posts):
         out["note"] = FB_RELINK_INSIGHTS          # reações/comentários/partilhas lidos; alcance e visualizações não
+    elif posts and not any(x["reach"] for x in posts):
+        out["note"] = "alcance n/d (Meta): a Meta não devolveu o alcance destas publicações"
     return out
+
+
+def _fb_followers(page_id: str, token: str, page: dict) -> int | None:
+    """followers_count; se vier vazio, fan_count; por fim as estatísticas da Página (page_follows / page_fans)."""
+    for k in ("followers_count", "fan_count"):
+        if page.get(k):
+            return int(page[k])
+    for metric in ("page_follows", "page_fans"):
+        try:
+            data = request("GET", f"{GRAPH}/{page_id}/insights", retries=1, params={
+                "metric": metric, "period": "day", "access_token": token}).json().get("data", [])
+            vals = (data[0].get("values") or []) if data else []
+            if vals and vals[-1].get("value"):
+                return int(vals[-1]["value"])
+        except (ApiError, KeyError, IndexError, ValueError, TypeError):
+            continue
+    return None
 
 
 # ---------------------------------------------------------------- LinkedIn

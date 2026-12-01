@@ -158,3 +158,55 @@ def test_home_comparison_and_refresh(monkeypatch, tmp_path):
     assert "Comparação entre redes" in page and "Atualizar agora" in page and "Volte a ligar o TikTok" in page
     assert "Atualizado agora mesmo" in page
     assert cl.get("/contas").status_code == 200
+
+
+def test_facebook_new_reach_metric_followers_fallback_and_base(monkeypatch):
+    from carretos_social.analytics import analyzer, connectors as c
+    from carretos_social.config import accounts
+    from carretos_social.db import connect
+    from carretos_social.http import ApiError
+    monkeypatch.setenv("FB_DAVIDPAGINA_PAGE_TOKEN", "t")
+    monkeypatch.setenv("FB_DAVIDPAGINA_PAGE_ID", "DP")
+    acc = accounts()["fb_davidpagina"]
+    assert acc.credentials["page_id_env"] == "FB_DAVIDPAGINA_PAGE_ID"
+
+    def fake(method, url, retries=3, **kw):
+        m = (kw.get("params") or {}).get("metric")
+        if url.endswith("/DP"):
+            return R({"name": "David Carreto Especialista Mercedes"})                    # sem followers_count/fan_count
+        if url.endswith("/DP/insights"):
+            if m == "page_follows":
+                return R({"data": [{"name": "page_follows", "values": [{"value": 1500}, {"value": 1510}]}]})
+            raise ApiError("400 invalid metric")
+        if url.endswith("/DP/published_posts"):
+            return R({"data": [{"id": "DP_1", "created_time": "2026-11-29T10:00:00+0000", "status_type": "added_photos",
+                                "reactions": {"summary": {"total_count": 40}}, "comments": {"summary": {"total_count": 5}},
+                                "shares": {"count": 5}}]})
+        if url.endswith("/DP_1/insights"):
+            if m == "post_impressions_unique":
+                raise ApiError("400 (#100) The value must be a valid insights metric")      # descontinuada
+            if m == "post_total_media_view_unique":
+                return R({"data": [{"name": m, "values": [{"value": 400}]}]})
+            if m == "post_media_view":
+                return R({"data": [{"name": m, "values": [{"value": 900}]}]})
+            return R({"data": []})
+        raise AssertionError(url)
+    monkeypatch.setattr(c, "request", fake)
+    out = c.fetch_facebook_page(acc)
+    assert out["followers"] == 1510 and out["posts"][0]["reach"] == 400 and out["posts"][0]["views"] == 900
+    assert "note" not in out
+    # taxa: interações ÷ alcance (50/400 = 12,5%), não ÷ visualizações
+    monkeypatch.setattr(c, "fetch", lambda a: out)
+    with connect() as conn:
+        analyzer.sync(conn, ["fb_davidpagina"])
+        s = analyzer.summary(conn, "fb_davidpagina", 3650)
+    assert s["interaction_pct"] == 12.5 and s["interaction_base"] == "alcance"
+    # sem alcance: ÷ seguidores, e a nota «alcance n/d (Meta)»
+    for p in out["posts"]:
+        p["reach"] = 0
+    out2 = {"followers": 1000, "posts": out["posts"], "note": "alcance n/d (Meta)"}
+    monkeypatch.setattr(c, "fetch", lambda a: out2)
+    with connect() as conn:
+        res = analyzer.sync(conn, ["fb_davidpagina"])
+        s = analyzer.summary(conn, "fb_davidpagina", 3650)
+    assert s["interaction_base"] == "seguidores" and s["interaction_pct"] == 5.0 and "alcance n/d" in res["fb_davidpagina"]
