@@ -2886,12 +2886,16 @@ async def config_save(request: Request):
         value = str(form.get(key, "")).strip()
         if key == "SMTP_PASSWORD":
             value = value.replace(" ", "")                    # o Gmail mostra-a em blocos de 4 com espaços
+        multiline = key in ("POUCOS_CANAIS_TEXTO", "POUCOS_CANAIS_COMENTARIO")
+        if multiline:
+            value = value.replace("\r\n", "\n").replace("\r", "\n")
         if not value:
             continue                                         # vazio = manter o valor atual
         if _bad_key(key, value):
             rejected.append(key)                              # formato errado: não guarda
             continue
-        updates[key] = value
+        # o .env é uma linha por variável: as quebras de linha ficam como «\n» e voltam a ser quebras ao ler
+        updates[key] = value.replace("\n", "\\n") if multiline else value
     from .. import envfile
     envfile.set_env(updates, root=ROOT)
     if "TELEGRAM_BOT_TOKEN" in updates:

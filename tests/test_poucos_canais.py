@@ -33,9 +33,9 @@ def test_first_message_text_per_account():
     from carretos_social import poucos_canais as pc
     from carretos_social.config import accounts
     t = pc.first_message_text(accounts()["fb_carretoclips"])
-    assert t.startswith("Olá! Obrigado pela mensagem 🙂 Para preço da revisão, orçamentos e marcações")
-    assert "o nosso WhatsApp responde de imediato às suas questões: https://wa.me/351211454646?text=Ol%C3%A1!%20Venho%20do%20Facebook%20da%20Carreto%20Clips\n" in t
-    assert "Se for outro assunto" not in t and t.endswith("É no WhatsApp que tratamos e acompanhamos o seu pedido.")
+    assert t.startswith("Olá! Obrigado pela mensagem 🙂\n\nPara saber o preço da revisão")
+    assert "👉 https://wa.me/351211454646?text=Ol%C3%A1!%20Venho%20do%20Facebook%20da%20Carreto%20Clips\n\n" in t
+    assert "Se for outro assunto" not in t and t.endswith("acompanhamos o seu pedido.\nCARRETO CLIPS")
     assert "Venho%20do%20Instagram%20da%20AURON" in pc.first_message_text(accounts()["ig_auron"])
     assert "Venho%20do%20TikTok%20da%20Carretos%20Group" in pc.first_message_text(accounts()["tt_carretosgroup"])
     assert not pc.in_rule(accounts()["ig_davidcarreto"]) and not pc.in_rule(accounts()["fb_davidpagina"])
@@ -167,7 +167,7 @@ def test_short_whatsapp_links(monkeypatch):
     from carretos_social.config import accounts
     monkeypatch.setenv("WA_LINK_FB_AURON", "https://wa.me/message/ABC123")
     t = pc.first_message_text(accounts()["fb_auron"])
-    assert "às suas questões: https://wa.me/message/ABC123\n" in t and "?text=" not in t
+    assert "👉 https://wa.me/message/ABC123\n" in t and "?text=" not in t
     assert "?text=Ol%C3%A1!%20Venho%20do%20Instagram%20da%20AURON" in pc.first_message_text(accounts()["ig_auron"])
     assert pc.whatsapp_for_comment(accounts()["fb_auron"]) == "https://wa.me/message/ABC123"
 
@@ -197,3 +197,40 @@ def test_repeat_first_message_after_24h(rule, monkeypatch):
     assert _row(e)["status"] == "aviso"
     s = inbox.simulate(accounts()["fb_auron"], "message", "olá", "J", "repetir")
     assert "resposta fixa" in s["action"] and "2 dias ou mais depois da última" in s["why"]
+
+
+def test_new_default_text_and_multiline_config(client_admin=None):
+    from carretos_social import poucos_canais as pc
+    from carretos_social.config import accounts
+    t = pc.first_message_text(accounts()["fb_carretosgroup"])
+    assert t.startswith("Olá! Obrigado pela mensagem 🙂\n\nPara saber o preço da revisão, pedir orçamento ou marcar, "
+                        "fale connosco no WhatsApp 211 45 46 46. Tem resposta na hora, a qualquer hora ⚡\n\n👉 https://wa.me/")
+    assert t.endswith("\n\nÉ por lá que tratamos e acompanhamos o seu pedido.\nCARRETOS GROUP")
+    assert pc.first_message_text(accounts()["fb_auron"]).endswith("\nAURON")          # a AURON nunca assina Carretos Group
+
+
+def test_multiline_text_saved_in_config(monkeypatch, tmp_path):
+    import sys
+    sys.path.insert(0, "tests")
+    from test_users import _login, _setup_admin
+    from fastapi.testclient import TestClient
+    import carretos_social.web.app as app_mod
+    monkeypatch.setenv("SETUP_CODE", "codigo-teste")
+    monkeypatch.setenv("DICTATION_PRELOAD", "0")
+    monkeypatch.setattr(app_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(app_mod, "ROOT", tmp_path)
+    monkeypatch.setattr(app_mod.jobs, "start_worker", lambda: None)
+    c = TestClient(app_mod.app)
+    _setup_admin(c)
+    _login(c, "david", "segredo123")
+    text = "Olá! Linha 1\r\n\r\n👉 {link}\r\nFim do texto com mais de quarenta caracteres."
+    c.post("/configurar", data={"POUCOS_CANAIS_TEXTO": text})
+    env = (tmp_path / ".env").read_text(encoding="utf-8")
+    line = [ln for ln in env.splitlines() if ln.startswith("POUCOS_CANAIS_TEXTO=")][0]
+    assert "\\n" in line and "\r" not in line                                           # uma só linha no .env
+    from carretos_social import poucos_canais as pc
+    from carretos_social.config import accounts
+    out = pc.first_message_text(accounts()["fb_carretosgroup"])
+    assert out.startswith("Olá! Linha 1\n\n👉 https://wa.me/") and out.endswith("\nFim do texto com mais de quarenta caracteres.")
+    page = c.get("/configurar").text
+    assert "<textarea name=\"POUCOS_CANAIS_TEXTO\"" in page and "Olá! Linha 1\n\n👉 {link}" in page

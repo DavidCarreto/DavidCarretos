@@ -23,9 +23,14 @@ from .config import Account
 
 WHATSAPP_NUMBER = "351211454646"
 # texto aprovado pelo David a 01/12/2026: muda só a rede e a conta no link
-DEFAULT_TEXT = ("Olá! Obrigado pela mensagem 🙂 Para preço da revisão, orçamentos e marcações, o nosso WhatsApp responde de "
-                "imediato às suas questões: {link}\n"
-                "É no WhatsApp que tratamos e acompanhamos o seu pedido.")
+# texto aprovado pelo David a 01/12/2026 ({link} = link do WhatsApp da conta e canal; {marca} = CARRETOS GROUP, AURON
+# ou CARRETO CLIPS, para a AURON nunca assinar como Carretos Group)
+DEFAULT_TEXT = ("Olá! Obrigado pela mensagem 🙂\n\n"
+                "Para saber o preço da revisão, pedir orçamento ou marcar, fale connosco no WhatsApp 211 45 46 46. "
+                "Tem resposta na hora, a qualquer hora ⚡\n\n"
+                "👉 {link}\n\n"
+                "É por lá que tratamos e acompanhamos o seu pedido.\n"
+                "{marca}")
 # Links curtos oficiais do WhatsApp Business (wa.me/message/…), um por conta e canal, criados no WhatsApp Manager com a
 # mensagem pré-escrita «Olá! Venho do <Rede> da <Conta>»: o cliente vê um link limpo e o WhatsApp sabe de onde vem.
 # Enquanto não estiverem no ⚙, usa-se o link wa.me com a mensagem pré-escrita no próprio endereço.
@@ -115,8 +120,12 @@ def replace_pending_dm_proposals() -> int:
 
 
 # ------------------------------------------------------------------ textos (⚙ Configurar)
+MULTILINE = ("POUCOS_CANAIS_TEXTO", "POUCOS_CANAIS_COMENTARIO")
+
+
 def _template(env: str, default: str) -> str:
-    return (os.environ.get(env, "") or "").strip() or default
+    """Texto do ⚙ (as quebras de linha ficam guardadas no .env como «\\n» e voltam a ser quebras aqui)."""
+    return (os.environ.get(env, "") or "").strip().replace("\\n", "\n") or default
 
 
 def link_env(acc_id: str) -> str:
@@ -137,6 +146,7 @@ def whatsapp_link(acc: Account) -> str:
 def first_message_text(acc: Account) -> str:
     """Texto fixo da 1.ª mensagem privada desta conta, com o link do WhatsApp desta conta e canal."""
     t = _template("POUCOS_CANAIS_TEXTO", DEFAULT_TEXT)
+    t = t.replace("{marca}", brand(acc).upper())
     if "{link}" in t:
         return t.replace("{link}", whatsapp_link(acc))
     return t.replace("{rede}", quote(network(acc))).replace("{conta}", quote(brand(acc)))   # textos antigos no ⚙

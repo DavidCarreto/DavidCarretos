@@ -22,10 +22,13 @@ Os outros campos foram guardados.</div>{% endif %}
  <label>Palavra-passe do administrador (utilizador: <b>david</b>)</label><input type="password" name="admin_password" autocomplete="new-password" minlength="8" required>
  <label>Email do administrador (para recuperar a palavra-passe)</label><input type="email" name="admin_email" required autocomplete="off">{% endif %}
  {% for k, label, secret, has, value in fields %}
- <label>{{ label }} {% if has %}<span class="gold">✓ definida</span>{% if value %} <span class="muted" style="font-weight:normal">· atual: <code style="user-select:all">{{ value }}</code></span>{% endif %}{% else %}<span class="muted">(vazia)</span>{% endif %}</label>
+ <label>{{ label }} {% if has %}<span class="gold">✓ definida</span>{% if value and k not in ('POUCOS_CANAIS_TEXTO', 'POUCOS_CANAIS_COMENTARIO') %} <span class="muted" style="font-weight:normal">· atual: <code style="user-select:all">{{ value }}</code></span>{% endif %}{% else %}<span class="muted">(vazia)</span>{% endif %}</label>
+ {% if k in ('POUCOS_CANAIS_TEXTO', 'POUCOS_CANAIS_COMENTARIO') %}
+ <textarea name="{{ k }}" rows="9" spellcheck="true" placeholder="Vazio = texto aprovado. Pode usar várias linhas.">{{ value|replace('\\n', '\n') }}</textarea>
+ {% else %}
  <input type="{{ 'password' if secret else 'text' }}" name="{{ k }}" placeholder="{{ 'deixa vazio para manter' if has else '' }}"
   autocomplete="{{ 'new-password' if secret else 'off' }}" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore
->
+>{% endif %}
  {% endfor %}
  <p><button class="btn gold" style="width:100%">Guardar</button></p>
 </form>
