@@ -17,7 +17,7 @@ também com o WhatsApp. **Tudo o resto avisa no Telegram.** As contas pessoais d
 ## Mensagens privadas
 | Canal | Com a regra ligada |
 |---|---|
-| Messenger | 1.ª mensagem da conversa (ou após 7 dias sem mensagens dessa pessoa), também só com fotos/anexos/autocolante/partilha: o Studio envia o texto fixo, **sem IA e sem aprovação**, e avisa sem som. Depois: **só aviso** (toca) com nome, conta, texto/anexos e botão «Abrir a conversa». |
+| Messenger | 1.ª mensagem da conversa, ou 24 h ou mais depois da última mensagem dessa pessoa (⚙ `POUCOS_CANAIS_HORAS`), também só com fotos/anexos/autocolante/partilha: o Studio envia o texto fixo, **sem IA e sem aprovação**, e avisa sem som. Depois: **só aviso** (toca) com nome, conta, texto/anexos e botão «Abrir a conversa». |
 | Instagram Direct | A 1.ª mensagem é respondida pela **regra automática do Business Suite** (ligada desde 01/12/2026 só no Instagram, nas 3 contas). O Studio **não envia nada** (não duplicar): regista e avisa. |
 | TikTok | Mensagem automática só na app (o David liga à mão). API de mensagens indisponível na UE. |
 | LinkedIn | Sem resposta automática possível pela API: aviso no Telegram a partir dos emails do LinkedIn (lembrete às 24 h). |

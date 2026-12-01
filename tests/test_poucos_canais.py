@@ -170,3 +170,30 @@ def test_short_whatsapp_links(monkeypatch):
     assert "às suas questões: https://wa.me/message/ABC123\n" in t and "?text=" not in t
     assert "?text=Ol%C3%A1!%20Venho%20do%20Instagram%20da%20AURON" in pc.first_message_text(accounts()["ig_auron"])
     assert pc.whatsapp_for_comment(accounts()["fb_auron"]) == "https://wa.me/message/ABC123"
+
+
+def test_repeat_first_message_after_24h(rule, monkeypatch):
+    sent, tg = rule
+    from datetime import datetime, timedelta
+    from carretos_social import inbox, poucos_canais as pc
+    from carretos_social.config import accounts
+    from carretos_social.db import connect
+    a = _item("fb_carretosgroup", "facebook", "message", "Olá", author_id="w1")
+    assert _row(a)["status"] == "respondido" and len(sent) == 1
+    b = _item("fb_carretosgroup", "facebook", "message", "Ainda aí?", author_id="w1")    # seguidas: só aviso
+    assert _row(b)["status"] == "aviso" and len(sent) == 1
+    old = (datetime.now() - timedelta(hours=25)).isoformat(timespec="seconds")
+    with connect() as conn:
+        conn.execute("UPDATE inbox SET created_at=? WHERE id IN (?,?)", (old, a, b))
+    c = _item("fb_carretosgroup", "facebook", "message", "[📷 foto]", author_id="w1")    # 25 h depois: outra vez
+    assert _row(c)["status"] == "respondido" and _row(c)["category"] == "primeira_mensagem" and len(sent) == 2
+    # Instagram: continua sem envio do Studio, mesmo 24 h depois
+    d = _item("ig_carretosgroup", "instagram", "message", "Olá", author_id="w2")
+    assert _row(d)["status"] == "aviso" and len(sent) == 2
+    # janela editável em ⚙
+    monkeypatch.setenv("POUCOS_CANAIS_HORAS", "48")
+    assert pc.repeat_hours() == 48 and pc.repeat_label() == "2 dias"
+    e = _item("fb_carretosgroup", "facebook", "message", "Bom dia", author_id="w1")      # só 0 h desde a última
+    assert _row(e)["status"] == "aviso"
+    s = inbox.simulate(accounts()["fb_auron"], "message", "olá", "J", "repetir")
+    assert "resposta fixa" in s["action"] and "2 dias ou mais depois da última" in s["why"]

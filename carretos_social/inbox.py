@@ -742,7 +742,8 @@ def _no_auto_reason(acc: Account, row) -> str:
 
 def _process_dm_rule(acc: Account, row, item_id: int, first: bool) -> str:
     """Mensagens privadas na regra «Poucos canais» (Carretos Group, AURON, Carreto Clips). Sem IA e sem aprovação.
-    - Messenger, 1.ª mensagem da conversa (ou após 7 dias): o Studio envia o texto fixo (WhatsApp 24 h).
+    - Messenger, 1.ª mensagem da conversa, ou 24 h (⚙) ou mais depois da última mensagem dessa pessoa: o Studio envia o
+      texto fixo (WhatsApp). Mensagens seguidas dentro desse tempo: só aviso.
     - Instagram, 1.ª mensagem: quem responde é a regra automática do Business Suite; o Studio só regista e avisa.
     - Depois da 1.ª mensagem: só aviso no Telegram (precisa de resposta humana)."""
     from . import poucos_canais as pc
@@ -1715,7 +1716,7 @@ def maybe_send_poucos_canais_daily(local_now: datetime) -> bool:
 def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str = "primeira") -> dict:
     """Simulador (Mensagens → Testar resposta): o que o Studio FARIA, sem enviar nada. Nas contas da regra «Poucos
     canais» mostra o comportamento da regra (mesmo que o interruptor ainda esteja desligado).
-    situacao: primeira | seguinte (mensagens) · normal | grupo | resposta (comentário a uma resposta da conta)."""
+    situacao: primeira | repetir (24 h ou mais depois da última) | seguinte (mensagens) · normal | grupo | resposta (comentário a uma resposta da conta)."""
     from . import autoreply
     from . import poucos_canais as pc
     rule = pc.in_rule(acc)
@@ -1724,15 +1725,16 @@ def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str
     if kind == "message" and rule:
         if acc.platform == "instagram":
             act = ("📝 nada enviado pelo Studio · aviso no Telegram", "a 1.ª mensagem é respondida pela regra automática "
-                   "da Meta (Business Suite)" if situacao == "primeira" else "depois da 1.ª mensagem: resposta humana")
-            return {**base, "categoria": "primeira_mensagem_ig" if situacao == "primeira" else "depois_primeira",
+                   "da Meta (Business Suite)" if situacao in ("primeira", "repetir") else "depois da 1.ª mensagem: resposta humana")
+            return {**base, "categoria": "primeira_mensagem_ig" if situacao in ("primeira", "repetir") else "depois_primeira",
                     "action": act[0], "why": act[1]}
-        if situacao == "primeira":
+        if situacao in ("primeira", "repetir"):
             return {**base, "categoria": "primeira_mensagem", "reply": pc.first_message_text(acc),
                     "action": "📲 resposta fixa (sem IA, sem aprovação) · aviso no Telegram sem som",
-                    "why": "1.ª mensagem da conversa (ou após 7 dias), também só com fotos/anexos/autocolante"}
+                    "why": f"1.ª mensagem da conversa, ou {pc.repeat_label()} ou mais depois da última mensagem dessa pessoa; "
+                           "também só com fotos/anexos/autocolante"}
         return {**base, "categoria": "depois_primeira", "action": "✉️ só aviso no Telegram (toca)",
-                "why": "depois da 1.ª mensagem: precisa de resposta humana"}
+                "why": f"menos de {pc.repeat_label()} depois da última mensagem desta pessoa: precisa de resposta humana"}
     if kind == "comment" and rule and situacao == "grupo" and acc.platform == "facebook_page":
         return {**base, "action": "✉️ só aviso", "why": "comentário num Grupo do Facebook: nunca responde nem propõe"}
     if kind == "comment" and rule and pc.is_empty_spam(author, text):

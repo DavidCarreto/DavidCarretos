@@ -35,7 +35,20 @@ DEFAULT_COMMENT = "{nome}, obrigado pelo comentário! Para preço, orçamentos e
 # saudação do Messenger (máx. 160 caracteres; {{user_first_name}} é trocado pela Meta pelo nome de quem abre a conversa)
 DEFAULT_GREETING = ("Olá {{user_first_name}}! Para preço, orçamentos e marcações, o nosso assistente no WhatsApp "
                     "responde 24 horas: é o canal mais rápido.")
-NEW_CONVERSATION_DAYS = 7
+DEFAULT_REPEAT_HOURS = 24   # a resposta fixa repete-se a quem volta a escrever 24 h (⚙) depois da última mensagem
+
+
+def repeat_hours() -> int:
+    """Horas sem mensagens dessa pessoa até a resposta fixa voltar a sair (⚙ POUCOS_CANAIS_HORAS; omissão 24)."""
+    try:
+        return max(1, int(float(os.environ.get("POUCOS_CANAIS_HORAS", "") or DEFAULT_REPEAT_HOURS)))
+    except ValueError:
+        return DEFAULT_REPEAT_HOURS
+
+
+def repeat_label() -> str:
+    h = repeat_hours()
+    return f"{h} h" if h % 24 else ("24 h" if h == 24 else f"{h // 24} dias")
 
 
 # ------------------------------------------------------------------ que contas entram
@@ -163,10 +176,11 @@ def greeting_text() -> str:
 
 # ------------------------------------------------------------------ 1.ª mensagem de uma conversa
 def is_first_message(conn, acc_id: str, author_id: str, item_id: int) -> bool:
-    """Sem mensagens desta pessoa a esta conta nos últimos 7 dias (antes desta) → conversa nova."""
+    """1.ª mensagem da conversa, ou passaram 24 h (⚙) ou mais desde a última mensagem desta pessoa a esta conta →
+    a resposta fixa sai outra vez. Mensagens seguidas dentro desse tempo → só aviso."""
     if not author_id:
         return False
-    since = (datetime.now() - timedelta(days=NEW_CONVERSATION_DAYS)).isoformat(timespec="seconds")
+    since = (datetime.now() - timedelta(hours=repeat_hours())).isoformat(timespec="seconds")
     return not conn.execute("SELECT 1 FROM inbox WHERE account_id=? AND author_id=? AND kind='message' AND id<>? "
                             "AND created_at >= ? AND id < ?", (acc_id, author_id, item_id, since, item_id)).fetchone()
 
@@ -242,7 +256,7 @@ def survey(read_api: bool = True) -> list[dict]:
             rows.append({"acc": acc, "canal": "Messenger", "existe":
                          f"Meta (lido pela API): {api}. Business Suite → regras automáticas: desligadas no Messenger. "
                          f"Studio: respostas por IA ({mode}).",
-                         "fica": "1.ª mensagem (ou após 7 dias sem conversa, também só com fotos/anexos/autocolante): "
+                         "fica": f"1.ª mensagem da conversa, ou {repeat_label()} ou mais depois da última mensagem dessa pessoa (também só com fotos/anexos/autocolante): "
                                  "texto fixo enviado pelo Studio, sem IA nem aprovação. Depois: só aviso no Telegram. "
                                  f"Saudação proposta: «{greeting_text()}» (aplicar só com o seu OK).",
                          "texto": first_message_text(acc), "greeting": True})

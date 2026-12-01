@@ -1862,6 +1862,7 @@ def inbox_page(request: Request, ok: str = "", erro: str = ""):
         "meta_diag": inbox.last_meta_diagnose() if me.is_admin else {},
         "meta_sw": inbox.meta_switch(),
         "pc_state": __import__("carretos_social.poucos_canais", fromlist=["x"]).state(),
+        "pc_repeat": __import__("carretos_social.poucos_canais", fromlist=["x"]).repeat_label(),
         "li_pending": __import__("carretos_social.linkedin_mail", fromlist=["x"]).pending_open(),
         "li_alerts": __import__("carretos_social.linkedin_mail", fromlist=["x"]).alerts_log(20) if me.is_admin else []})
 
@@ -2714,6 +2715,7 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     *[(f"WA_LINK_{a.upper()}", f"Poucos canais · link curto do WhatsApp · {a.split('_', 1)[1].replace('carretosgroup', 'Carretos Group').replace('auron', 'AURON').replace('carretoclips', 'Carreto Clips')} ({ {'fb': 'Facebook', 'ig': 'Instagram', 'tt': 'TikTok'}[a[:2]] })", False)
       for a in ["fb_carretosgroup", "ig_carretosgroup", "tt_carretosgroup", "fb_auron", "ig_auron", "fb_carretoclips",
                 "ig_carretoclips", "tt_carretoclips"]],
+    ("POUCOS_CANAIS_HORAS", "Poucos canais · horas até repetir a 1.ª mensagem (sem mensagens dessa pessoa; por omissão 24)", False),
     ("POUCOS_CANAIS_COMENTARIO", "Poucos canais · resposta-padrão aos comentários ({nome} e {whatsapp}; vazio = texto por omissão)", False),
     ("POUCOS_CANAIS_SAUDACAO", "Poucos canais · saudação do Messenger (máx. 160 caracteres; {{user_first_name}} = nome)", False),
     ("INBOX_SPAM_AUTORES", "Respostas · contas de spam cujos comentários vazios são ignorados (separadas por vírgula)", False),
@@ -2774,6 +2776,7 @@ KEY_FORMATS = {
     **{f"WA_LINK_{a.upper()}": (_re.compile(r"^https://(wa\.me|api\.whatsapp\.com)/\S+$"), "um link do WhatsApp (https://wa.me/message/…)")
        for a in ["fb_carretosgroup", "ig_carretosgroup", "tt_carretosgroup", "fb_auron", "ig_auron", "fb_carretoclips",
                  "ig_carretoclips", "tt_carretoclips"]},
+    "POUCOS_CANAIS_HORAS": (_re.compile(r"^\d{1,4}$"), "um número de horas (ex.: 24)"),
     "POUCOS_CANAIS_SAUDACAO": (_re.compile(r"^.{10,160}$", _re.S), "entre 10 e 160 caracteres"),
     "PARCERIAS_AVISOS_EMAILS": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(\s*,\s*[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),
                                 "um ou mais emails separados por vírgula"),
