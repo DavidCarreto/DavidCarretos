@@ -23,8 +23,8 @@ from .config import Account
 
 WHATSAPP_NUMBER = "351211454646"
 # texto aprovado pelo David a 01/12/2026: muda só a rede e a conta no link
-DEFAULT_TEXT = ("Olá! Obrigado pela mensagem 🙂 Para preço da revisão, orçamentos e marcações, o nosso assistente no "
-                "WhatsApp responde 24 horas: https://wa.me/351211454646?text=Ol%C3%A1!%20Venho%20do%20{rede}%20da%20{conta}. "
+DEFAULT_TEXT = ("Olá! Obrigado pela mensagem 🙂 Para preço da revisão, orçamentos e marcações, o nosso WhatsApp responde de "
+                "imediato às suas questões: https://wa.me/351211454646?text=Ol%C3%A1!%20Venho%20do%20{rede}%20da%20{conta} "
                 "Se for outro assunto, deixe aqui a sua mensagem e respondemos assim que possível.")
 DEFAULT_COMMENT = "{nome}, obrigado pelo comentário! Para preço, orçamentos e marcações, o nosso assistente no WhatsApp responde 24 horas: {whatsapp}"
 # saudação do Messenger (máx. 160 caracteres; {{user_first_name}} é trocado pela Meta pelo nome de quem abre a conversa)

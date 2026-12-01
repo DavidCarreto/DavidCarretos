@@ -92,7 +92,7 @@ que o Hotmail redireciona para o servidor ({{ 'ligado' if li_mail else 'desligad
  {% if test %}<div class="kb-form"><b>Categoria:</b> {{ test.cat_name or test.intent }}{% if test.alert %} · <span style="color:var(--danger-text)">avisa o David</span>{% endif %}<br>
   {% if test.rule %}<b>Regra «Poucos canais»:</b> {{ 'ligada' if test.rule_on else 'desligada (é o que acontece quando a ligar)' }}<br>{% endif %}
   <b>Ação:</b> {{ test.action }} <span class="muted" style="font-size:12px">({{ test.why }})</span><br>
-  <b>Resposta como vai sair</b> (no fio do comentário de {{ ('@' ~ test.quem.lstrip('@')) if test.platform == 'instagram' else test.quem }}):<br>{{ test.reply or '(não responde)' }}{% if test.private_reply %}<br><b>Mensagem privada:</b> {{ test.private_reply }}{% endif %}
+  <b>Resposta como vai sair</b> {% if test.tipo == 'message' %}(na conversa privada com {{ test.quem }}){% else %}(no fio do comentário de {{ ('@' ~ test.quem.lstrip('@')) if test.platform == 'instagram' else test.quem }}){% endif %}:<br>{{ test.reply or '(não responde)' }}{% if test.private_reply %}<br><b>Mensagem privada:</b> {{ test.private_reply }}{% endif %}
   {% if test.error %}<br><span class="muted" style="font-size:12px">IA indisponível, resposta-padrão: {{ test.error }}</span>{% endif %}</div>{% endif %}
 </form>
 

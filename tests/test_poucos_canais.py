@@ -34,7 +34,7 @@ def test_first_message_text_per_account():
     from carretos_social.config import accounts
     t = pc.first_message_text(accounts()["fb_carretoclips"])
     assert t.startswith("Olá! Obrigado pela mensagem 🙂 Para preço da revisão, orçamentos e marcações")
-    assert "https://wa.me/351211454646?text=Ol%C3%A1!%20Venho%20do%20Facebook%20da%20Carreto%20Clips." in t
+    assert "o nosso WhatsApp responde de imediato às suas questões: https://wa.me/351211454646?text=Ol%C3%A1!%20Venho%20do%20Facebook%20da%20Carreto%20Clips " in t
     assert "Venho%20do%20Instagram%20da%20AURON" in pc.first_message_text(accounts()["ig_auron"])
     assert "Venho%20do%20TikTok%20da%20Carretos%20Group" in pc.first_message_text(accounts()["tt_carretosgroup"])
     assert not pc.in_rule(accounts()["ig_davidcarreto"]) and not pc.in_rule(accounts()["fb_davidpagina"])
