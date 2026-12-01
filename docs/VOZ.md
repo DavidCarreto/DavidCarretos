@@ -41,3 +41,9 @@ por isso estão abandonados. Solução escolhida: o clone profissional da Eleven
   ElevenLabs entra nos vídeos (gerados por IA ou no editor) sem o David a testar e aprovar em **Contas → 🎙 Vozes**
   (afinação: modelo, estabilidade, semelhança, estilo e velocidade; testes guardados para comparar). Até lá os vídeos
   usam a voz genérica. A aprovação pode ser retirada.
+- **Afinação aprovada fixa (01/12/2026):** ao aprovar, guarda-se a afinação do teste aprovado (modelo, estabilidade,
+  semelhança, estilo, velocidade); os vídeos usam SEMPRE essa. Gerar testes novos não a muda. Para mudar a voz dos
+  vídeos: gerar um teste e carregar em «✓ Aprovar para os vídeos» nesse teste. Testes podem ser apagados (um a um ou
+  todos os não aprovados); o aprovado não. Estado migrado: «David Carreto (ElevenLabs)» aprovada a 01/12/2026 00:43 com
+  o teste das 00:41 (Multilingual v2 · estab. 0.5 · semelh. 0.75 · estilo 0.05 · vel. 1.1); os outros testes dessa voz
+  foram apagados uma vez, a pedido do David.

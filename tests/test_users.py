@@ -3259,3 +3259,61 @@ def test_network_names_in_brand_colors():
     assert 'Página de <span class="net net-facebook">Facebook</span>' in str(net_name("X (Página de Facebook)", "facebook_page"))
     assert "<svg" in str(net_icon("tiktok")) and str(net_icon("desconhecida")) == ""
     assert "&lt;b&gt;" in str(net_name("<b>x</b>", ""))                      # o nome é escapado
+
+
+def test_voice_fixed_approved_tuning_and_delete_tests(client, monkeypatch):
+    """Afinação aprovada fixa (testes novos não mudam a voz dos vídeos), apagar testes, migração de 01/12/2026."""
+    import json as _j
+    from carretos_social.media import voice
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk_" + "a" * 48)
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "4YGecfIksQGPDK5axRt6")
+    d = voice.tests_dir()
+    def mk(stamp, **t):
+        (d / f"david_elevenlabs__{stamp}.mp3").write_bytes(b"x")
+        (d / f"david_elevenlabs__{stamp}.json").write_text(_j.dumps({"file": f"david_elevenlabs__{stamp}.mp3", "texto": "t",
+                                                                      "quando": stamp, **t}))
+    base = dict(model="eleven_multilingual_v2", stability=0.5, similarity=0.75, style=0.05, speed=1.1)
+    mk("20261201-003000", **{**base, "stability": 0.3})
+    mk("20261201-004112", **base)
+    mk("20261201-005000", **{**base, "model": "eleven_flash_v2_5"})          # depois da aprovação
+    # estado antigo: aprovada às 00:43, afinação «de trabalho» já mexida por um teste posterior
+    voice._save_store({"david_elevenlabs": {"aprovada": True, "aprovada_em": "2026-12-01T00:43", "model": "eleven_flash_v2_5",
+                                            "stability": 0.5, "similarity": 0.75, "style": 0.05, "speed": 1.1}})
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    page = client.get("/vozes").text                                          # migra e limpa (uma vez)
+    e = voice.store()["david_elevenlabs"]
+    assert e["teste_aprovado"] == "20261201-004112" and e["afinacao_aprovada"] == base
+    assert [t["quando"] for t in voice.list_tests("david_elevenlabs")] == ["20261201-004112"]
+    assert "Aprovada:" in page and "Multilingual v2 · estab. 0.5 · semelh. 0.75 · estilo 0.05 · vel. 1.1" in page
+    assert "✓ aprovado" in page
+    n = voice.narrator("david_elevenlabs")
+    assert (n["model"], n["stability"], n["similarity"], n["style"], n["speed"]) == ("eleven_multilingual_v2", 0.5, 0.75, 0.05, 1.1)
+
+    def fake_speak(text, out, speed=1.0, narrator_name=None, test=False):
+        import subprocess
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=22050:cl=mono", "-t", "0.3", str(out)], check=True)
+        return 0.3
+    monkeypatch.setattr(voice, "speak", fake_speak)
+    client.post("/vozes/david_elevenlabs/testar", data={"model": "eleven_v4", "stability": "0.9", "similarity": "0.2",
+                                                        "style": "0.5", "speed": "0.8"})
+    assert voice.store()["david_elevenlabs"]["afinacao_aprovada"] == base           # testar NÃO muda a aprovada
+    assert voice.narrator("david_elevenlabs")["model"] == "eleven_multilingual_v2"
+    assert voice.narrator("david_elevenlabs", test=True)["model"] == "eleven_v4"
+    new = [t["quando"] for t in voice.list_tests("david_elevenlabs") if t["quando"] != "20261201-004112"][0]
+    # o aprovado não se apaga; o novo sim
+    r = client.post("/vozes/david_elevenlabs/testes/20261201-004112/apagar", follow_redirects=False)
+    assert "erro=" in r.headers["location"] and voice.get_test("david_elevenlabs", "20261201-004112")
+    client.post(f"/vozes/david_elevenlabs/testes/{new}/apagar")
+    assert [t["quando"] for t in voice.list_tests("david_elevenlabs")] == ["20261201-004112"]
+    assert not list(d.glob(f"david_elevenlabs__{new}.*"))
+    # aprovar outro teste: passa a ser a afinação fixa; o anterior deixa de estar protegido
+    client.post("/vozes/david_elevenlabs/testar", data={"model": "eleven_v4", "stability": "0.6", "similarity": "0.8",
+                                                        "style": "0.1", "speed": "1.0"})
+    new = [t["quando"] for t in voice.list_tests("david_elevenlabs") if t["quando"] != "20261201-004112"][0]
+    client.post("/vozes/david_elevenlabs/aprovar", data={"ok": "sim", "teste": new})
+    assert voice.store()["david_elevenlabs"]["afinacao_aprovada"]["model"] == "eleven_v4"
+    client.post("/vozes/david_elevenlabs/testes/apagar-nao-aprovados")
+    assert [t["quando"] for t in voice.list_tests("david_elevenlabs")] == [new]
+    client.get("/vozes")                                                      # a limpeza única não volta a correr
+    assert [t["quando"] for t in voice.list_tests("david_elevenlabs")] == [new]

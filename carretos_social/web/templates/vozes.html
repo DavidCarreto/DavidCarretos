@@ -12,6 +12,12 @@ da ElevenLabs (o texto de exemplo tem cerca de 180).</p>
  <h3 style="margin-top:0">{{ c.label }}
   {% if c.approved %}<span class="fmt-line ok" style="font-size:13px">✓ aprovada{% if it.t.aprovada_em %} a {{ it.t.aprovada_em.replace('T',' ') }}{% endif %}</span>
   {% else %}<span class="fmt-line ajustar" style="font-size:13px">por aprovar: não entra nos vídeos</span>{% endif %}</h3>
+ {% if it.fixed %}<div style="background:var(--success-soft);border-left:3px solid var(--success);padding:8px 10px;margin:0 0 10px;font-size:13px">
+  <b>Aprovada:</b> {{ models.get(it.fixed.model, it.fixed.model).split(' (')[0] }} · estab. {{ it.fixed.stability }} · semelh. {{ it.fixed.similarity }} · estilo {{ it.fixed.style }} · vel. {{ it.fixed.speed }}
+  <span class="muted">(é esta a voz dos vídeos; os testes não a mudam)</span>
+  {% if it.approved %}<br><audio controls preload="none" src="/vozes/ficheiro/{{ it.approved.file }}" style="height:32px;margin-top:6px"></audio>{% endif %}
+ </div>{% endif %}
+ {% if it.fixed and it.fixed.model and it.fixed.model not in models %}<p class="fmt-line editar">✕ O modelo aprovado («{{ it.fixed.model }}») já não está disponível: aprove um teste com outro modelo.</p>{% endif %}
  {% if cfg.model and cfg.model not in models %}<p class="fmt-line editar">✕ O modelo guardado para esta voz («{{ cfg.model }}») não está disponível: escolha outro e gere um teste novo.</p>{% endif %}
  {% if not c.configured %}<p class="fmt-line ajustar">Ainda não dá para testar: {{ c.why }} (⚙ Configurar).</p>{% endif %}
  <form method="post" action="/vozes/{{ c.id }}/testar">
@@ -25,23 +31,29 @@ da ElevenLabs (o texto de exemplo tem cerca de 180).</p>
    <label>Velocidade <input type="range" name="speed" min="0.7" max="1.2" step="0.05" value="{{ cfg.speed or 1.0 }}" oninput="this.nextElementSibling.textContent=this.value"><b>{{ cfg.speed or 1.0 }}</b></label>
   </div>
   <button class="btn" {% if not c.configured %}disabled{% endif %}>▶ Gerar teste</button>
-  <span class="muted" style="font-size:12px">A afinação usada no último teste fica guardada; a aprovação não muda.</span>
+  <span class="muted" style="font-size:12px">Os testes não mudam a voz dos vídeos: os vídeos usam sempre a afinação aprovada.</span>
  </form>
 
  {% if it.tests %}<h4 style="margin:12px 0 4px">Testes (mais recente primeiro)</h4>
- {% for t in it.tests %}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0;font-size:12px">
+ {% for t in it.tests %}{% set is_ok = t.quando == it.keep %}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:12px">
   <audio controls preload="none" src="/vozes/ficheiro/{{ t.file }}" style="height:32px"></audio>
   <span class="muted">{{ t.quando[6:8] }}/{{ t.quando[4:6] }} {{ t.quando[9:11] }}:{{ t.quando[11:13] }} · {{ models.get(t.model, t.model) }} ·
    estab. {{ t.stability }} · semelh. {{ t.similarity }} · estilo {{ t.style }} · vel. {{ t.speed }}</span>
+  {% if is_ok %}<span class="pill st-approved">✓ aprovado</span>
+  {% else %}
+  <form method="post" action="/vozes/{{ c.id }}/aprovar" style="margin:0"><input type="hidden" name="ok" value="sim"><input type="hidden" name="teste" value="{{ t.quando }}">
+   <button class="btn gold" style="min-height:30px;font-size:12px" {% if t.model not in models %}disabled title="Modelo indisponível"{% endif %}
+     data-confirm="Aprovar «{{ c.label }}» com a afinação deste teste? Passa a ser a voz dos vídeos das contas que a usam.">✓ Aprovar para os vídeos</button></form>
+  <form method="post" action="/vozes/{{ c.id }}/testes/{{ t.quando }}/apagar" style="margin:0">
+   <button class="btn" style="min-height:30px;font-size:12px" data-confirm="Apagar este teste (registo e áudio)?">🗑 Apagar</button></form>
+  {% endif %}
  </div>{% endfor %}{% endif %}
 
  <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-  {% if not c.approved %}
-  <form method="post" action="/vozes/{{ c.id }}/aprovar"><input type="hidden" name="ok" value="sim">
-   <button class="btn gold" {% if not it.tests %}disabled title="Gere e ouça pelo menos um teste primeiro"{% endif %}
-     data-confirm="Aprovar «{{ c.label }}» com a afinação do último teste? Passa a entrar nos vídeos das contas que a usam.">✓ Aprovar para os vídeos</button></form>
-  {% else %}
-  <form method="post" action="/vozes/{{ c.id }}/aprovar"><input type="hidden" name="ok" value="nao">
+  {% if it.n_unapproved %}<form method="post" action="/vozes/{{ c.id }}/testes/apagar-nao-aprovados" style="margin:0">
+   <button class="btn" data-confirm="Apagar os {{ it.n_unapproved }} teste(s) não aprovados desta voz?">🗑 Apagar todos os testes não aprovados ({{ it.n_unapproved }})</button></form>{% endif %}
+  {% if c.approved %}
+  <form method="post" action="/vozes/{{ c.id }}/aprovar" style="margin:0"><input type="hidden" name="ok" value="nao">
    <button class="btn" data-confirm="Retirar a aprovação? Os vídeos voltam à voz genérica.">Retirar aprovação</button></form>
   {% endif %}
  </div>

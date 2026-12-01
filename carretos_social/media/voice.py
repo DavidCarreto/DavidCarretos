@@ -109,10 +109,103 @@ def set_tuning(name: str, **fields) -> None:
     _save_store(data)
 
 
-def set_approved(name: str, ok: bool, by: str = "") -> None:
+def set_approved(name: str, ok: bool, by: str = "", test: str = "") -> None:
+    """Aprovar (com o teste que deu origem: a afinação dele fica FIXA para os vídeos) ou retirar a aprovação."""
     from datetime import datetime
-    set_tuning(name, aprovada=ok, aprovada_em=datetime.now().isoformat(timespec="minutes") if ok else "",
-               aprovada_por=by if ok else "")
+    data = store()
+    e = data.setdefault(name, {})
+    e.update(aprovada=ok, aprovada_em=datetime.now().isoformat(timespec="minutes") if ok else "",
+             aprovada_por=by if ok else "")
+    if ok:
+        t = get_test(name, test) if test else None
+        if t:
+            e["teste_aprovado"] = t["quando"]
+            e["afinacao_aprovada"] = {k: t.get(k) for k in TUNE_KEYS}
+        elif not e.get("afinacao_aprovada"):
+            e["afinacao_aprovada"] = {k: e.get(k) for k in TUNE_KEYS if e.get(k) not in (None, "")}
+    else:
+        e.pop("teste_aprovado", None)
+        e.pop("afinacao_aprovada", None)
+    _save_store(data)
+
+
+# ------------------------------------------------------------------ testes de voz (página 🎙 Vozes)
+TUNE_KEYS = ("model", "stability", "similarity", "style", "speed")
+_STAMP = re.compile(r"^\d{8}-\d{6}$")
+
+
+def tests_dir() -> Path:
+    d = DATA_DIR / "vozes_testes"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def list_tests(name: str) -> list[dict]:
+    """Testes da voz, mais recente primeiro (cada um: file, texto, quando, model, stability, …)."""
+    import json
+    out = []
+    for f in sorted(tests_dir().glob(f"{name}__*.json"), reverse=True):
+        try:
+            out.append(json.loads(f.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def get_test(name: str, stamp: str) -> dict | None:
+    return next((t for t in list_tests(name) if t.get("quando") == stamp), None)
+
+
+def approved_test(name: str) -> str:
+    e = store().get(name) or {}
+    return e.get("teste_aprovado", "") if e.get("aprovada") else ""
+
+
+def delete_test(name: str, stamp: str) -> bool:
+    """Apaga um teste (registo e áudio). O teste aprovado nunca se apaga."""
+    if not _STAMP.match(stamp or "") or stamp == approved_test(name):
+        return False
+    base = tests_dir() / f"{name}__{stamp}"
+    ok = base.with_suffix(".json").exists()
+    for ext in (".json", ".mp3", ".wav"):
+        base.with_suffix(ext).unlink(missing_ok=True)
+    return ok
+
+
+def delete_unapproved(name: str) -> int:
+    keep = approved_test(name)
+    return sum(1 for t in list_tests(name) if t.get("quando") != keep and delete_test(name, t["quando"]))
+
+
+def migrate_approved() -> list[str]:
+    """Uma vez: vozes aprovadas antes de haver «afinação fixa» ficam ligadas ao teste que deu origem à aprovação
+    (o último antes da hora da aprovação) e a afinação dele passa a ser a fixa. A voz do David (aprovada a 01/12/2026
+    00:43 com o teste das 00:41) fica só com esse teste (pedido do David). Devolve o que fez."""
+    done = []
+    data = store()
+    for name, e in list(data.items()):
+        if not isinstance(e, dict) or not e.get("aprovada") or e.get("afinacao_aprovada"):
+            continue
+        when = (e.get("aprovada_em") or "").replace("-", "").replace(":", "").replace("T", "-")   # AAAAMMDD-HHMM
+        cands = [t for t in list_tests(name) if not when or t.get("quando", "")[:13] <= when]
+        if not cands:
+            continue
+        t = cands[0]
+        e["teste_aprovado"] = t["quando"]
+        e["afinacao_aprovada"] = {k: t.get(k) for k in TUNE_KEYS}
+        done.append(f"{name}: aprovada com o teste de {t['quando']}")
+    if done:
+        _save_store(data)
+    # limpeza única pedida pelo David (01/12/2026): só o teste aprovado da voz dele fica
+    data = store()
+    e = data.get("david_elevenlabs") or {}
+    if (e.get("teste_aprovado") or "").startswith("20261201-004") and not e.get("limpeza_20261201"):
+        n = delete_unapproved("david_elevenlabs")
+        e["limpeza_20261201"] = True
+        data["david_elevenlabs"] = e
+        _save_store(data)
+        done.append(f"david_elevenlabs: {n} teste(s) não aprovados apagados")
+    return done
 
 
 def choices() -> list[dict]:
@@ -138,9 +231,11 @@ def narrator(name: str | None, test: bool = False) -> dict:
     cfg = dict(narrators.get(name or "", {}) or DEFAULT_NARRATOR)
     if cfg.get("engine") == "elevenlabs":
         t = store().get(name or "") or {}
-        for k in ("model", "stability", "similarity", "style", "speed"):
-            if t.get(k) not in (None, ""):
-                cfg[k] = t[k]
+        # vídeos: SEMPRE a afinação aprovada (fixa); testes: a afinação do formulário (a última testada)
+        src = t["afinacao_aprovada"] if not test and t.get("afinacao_aprovada") else t
+        for k in TUNE_KEYS:
+            if src.get(k) not in (None, ""):
+                cfg[k] = src[k]
         if not test and not t.get("aprovada"):
             print(f"⚠️  Voz '{name}' ainda não aprovada pelo David (🎙 Vozes); a usar a voz genérica.")
             return dict(narrators.get("generica", DEFAULT_NARRATOR))

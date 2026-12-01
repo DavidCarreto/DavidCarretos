@@ -1122,10 +1122,8 @@ VOICE_SAMPLE = ("Olá, sou o David Carreto. Hoje vou explicar-vos uma coisa simp
 
 
 def _voice_tests_dir() -> Path:
-    from ..config import DATA_DIR
-    d = DATA_DIR / "vozes_testes"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    from ..media import voice
+    return voice.tests_dir()
 
 
 @app.get("/vozes", response_class=HTMLResponse)
@@ -1134,6 +1132,11 @@ def voices_page(request: Request, msg: str = "", erro: str = "", v: str = ""):
     from ..media import voice
     if not request.state.user.is_admin:
         return _forbidden("Só o administrador testa e aprova as vozes.")
+    try:
+        for line in voice.migrate_approved():          # uma vez: afinação aprovada fixa (e limpeza pedida pelo David)
+            print("vozes:", line)
+    except Exception as exc:  # noqa: BLE001
+        print("vozes: migração falhou:", exc)
     st = voice.store()
     items = []
     for c in voice.choices():
@@ -1141,9 +1144,15 @@ def voices_page(request: Request, msg: str = "", erro: str = "", v: str = ""):
             continue
         cfg = voice.narrator(c["id"], test=True)
         t = st.get(c["id"]) or {}
-        tests = sorted(_voice_tests_dir().glob(f"{c['id']}__*.json"), reverse=True)[:8]
-        items.append({"c": c, "cfg": cfg, "t": t,
-                      "tests": [json.loads(x.read_text(encoding="utf-8")) for x in tests]})
+        all_tests = voice.list_tests(c["id"])
+        keep = voice.approved_test(c["id"])
+        tests = all_tests[:8]
+        appr = next((x for x in all_tests if x.get("quando") == keep), None)
+        if appr and appr not in tests:
+            tests.append(appr)                          # o aprovado aparece sempre
+        items.append({"c": c, "cfg": cfg, "t": t, "tests": tests, "approved": appr, "keep": keep,
+                      "fixed": t.get("afinacao_aprovada") if t.get("aprovada") else None,
+                      "n_unapproved": sum(1 for x in all_tests if x.get("quando") != keep)})
     return _render(request, "vozes.html", {"page": "accounts", "items": items, "models": voice.MODELS_EL,
                                            "sample": VOICE_SAMPLE, "msg": msg, "erro": erro, "sel": v})
 
@@ -1198,18 +1207,46 @@ def voices_file(request: Request, name: str):
 
 
 @app.post("/vozes/{vid}/aprovar")
-def voices_approve(request: Request, vid: str, ok: str = Form("sim")):
-    """Aprovar (ou retirar) uma voz para os vídeos. Só depois de aprovada entra nos vídeos gerados por IA e no editor."""
+def voices_approve(request: Request, vid: str, ok: str = Form("sim"), teste: str = Form("")):
+    """Aprovar um TESTE para os vídeos (a afinação dele fica fixa) ou retirar a aprovação. Só depois de aprovada a voz
+    entra nos vídeos gerados por IA e no editor; gerar testes novos não muda a voz dos vídeos."""
     from urllib.parse import quote
     from ..media import voice
     me = request.state.user
     if not me.is_admin or not voice.needs_approval(vid):
         return _forbidden()
     yes = ok == "sim"
-    voice.set_approved(vid, yes, by=me.name)
-    txt = "Voz aprovada: passa a entrar nos vídeos das contas que a usam." if yes else \
+    if yes:
+        teste = teste or ((voice.list_tests(vid) or [{}])[0].get("quando") or "")
+        if not voice.get_test(vid, teste):
+            return RedirectResponse(f"/vozes?v={vid}&erro={quote('Teste não encontrado: gere um teste e aprove-o.')}#voz-{vid}", 303)
+    voice.set_approved(vid, yes, by=me.name, test=teste if yes else "")
+    txt = "Voz aprovada com a afinação deste teste: passa a ser a dos vídeos." if yes else \
           "Aprovação retirada: os vídeos voltam à voz genérica até nova aprovação."
     return RedirectResponse(f"/vozes?v={vid}&msg={quote(txt)}#voz-{vid}", 303)
+
+
+@app.post("/vozes/{vid}/testes/{stamp}/apagar")
+def voices_test_delete(request: Request, vid: str, stamp: str):
+    """Apaga um teste (registo e áudio). O teste aprovado não se apaga."""
+    from urllib.parse import quote
+    from ..media import voice
+    if not request.state.user.is_admin or not voice.needs_approval(vid):
+        return _forbidden()
+    if stamp == voice.approved_test(vid):
+        return RedirectResponse(f"/vozes?v={vid}&erro={quote('O teste aprovado não se apaga (aprove outro primeiro).')}#voz-{vid}", 303)
+    ok = voice.delete_test(vid, stamp)
+    return RedirectResponse(f"/vozes?v={vid}&{'msg=' + quote('Teste apagado.') if ok else 'erro=' + quote('Teste não encontrado.')}#voz-{vid}", 303)
+
+
+@app.post("/vozes/{vid}/testes/apagar-nao-aprovados")
+def voices_tests_delete_all(request: Request, vid: str):
+    from urllib.parse import quote
+    from ..media import voice
+    if not request.state.user.is_admin or not voice.needs_approval(vid):
+        return _forbidden()
+    n = voice.delete_unapproved(vid)
+    return RedirectResponse(f"/vozes?v={vid}&msg={quote(f'{n} teste(s) não aprovados apagados.')}#voz-{vid}", 303)
 
 
 @app.post("/contas/vozes")
