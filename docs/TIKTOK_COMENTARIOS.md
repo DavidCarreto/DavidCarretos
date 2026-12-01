@@ -1,0 +1,59 @@
+# TikTok: comentários das contas da empresa (TikTok API for Business)
+
+O Carretos Studio passa a ler e responder aos **comentários** dos vídeos das contas TikTok da empresa
+(**Carretos Group** e **Carreto Clips**), com as mesmas regras das outras redes («Responder sozinho ao simples»,
+aprovação, avisos no Telegram, base de conhecimento).
+
+- É uma **app nova e separada** da app TikTok dos rascunhos (Login Kit / Content Posting API, `docs/GUIA_TIKTOK.md`).
+  A app dos rascunhos não se mexe.
+- A conta **pessoal** (David Carreto, `tt_davidcarreto`) **não** passa por aqui.
+- **Mensagens privadas:** a TikTok não disponibiliza a API de mensagens (Business Messaging API) às contas da UE:
+  as mensagens privadas respondem-se na app TikTok. A mensagem automática de boas-vindas liga-a o David na app
+  TikTok (Perfil → ☰ → Ferramentas de negócio → Mensagens automáticas).
+- Código: `carretos_social/tiktok_business.py`.
+
+## Passos (os logins são feitos pelo David)
+
+1. **Passar as contas a «Conta de empresa»** (na app TikTok, com cada conta aberta: Perfil → ☰ → Definições e
+   privacidade → Conta → Mudar para Conta de empresa). Fazer em **Carretos Group** e **Carreto Clips**.
+2. **Conta de programador:** entrar em <https://business-api.tiktok.com/portal> e registar-se como programador
+   (TikTok for Business). Usar a conta da empresa, não a pessoal.
+3. **Criar uma app NOVA** (My Apps → Create): nome sugerido «Carretos Studio Comentários».
+   Não reutilizar a app dos rascunhos.
+4. **Permissões (scopes)** em «TikTok Accounts»: listar vídeos, ler comentários e responder/gerir comentários
+   (no portal aparecem como algo do género `video.list`, `comment.list`, `comment.list.manage` / `comment.reply`
+   e `user.info.basic`: **confirmar o nome exato no portal**). Pedir só estes.
+5. **Redirect URI** (Advertiser/Authorization redirect URL):
+   `https://carretosstudio.duckdns.org/contas/tiktok-business/callback`
+6. **Revisão da app:** a TikTok revê a app antes de a deixar usar contas reais (descrição do uso: «ferramenta
+   interna para responder aos comentários dos vídeos das nossas próprias contas»). Até ser aprovada, a autorização
+   pode falhar.
+7. **Chaves no Studio:** ⚙ Configurar → `TTB_APP_ID` (App ID) e `TTB_APP_SECRET` (Secret).
+   Se o portal mostrar um «Authorization URL» próprio da app, colá-lo em `TTB_AUTH_URL` (opcional).
+8. **Autorizar cada conta:** Contas → TikTok Carretos Group → «Ligar os comentários» (e depois o mesmo na
+   Carreto Clips). Antes de carregar, ter ESSA conta aberta no TikTok.
+9. Pronto: os comentários novos chegam a 💬 Mensagens de 15 em 15 minutos (`TTB_COMMENTS_MINUTES`).
+   Na 1.ª leitura só contam os comentários daí para a frente.
+
+## O que fica guardado (.env)
+
+| Variável | O quê |
+|---|---|
+| `TTB_APP_ID`, `TTB_APP_SECRET` | chaves da app nova (⚙ Configurar) |
+| `TTB_TT_CARRETOSGROUP_REFRESH_TOKEN`, `TTB_TT_CARRETOSGROUP_BUSINESS_ID` | autorização da Carretos Group |
+| `TTB_TT_CARRETOCLIPS_REFRESH_TOKEN`, `TTB_TT_CARRETOCLIPS_BUSINESS_ID` | autorização da Carreto Clips |
+| `TTB_AUTH_URL` (opcional) | URL de autorização mostrado no portal, se for diferente do de omissão |
+| `TTB_COMMENTS_MINUTES` (opcional) | intervalo de leitura (mínimo 5, omissão 15) |
+
+O token de acesso fica só em memória e renova-se sozinho com o refresh token.
+
+## Por confirmar no portal
+
+- URL de autorização das contas TikTok (o código usa `https://business-api.tiktok.com/portal/auth?app_id=…&state=…&redirect_uri=…`;
+  se o portal indicar outro, pôr em `TTB_AUTH_URL`) e o nome do parâmetro do código no regresso (`auth_code` ou `code`).
+- Troca do código: `POST /open_api/v1.3/tt_user/oauth2/token/` com `client_id`, `client_secret`, `grant_type`,
+  `auth_code`, `redirect_uri`; renovação em `/tt_user/oauth2/refresh_token/`. O código aceita o token dentro de
+  `data` ou no topo da resposta e usa `open_id` como `business_id`.
+- Campos dos comentários (`comment_id`, `user_id`, `username`/`display_name`, `text`, `create_time`,
+  `parent_comment_id`, `reply_list`, `owner`/`is_owner`): o código aceita estas variantes.
+- Apagar respostas (`POST /business/comment/delete/`): só as nossas.

@@ -291,7 +291,7 @@ Pilar: {pillar or '(escolhe o mais adequado)'}
 Regras:
 - 5 a 8 cenas. Cena 1 = "hook" (máx. 10 palavras, provoca curiosidade). Última = "cta".
 - Usa variedade: "list" para passos/sinais, "stat" para um número (só números reais ou genéricos e \
-verdadeiros; nunca inventes estatísticas da empresa — a empresa tem 5 oficinas), "text" para ideias, \
+verdadeiros; nunca inventes estatísticas da empresa; o n.º de oficinas só pelos FACTOS CONFIRMADOS), "text" para ideias, \
 "quote" para lições de liderança, "media" quando a imagem fala por si.
 - voiceover: frases curtas e naturais para ser lido em voz alta; ~2,6 palavras por segundo no total.
 - title: texto no ecrã (máx. 8 palavras; no "hook" pode repetir a frase). body/kicker opcionais (vazio se não usar).

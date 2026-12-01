@@ -68,14 +68,29 @@ que o Hotmail redireciona para o servidor ({{ 'ligado' if li_mail else 'desligad
 </div>{% endif %}
 </div>
 
+{% if me.is_admin %}<div class="card" style="margin-bottom:12px">
+ <b>Poucos canais</b> · {% if pc_state.on %}<span class="pill st-approved">ligada</span>{% else %}<span class="pill st-draft">desligada</span>{% endif %}
+ <span class="muted" style="font-size:13px">1.ª mensagem privada → resposta fixa com o WhatsApp 24 h (Carretos Group, AURON, Carreto Clips); depois só aviso.</span>
+ <a class="btn" href="/mensagens/poucos-canais" style="margin-left:6px">Levantamento e interruptor</a>
+ <p class="muted" style="font-size:12px;margin:6px 0 0">TikTok: as mensagens privadas não estão disponíveis pela API na UE (responder na app; a mensagem automática liga-se na app).</p>
+</div>{% endif %}
+{% if li_alerts %}<details class="card" style="margin-bottom:12px"><summary><b>LinkedIn · avisos das mensagens privadas</b> <span class="muted" style="font-size:12px">(últimos {{ li_alerts|length }}, lidos dos emails do LinkedIn)</span></summary>
+ {% for a in li_alerts %}<div class="hist"><span class="muted">{{ a.at[:16].replace('T',' ') }}</span> ·
+  {% if a.type == 'leitura' %}<span style="color:var(--danger-text)">✕ não foi possível ler a caixa: {{ a.error }}</span>
+  {% else %}{{ a.name or '?' }}{% if a.preview %}: «{{ a.preview[:120] }}»{% endif %} · {% if a.ok %}<span style="color:var(--success-text)">✓ avisado no Telegram</span>{% else %}<span style="color:var(--danger-text)">✕ {{ a.error }}</span>{% endif %}{% endif %}</div>{% endfor %}
+</details>{% endif %}
 <form method="post" action="/mensagens/testar" class="card" style="margin-bottom:12px"><b>Testar resposta</b> <span class="muted" style="font-size:12px">(não envia nada)</span>
  <div class="row" style="gap:8px"><div style="flex:1;min-width:200px"><label>Conta</label><select name="conta">{% for a, s in accs %}<option value="{{ a.id }}" {{ 'selected' if test and test.conta == a.id }}>{{ a.name }}</option>{% endfor %}</select></div>
  <div style="flex:0 0 200px"><label>Tipo</label><select name="tipo"><option value="comment">Comentário</option><option value="message" {{ 'selected' if test and test.tipo == 'message' }}>Mensagem privada</option></select></div></div>
  <label>Quem comentou <span class="muted">(Instagram: o @; Facebook: o nome. Vazio = exemplo)</span></label>
  <input name="quem" value="{{ test.quem if test else '' }}" placeholder="ex.: cliente_exemplo (Instagram) ou João Silva (Facebook)">
  <label>Texto recebido</label><textarea name="texto" rows="2" placeholder="Ex.: Quanto custa a revisão do meu Classe C?">{{ test.texto if test else '' }}</textarea>
+ <div class="row" style="gap:8px"><div style="flex:1;min-width:200px"><label>Situação</label><select name="situacao">
+  {% for v, l in [('primeira','Mensagem: 1.ª da conversa'),('seguinte','Mensagem: depois da 1.ª'),('normal','Comentário normal'),('grupo','Comentário num Grupo do Facebook'),('resposta','Comentário que responde a uma resposta da conta')] %}<option value="{{ v }}" {{ 'selected' if test and test.situacao == v }}>{{ l }}</option>{% endfor %}</select></div>
+ <div style="flex:0 0 200px"><label>Anexo</label><select name="anexo">{% for v, l in [('','sem anexo'),('foto','📷 foto'),('autocolante','autocolante'),('partilha','🔗 partilha')] %}<option value="{{ v }}" {{ 'selected' if test and test.anexo == v }}>{{ l }}</option>{% endfor %}</select></div></div>
  <p><button class="btn gold">Ver a resposta</button></p>
  {% if test %}<div class="kb-form"><b>Categoria:</b> {{ test.cat_name or test.intent }}{% if test.alert %} · <span style="color:var(--danger-text)">avisa o David</span>{% endif %}<br>
+  {% if test.rule %}<b>Regra «Poucos canais»:</b> {{ 'ligada' if test.rule_on else 'desligada (é o que acontece quando a ligar)' }}<br>{% endif %}
   <b>Ação:</b> {{ test.action }} <span class="muted" style="font-size:12px">({{ test.why }})</span><br>
   <b>Resposta como vai sair</b> (no fio do comentário de {{ ('@' ~ test.quem.lstrip('@')) if test.platform == 'instagram' else test.quem }}):<br>{{ test.reply or '(não responde)' }}{% if test.private_reply %}<br><b>Mensagem privada:</b> {{ test.private_reply }}{% endif %}
   {% if test.error %}<br><span class="muted" style="font-size:12px">IA indisponível, resposta-padrão: {{ test.error }}</span>{% endif %}</div>{% endif %}

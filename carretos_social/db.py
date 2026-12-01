@@ -208,6 +208,7 @@ MIGRATIONS = [  # colunas acrescentadas depois (ALTER TABLE é ignorado se já e
     "ALTER TABLE inbox ADD COLUMN approved_via TEXT",     # por onde: dashboard | telegram | auto (respondido sozinho)
     "ALTER TABLE inbox ADD COLUMN category TEXT",         # categoria das respostas automáticas (autoreply.CATEGORIES)
     "ALTER TABLE inbox ADD COLUMN reply_id TEXT",         # id da resposta publicada (para a poder apagar)
+    "ALTER TABLE inbox ADD COLUMN parent_id TEXT",        # comentário a que este responde (para não entrar em ciclos)
     "ALTER TABLE user_accounts ADD COLUMN can_reply INTEGER",   # responder a comentários/mensagens (NULL = como «aprovar»)
     "ALTER TABLE users ADD COLUMN can_manage_team INTEGER",     # «Gerir a equipa» sem acesso total
 ]

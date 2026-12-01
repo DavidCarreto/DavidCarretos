@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% block body %}
+<p><a class="muted" href="/mensagens">‹ Mensagens</a></p>
+<h1>Poucos canais</h1>
+<p class="muted" style="font-size:14px">Carretos Group, AURON e Carreto Clips: a 1.ª mensagem privada recebe sempre uma resposta fixa que
+encaminha para o WhatsApp 24 horas; os comentários têm resposta curta no fio, também com o WhatsApp; tudo o resto avisa no
+Telegram. As contas pessoais do David não entram nesta regra. Os textos editam-se em <a class="gold" href="/configurar">⚙ Configurar</a>
+(«Poucos canais · …»).</p>
+{% if msg %}<p class="fmt-line ok">{{ msg }}</p>{% endif %}
+{% if erro %}<p class="fmt-line editar">✕ {{ erro }}</p>{% endif %}
+
+<div class="card" style="margin-bottom:12px">
+ <b>Estado:</b> {% if st.on %}<span class="pill st-approved">ligada</span> desde {{ st.since[:16].replace('T',' ') }}{% if st.by %} ({{ st.by }}){% endif %}
+ {% else %}<span class="pill st-draft">desligada</span> (funciona como antes: respostas por IA){% endif %}
+ <form method="post" action="/mensagens/poucos-canais/interruptor" style="margin-top:8px">
+  {% if st.on %}<input type="hidden" name="on" value="nao"><button class="btn" data-confirm="Desligar a regra «Poucos canais»? Volta o funcionamento anterior (respostas por IA).">Desligar a regra</button>
+  {% else %}<input type="hidden" name="on" value="sim"><button class="btn gold" data-confirm="Ligar a regra «Poucos canais»? As mensagens privadas deixam de ter respostas por IA; as propostas pendentes ficam «substituídas pela resposta fixa» (nada é enviado agora).">Ligar a regra</button>{% endif %}
+ </form>
+</div>
+
+<div class="card" style="overflow-x:auto">
+<b>Levantamento</b> <span class="muted" style="font-size:12px">(a Meta foi lida agora pela API, só leitura · <a class="gold" href="?ler=0">sem ler a API</a>)</span>
+<table class="perm" style="min-width:760px;margin-top:8px">
+ <tr><th style="text-align:left">Conta</th><th style="text-align:left">Canal</th><th style="text-align:left">O que existe</th><th style="text-align:left">O que vai ficar</th></tr>
+ {% for r in rows %}<tr>
+  <td style="text-align:left;vertical-align:top">{{ net_name(r.acc.name, r.acc.platform) }}</td>
+  <td style="text-align:left;vertical-align:top">{{ r.canal }}</td>
+  <td style="text-align:left;vertical-align:top">{{ r.existe }}</td>
+  <td style="text-align:left;vertical-align:top">{{ r.fica }}
+   {% if r.texto %}<details style="margin-top:4px"><summary class="gold">Texto da 1.ª mensagem</summary><p style="white-space:pre-wrap">{{ r.texto }}</p></details>{% endif %}
+   {% if r.greeting %}<form method="post" action="/mensagens/poucos-canais/saudacao/{{ r.acc.id }}" style="margin-top:6px">
+    <button class="btn" style="min-height:30px;font-size:12px" data-confirm="Aplicar a saudação «{{ greeting }}» no Messenger de {{ r.acc.name }}?">Aplicar a saudação no Messenger</button></form>{% endif %}
+  </td></tr>{% endfor %}
+</table>
+</div>
+<p class="muted" style="font-size:12px">TikTok: as mensagens privadas não estão disponíveis pela API na UE; a mensagem automática liga-se na app.
+LinkedIn: a API não deixa responder a mensagens privadas; o Studio avisa pelo Telegram a partir dos emails do LinkedIn.</p>
+{% endblock %}

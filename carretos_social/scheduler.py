@@ -261,6 +261,12 @@ def run_forever(interval: int = 60, sync_every_hours: int = 6) -> None:
                 print(datetime.now().strftime("%H:%M"), "resumo diário das respostas automáticas enviado")
         except Exception as exc:  # noqa: BLE001
             print("resumo das respostas automáticas:", exc)
+        try:                                            # regra «Poucos canais»: resumo diário e comentários à espera > 24 h
+            from .inbox import maybe_send_poucos_canais_daily
+            if maybe_send_poucos_canais_daily(datetime.now(_tz()).replace(tzinfo=None)):
+                print(datetime.now().strftime("%H:%M"), "resumo diário «Poucos canais» enviado")
+        except Exception as exc:  # noqa: BLE001
+            print("resumo Poucos canais:", exc)
         try:                                            # lembrete das mensagens do LinkedIn por responder (24 h)
             from .linkedin_mail import remind_due
             n = remind_due()
@@ -274,6 +280,12 @@ def run_forever(interval: int = 60, sync_every_hours: int = 6) -> None:
                 print(datetime.now().strftime("%H:%M"), line)
         except Exception as exc:  # noqa: BLE001
             print("YouTube comentários:", exc)
+        try:                                            # comentários do TikTok (app TikTok for Business, quando ligada)
+            from .tiktok_business import poll_all as tt_poll
+            for line in tt_poll():
+                print(datetime.now().strftime("%H:%M"), line)
+        except Exception as exc:  # noqa: BLE001
+            print("TikTok comentários:", exc)
         try:                                            # comentários das Páginas de Facebook (além dos webhooks)
             from .inbox import poll_facebook_pages
             for line in poll_facebook_pages():

@@ -56,3 +56,8 @@
   real e num tipo de letra parecido (decisão do David, sem ícone à parte): Instagram em letra manuscrita (Grand Hotel)
   com o degradê, Facebook azul (Montserrat), TikTok preto com ciano/rosa (TikTok Sans, o oficial), LinkedIn azul
   (Source Sans 3), YouTube vermelho (Roboto Condensed). Todos OFL e alojados no Studio (`web/netbrand.py`, `static/fonts`).
+
+## 01/12/2026 · Poucos canais
+Carretos Group, AURON e Carreto Clips: 1.ª mensagem privada → resposta fixa com o WhatsApp 24 h (Messenger pelo Studio;
+Instagram pela regra automática da Meta); depois só aviso; sem IA nas mensagens privadas. Comentários: resposta curta com o
+WhatsApp. Contas pessoais do David fora da regra. Mafra ainda não abriu (março de 2027). Ver `docs/POUCOS_CANAIS.md`.

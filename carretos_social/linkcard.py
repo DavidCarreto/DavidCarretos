@@ -17,7 +17,7 @@ from . import config as _cfg
 ASSET = Path(__file__).parent / "assets" / "link-card-carretos.png"
 OWN_DOMAINS = ("carretos.pt",)
 DEFAULTS = {"title": "Carreto's Group",
-            "description": "Especialistas Mercedes-Benz em Almada, Cacém, Lisboa, Mafra e Santarém. "
+            "description": "Especialistas Mercedes-Benz em Cacém, Lisboa, Almada e Santarém. "
                            "Revisões com preço na hora, online."}
 LINKEDIN = ("linkedin_member", "linkedin_org")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif")          # formatos aceites pela Images API do LinkedIn

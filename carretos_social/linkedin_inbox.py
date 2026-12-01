@@ -188,8 +188,19 @@ def _clean_message(msg: dict) -> tuple[str, dict]:
 _NAMES: dict = {}
 
 
+def _actor_name(c: dict) -> str:
+    """Nome real do autor quando o LinkedIn o devolve decorado («actor~»: localizedFirstName/LastName, ou o nome da
+    organização)."""
+    d = c.get("actor~") or {}
+    name = " ".join(x for x in (d.get("localizedFirstName"), d.get("localizedLastName")) if x) or d.get("localizedName", "")
+    return str(name or "").strip()
+
+
 def _element(c: dict, post_urn: str, parent: str = "") -> dict:
     text, names = _clean_message(c.get("message") or {})
+    actor = c.get("actor") or (c.get("created") or {}).get("actor", "")
+    if actor and _actor_name(c):
+        names[actor] = _actor_name(c)
     _NAMES.update(names)
     summ = c.get("commentsSummary") or {}
     return {"urn": c.get("commentUrn") or "", "actor": c.get("actor") or (c.get("created") or {}).get("actor", ""),
@@ -197,16 +208,35 @@ def _element(c: dict, post_urn: str, parent: str = "") -> dict:
             "replies": int(summ.get("aggregatedTotalComments") or summ.get("totalFirstLevelComments") or 0)}
 
 
+# pedir ao LinkedIn o nome do autor decorado nos comentários (sem chamadas extras). Se a API recusar a decoração,
+# o Studio deixa de a pedir (fica registado no estado) e volta à leitura simples.
+NAME_PROJECTION = "(paging,elements*(*,actor~(localizedFirstName,localizedLastName,localizedName)))"
+
+
+def _comments_call(acc: Account, urn: str) -> dict:
+    from .http import ApiError
+    st = _budget_state()
+    url = f"{REST}/socialActions/{quote(urn, safe='')}/comments"
+    if not st.get("no_names"):
+        try:
+            return _call("GET", url, acc, params={"count": 100, "projection": NAME_PROJECTION}).json()
+        except ApiError as exc:
+            if "-> 400" not in str(exc) and "-> 403" not in str(exc):
+                raise
+            st = _budget_state()
+            st["no_names"] = str(exc)[:200]
+            _budget_save(st)
+    return _call("GET", url, acc, params={"count": 100}).json()
+
+
 def comments(acc: Account, post_urn: str) -> list[dict]:
-    data = _call("GET", f"{REST}/socialActions/{quote(post_urn, safe='')}/comments", acc,
-                 params={"count": 100}).json()
+    data = _comments_call(acc, post_urn)
     return [_element(c, post_urn) for c in data.get("elements", [])]
 
 
 def thread_replies(acc: Account, parent: dict) -> list[dict]:
     """Respostas dentro do fio de um comentário (exceto as da própria página são tratadas pelo chamador)."""
-    data = _call("GET", f"{REST}/socialActions/{quote(parent['urn'], safe='')}/comments", acc,
-                 params={"count": 100}).json()
+    data = _comments_call(acc, parent["urn"])
     return [_element(c, parent["post"], parent["urn"]) for c in data.get("elements", [])]
 
 

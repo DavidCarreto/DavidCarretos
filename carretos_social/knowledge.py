@@ -75,6 +75,8 @@ def ensure_seeded(conn) -> None:
     # numa base nova o tom já vem completo: os ajustes ficam dados como aplicados
     _set_setting(conn, "tone_updates_done", [a["chave"] for a in (seed.get("ajustes_tom") or []) if a.get("chave")])
     _set_setting(conn, "auto_items_done", [f["chave"] for f in (seed.get("fichas") or []) if f.get("auto") and f.get("chave")])
+    # numa base nova as fichas já vêm corrigidas
+    _set_setting(conn, "fact_fixes_done", [c["chave"] for c in (seed.get("correcoes") or []) if c.get("chave")])
     _set_setting(conn, "knowledge_seeded", True)
 
 
@@ -108,6 +110,25 @@ def apply_tone_updates(conn) -> None:
     if pending:
         _set_setting(conn, "tone_updates_done", sorted(done))
     apply_auto_items(conn)
+    apply_fact_fixes(conn)
+
+
+def apply_fact_fixes(conn) -> None:
+    """Correções pedidas pelo David a fichas que já estão no dashboard (config/conhecimento.yaml → correcoes),
+    aplicadas uma só vez. A ficha é encontrada pela chave de origem ou pelo texto antigo exato."""
+    done = set(_setting(conn, "fact_fixes_done", []))
+    pending = [c for c in (_seed().get("correcoes") or []) if c.get("chave") and c["chave"] not in done]
+    for c in pending:
+        old, new = (c.get("de") or "").strip(), (c.get("para") or "").strip()
+        rows = conn.execute("SELECT id, brand, text FROM knowledge WHERE (base_key=? OR text=?)",
+                            (c.get("ficha") or "", old)).fetchall()
+        for r in rows:
+            if new and r["text"] != new and (r["text"] == old or not old):
+                conn.execute("UPDATE knowledge SET text=?, updated_at=? WHERE id=?", (new, now(), r["id"]))
+                _log(conn, r["id"], r["brand"], None, "editada", r["text"], new)
+        done.add(c["chave"])
+    if pending:
+        _set_setting(conn, "fact_fixes_done", sorted(done))
 
 
 def apply_auto_items(conn) -> None:

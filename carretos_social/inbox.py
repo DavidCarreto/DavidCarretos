@@ -81,8 +81,8 @@ def account_settings(acc_id: str) -> dict:
     """enabled: responder (ou propor) nesta conta; mode: "propor" (eu aprovo) ou "auto" (responde sozinho)."""
     # regra do David: todos os comentários vão ao Telegram e nada é publicado sem aprovação
     base = {"enabled": True, "private": True, "mode": "propor"}
-    if acc_id.startswith("yt_"):                    # YouTube: mesmas regras das redes da Carretos (decisão 29/11/2026)
-        base.update(mode="simples", limit=50)
+    if acc_id.startswith("yt_") or acc_id in ("tt_carretosgroup", "tt_carretoclips"):
+        base.update(mode="simples", limit=50)   # YouTube e TikTok: mesmas regras das redes da Carretos (29/11 e 01/12/2026)
     return {**base, **(settings().get(acc_id) or {})}
 
 
@@ -94,8 +94,10 @@ def save_account_settings(acc_id: str, **fields) -> None:
 
 
 def eligible_accounts() -> list[Account]:
+    from . import tiktok_business as ttb
     return [a for a in accounts().values()
-            if a.platform in ("instagram", "facebook_page", "linkedin_org", "youtube") and a.has_credentials]
+            if (a.platform in ("instagram", "facebook_page", "linkedin_org", "youtube") and a.has_credentials)
+            or (a.platform == "tiktok" and ttb.allowed(a) and ttb.linked(a))]
 
 
 # ------------------------------------------------------------------ respostas fixas (candidaturas e parcerias)
@@ -143,7 +145,8 @@ def has_contacts(text: str) -> bool:
                 or re.search(r"\b2\d(?:[\s.-]?\d){7}\b", t))
 
 
-NETWORK_NAME = {"instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn", "youtube": "YouTube"}
+NETWORK_NAME = {"instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn", "youtube": "YouTube",
+                "tiktok": "TikTok"}
 
 
 def post_link(row) -> str:
@@ -248,27 +251,54 @@ def parse(payload: dict) -> list[dict]:
             v = ch.get("value") or {}
             if network == "facebook" and ch.get("field") == "feed" and v.get("item") == "comment" and v.get("verb") == "add":
                 frm = v.get("from") or {}
+                parent = str(v.get("parent_id") or "")
                 out.append({"account_id": acc.id if acc else None, "network": network, "kind": "comment",
                             "external_id": v.get("comment_id"), "author_id": str(frm.get("id", "")),
-                            "author": frm.get("name", ""), "text": v.get("message", ""),
-                            "context": v.get("post_id", ""), "own": own})
+                            "author": frm.get("name", ""), "text": v.get("message", "") or _attach_text(v),
+                            "context": v.get("post_id", ""), "own": own,
+                            "parent_id": "" if parent == str(v.get("post_id") or "") else parent})
             elif network == "instagram" and ch.get("field") == "comments":
                 frm = v.get("from") or {}
                 out.append({"account_id": acc.id if acc else None, "network": network, "kind": "comment",
                             "external_id": v.get("id"), "author_id": str(frm.get("id", "")),
                             "author": frm.get("username", ""), "text": v.get("text", ""),
-                            "context": (v.get("media") or {}).get("id", ""), "own": own})
+                            "context": (v.get("media") or {}).get("id", ""), "own": own,
+                            "parent_id": str(v.get("parent_id") or "")})
         for m in entry.get("messaging", []) or []:
             msg = m.get("message") or {}
-            if not msg or msg.get("is_echo") or not msg.get("text"):
+            # mensagens só com fotos, anexos, autocolantes ou partilhas também contam (antes eram ignoradas)
+            if not msg or msg.get("is_echo") or not (msg.get("text") or msg.get("attachments") or msg.get("sticker_id")):
                 continue
             # a conta é a do DESTINATÁRIO (quando duas contas nossas conversam, a Meta avisa as duas)
             recipient = str((m.get("recipient") or {}).get("id", ""))
             racc = _account_for(network, recipient) or (acc if recipient in ("", own) else None)
             out.append({"account_id": racc.id if racc else None, "network": network, "kind": "message",
                         "external_id": msg.get("mid"), "author_id": str((m.get("sender") or {}).get("id", "")),
-                        "author": "", "text": msg.get("text", ""), "context": "", "own": recipient or own})
+                        "author": "", "text": " ".join(x for x in (msg.get("text", ""), _attach_text(msg)) if x),
+                        "context": "", "own": recipient or own})
     return [e for e in out if e["external_id"]]
+
+
+ATTACH_LABEL = {"image": "📷 foto", "video": "🎬 vídeo", "audio": "🎤 áudio", "file": "📎 ficheiro",
+                "sticker": "autocolante", "share": "🔗 partilha", "fallback": "🔗 partilha", "story_mention": "menção na story",
+                "reel": "🎬 reel", "ig_reel": "🎬 reel", "template": "🔗 partilha", "location": "📍 localização"}
+
+
+def _attach_text(obj: dict) -> str:
+    """Descrição curta dos anexos de uma mensagem/comentário: «[📷 foto] [autocolante] [🔗 partilha: url]»."""
+    out = []
+    if obj.get("sticker_id"):
+        out.append("[autocolante]")
+    for a in obj.get("attachments") or []:
+        kind = str(a.get("type") or "")
+        url = ((a.get("payload") or {}).get("url") or "") if kind in ("share", "fallback", "template") else ""
+        if (a.get("payload") or {}).get("sticker_id") and "[autocolante]" not in out:
+            out.append("[autocolante]")
+            continue
+        out.append(f"[{ATTACH_LABEL.get(kind, '📎 anexo')}{(': ' + url[:120]) if url else ''}]")
+    if obj.get("photo") and not out:                       # comentário do Facebook só com foto/autocolante
+        out.append("[📷 foto]")
+    return " ".join(out)
 
 
 def log_event(payload: dict | None, signature_ok: bool) -> None:
@@ -328,9 +358,9 @@ def receive_items(items: list[dict], background: bool = True) -> list[int]:
                 status, note = "ignorado", "conta não ligada no Carretos Studio"
             ids.append(conn.execute(
                 "INSERT INTO inbox(account_id, network, kind, external_id, author_id, author, text, context, status, "
-                "note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "note, created_at, parent_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (e["account_id"], e["network"], e["kind"], e["external_id"], e["author_id"], e["author"], e["text"],
-                 e["context"], status, note, now())).lastrowid)
+                 e["context"], status, note, now(), e.get("parent_id") or None)).lastrowid)
     for iid in ids:
         if background:
             threading.Thread(target=process, args=(iid, delay()), daemon=True).start()
@@ -690,6 +720,61 @@ def sender_name(acc: Account, sender_id: str) -> str:
     return name
 
 
+def _no_auto_reason(acc: Account, row) -> str:
+    """Comentários (regra «Poucos canais»): motivos para NÃO responder sozinho (vai para aprovação).
+    - responde a uma resposta da própria conta (sem ciclos);
+    - já houve 1 resposta automática a esta pessoa nesta publicação nas últimas 24 h."""
+    parent = row["parent_id"] if "parent_id" in row.keys() else None
+    with connect() as conn:
+        if parent and conn.execute("SELECT 1 FROM inbox WHERE account_id=? AND reply_id=?", (acc.id, parent)).fetchone():
+            return "responde a uma resposta da própria conta (sem ciclos): espera aprovação"
+        if parent and conn.execute("SELECT 1 FROM inbox WHERE account_id=? AND external_id=? AND status='ignorado' "
+                                   "AND note LIKE 'escrito pela própria conta%'", (acc.id, parent)).fetchone():
+            return "responde a um comentário da própria conta (sem ciclos): espera aprovação"
+        since = (datetime.now() - timedelta(hours=24)).isoformat(timespec="seconds")
+        if row["author_id"] and conn.execute(
+                "SELECT 1 FROM inbox WHERE account_id=? AND author_id=? AND context=? AND kind='comment' AND id<>? "
+                "AND approved_via='auto' AND replied_at >= ?",
+                (acc.id, row["author_id"], row["context"] or "", row["id"], since)).fetchone():
+            return "já houve 1 resposta automática a esta pessoa nesta publicação nas últimas 24 h: espera aprovação"
+    return ""
+
+
+def _process_dm_rule(acc: Account, row, item_id: int, first: bool) -> str:
+    """Mensagens privadas na regra «Poucos canais» (Carretos Group, AURON, Carreto Clips). Sem IA e sem aprovação.
+    - Messenger, 1.ª mensagem da conversa (ou após 7 dias): o Studio envia o texto fixo (WhatsApp 24 h).
+    - Instagram, 1.ª mensagem: quem responde é a regra automática do Business Suite; o Studio só regista e avisa.
+    - Depois da 1.ª mensagem: só aviso no Telegram (precisa de resposta humana)."""
+    from . import poucos_canais as pc
+    ig = row["network"] == "instagram"
+    if first and not ig:
+        other = answered_elsewhere(acc, row)
+        if other is None:
+            text = pc.first_message_text(acc)
+            try:
+                rid = _send(acc, row, {"reply": text})
+                status, note = "respondido", "1.ª mensagem: resposta fixa (WhatsApp 24 h)"
+            except Exception as exc:  # noqa: BLE001
+                rid, status, note = None, "erro", f"1.ª mensagem: a resposta fixa falhou: {exc}"
+            with connect() as conn:
+                conn.execute("UPDATE inbox SET intent='mensagem', category='primeira_mensagem', reply=?, status=?, note=?, "
+                             "replied_at=?, approved_via='fixa', reply_id=? WHERE id=?",
+                             (text, status, note, now() if status == "respondido" else None, rid, item_id))
+            _notify_first(acc, row, item_id, text, status == "respondido", note)
+            return status
+        note, cat = "1.ª mensagem já respondida fora do Studio: só aviso", "primeira_mensagem"
+    elif first and ig:
+        note, cat = ("Instagram: a 1.ª mensagem é respondida pela regra automática da Meta (Business Suite); o Studio "
+                     "não envia nada"), "primeira_mensagem_ig"
+    else:
+        note, cat = "depois da 1.ª mensagem: precisa de resposta humana (sem resposta automática)", "depois_primeira"
+    with connect() as conn:
+        conn.execute("UPDATE inbox SET intent='mensagem', category=?, status='aviso', note=? WHERE id=?",
+                     (cat, note, item_id))
+    _notify_dm_rule(acc, row, item_id, cat)
+    return "aviso"
+
+
 def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
     if wait:
         import time
@@ -712,7 +797,16 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
             conn.execute("UPDATE inbox SET status='ignorado', note=? WHERE id=?",
                          ("conta nossa (em «Responder sozinho» não se responde a contas ligadas)", item_id))
             return "ignorado"
-        if row["kind"] == "message" and _recent_auto_dm(conn, acc.id, row["author_id"]):
+        from . import poucos_canais as pc
+        if pc.enabled() and pc.in_rule(acc):
+            dm_first = row["kind"] == "message" and pc.is_first_message(conn, acc.id, row["author_id"] or "", item_id)
+        if row["kind"] == "message" and pc.enabled() and pc.in_rule(acc):
+            pass                                        # regra «Poucos canais»: tratada abaixo (sem o limite de 24 h)
+        elif row["kind"] == "comment" and pc.enabled() and pc.in_rule(acc) and pc.is_empty_spam(row["author"], row["text"]):
+            conn.execute("UPDATE inbox SET status='ignorado', category='spam', note=? WHERE id=?",
+                         ("spam: comentário vazio/só autocolante de uma conta de spam (sem proposta)", item_id))
+            return "ignorado"
+        elif row["kind"] == "message" and _recent_auto_dm(conn, acc.id, row["author_id"]):
             conn.execute("UPDATE inbox SET status='ignorado', note=? WHERE id=?",
                          ("já respondeu a esta pessoa nas últimas 24 h (a conversa segue no WhatsApp)", item_id))
             return "ignorado"
@@ -721,11 +815,20 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
             conn.execute("UPDATE inbox SET status='aviso', note=? WHERE id=?", (GROUP_NOTE, item_id))
         _notify_group(acc, row, item_id)
         return "aviso"
+    if row["kind"] == "message" and pc.enabled() and pc.in_rule(acc):
+        return _process_dm_rule(acc, row, item_id, dm_first)
     if row["kind"] == "message" and getattr(acc, "voice", "") == "pessoal":
         # conta pessoal do David: mensagens privadas só com aviso no Telegram, sem proposta de resposta
         with connect() as conn:
             conn.execute("UPDATE inbox SET status='aviso', note=? WHERE id=?",
                          ("mensagem privada na conta pessoal: só aviso, sem proposta", item_id))
+        _notify_dm(acc, row, item_id)
+        return "aviso"
+    if row["kind"] == "message" and pc.empty_text(row["text"] or ""):
+        # só fotos/anexos/autocolante (sem a regra «Poucos canais» ligada): aviso, sem proposta da IA
+        with connect() as conn:
+            conn.execute("UPDATE inbox SET status='aviso', note=? WHERE id=?",
+                         ("mensagem só com anexos/autocolante: só aviso", item_id))
         _notify_dm(acc, row, item_id)
         return "aviso"
     other = answered_elsewhere(acc, row)
@@ -739,6 +842,11 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
                   post_text=fetch_post_text(acc, row["context"] or "") if row["kind"] == "comment" else "",
                   context=row["context"] or "")
     intent = res.get("intent")
+    no_auto = ""
+    if row["kind"] == "comment" and pc.enabled() and pc.in_rule(acc):
+        if res.get("reply") and intent not in ("candidatura", "parceria", "spam") and res.get("categoria") != "spam":
+            res["reply"] = pc.ensure_whatsapp(acc, res["reply"])
+        no_auto = _no_auto_reason(acc, row)
     settings_acc = account_settings(acc.id)
     mode = settings_acc.get("mode", "propor")
     contacts = has_contacts(row["text"] or "")
@@ -749,6 +857,8 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
             with connect() as conn:
                 limit_reached = sent_today(conn, acc.id) >= daily_limit(settings_acc)
             action, why = decide(acc, row["kind"], res, limit_reached=limit_reached)
+            if action == "auto" and no_auto:
+                action, why = "aprovacao", no_auto
             if limit_reached and why.startswith("limite"):
                 _notify_limit(acc, daily_limit(settings_acc))
             if action == "auto":
@@ -777,7 +887,7 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
                       now() if status == "respondido" else None, via, reply_id, item_id))
     if auto_sent:
         _notify_auto(acc, row, res, item_id, deletable=bool(reply_id) and row["kind"] == "comment"
-                     and acc.platform in ("facebook_page", "instagram", "youtube"))
+                     and acc.platform in ("facebook_page", "instagram", "youtube", "tiktok"))
     elif status == "ignorado" and res.get("categoria") == "spam" and mode in ("simples", "auto"):
         _notify_spam(acc, row, item_id)
     else:
@@ -840,6 +950,9 @@ def comment_exists(acc: Account, row) -> bool | None:
         if acc.platform == "youtube":
             from .youtube_inbox import comment_exists as yt_exists
             return yt_exists(acc, row)
+        if acc.platform == "tiktok":
+            from .tiktok_business import comment_exists as tt_exists
+            return tt_exists(acc, row)
         from .http import ApiError, request
         from .meta_connect import graph
         try:
@@ -899,6 +1012,9 @@ def _send(acc: Account, row, res: dict) -> str:
     if acc.platform == "youtube":
         from .youtube_inbox import reply as yt_reply
         return yt_reply(acc, row, res["reply"])
+    if acc.platform == "tiktok":
+        from .tiktok_business import reply as tt_reply
+        return tt_reply(acc, row, res["reply"])
     from .http import request
     from .meta_connect import graph
     token = acc.secret("access_token_env")
@@ -932,11 +1048,14 @@ def delete_reply(item_id: int, user_name: str = "") -> None:
     if not row or row["status"] != "respondido" or not row["reply_id"]:
         raise ValueError("Não há resposta publicada que se possa apagar.")
     acc = accounts().get(row["account_id"])
-    if not acc or row["kind"] != "comment" or acc.platform not in ("facebook_page", "instagram", "youtube"):
+    if not acc or row["kind"] != "comment" or acc.platform not in ("facebook_page", "instagram", "youtube", "tiktok"):
         raise ValueError("Esta resposta não se pode apagar pelo Studio: apague-a na própria rede.")
     if acc.platform == "youtube":
         from .youtube_inbox import delete as yt_delete
         yt_delete(acc, row["reply_id"])
+    elif acc.platform == "tiktok":
+        from .tiktok_business import delete as tt_delete
+        tt_delete(acc, row["reply_id"], (row["context"] or "").split("|")[0])
     else:
         request("DELETE", f"{graph()}/{row['reply_id']}", params={"access_token": acc.secret("access_token_env")})
     with connect() as conn:
@@ -998,6 +1117,9 @@ def _view_link(row, item_id: int) -> str:
     if row["network"] == "youtube":
         from .youtube_inbox import view_link
         return view_link(row)
+    if row["network"] == "tiktok":
+        from .tiktok_business import view_link as tt_link
+        return tt_link(row)
     return dashboard_url(f"/mensagens/item/{item_id}")
 
 
@@ -1077,6 +1199,50 @@ def _notify_dm(acc: Account, row, item_id: int) -> None:
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)
     _log_aviso(item_id, acc.name, rede, "mensagem privada (só aviso)", ok, err)
+
+
+def _conversation_link(acc: Account) -> str:
+    """Caixa de entrada do Business Suite desta Página/conta (abre a conversa na app ou no computador)."""
+    pid = page_id_for(acc) if acc.platform == "facebook_page" else ""
+    return "https://business.facebook.com/latest/inbox/all" + (f"?asset_id={pid}" if pid else "")
+
+
+def _notify_first(acc: Account, row, item_id: int, text: str, ok_sent: bool, note: str) -> None:
+    """1.ª mensagem do Messenger respondida com o texto fixo (sem som)."""
+    rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
+    head = _head("📲", "1.ª mensagem → WhatsApp" if ok_sent else "1.ª mensagem: a resposta fixa FALHOU", acc, row,
+                 "resposta fixa" if ok_sent else "")
+    lines = [head, *_body(row, 400)] + ([] if ok_sent else [f"⚠️ {_h(note)}"])
+    ok, err = True, ""
+    try:
+        _tg("\n".join(lines), buttons=[("💬 Abrir a conversa", _conversation_link(acc)), ("🔗 Ver", _view_link(row, item_id))],
+            silent=ok_sent)
+    except Exception as exc:  # noqa: BLE001
+        ok, err = False, str(exc)
+    _log_aviso(item_id, acc.name, rede, "1.ª mensagem → WhatsApp (resposta fixa)" if ok_sent else "1.ª mensagem: erro", ok, err)
+
+
+def _notify_dm_rule(acc: Account, row, item_id: int, cat: str) -> None:
+    """Mensagem privada na regra «Poucos canais» que não leva resposta automática: aviso (toca), com o nome, a conta,
+    o texto/anexos e o botão para abrir a conversa."""
+    rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
+    if cat == "primeira_mensagem_ig":
+        head, tail = _head("✉️", "1.ª mensagem no Instagram", acc, row, "respondida pela Meta"), \
+            "A regra automática da Meta já enviou o WhatsApp; o Studio não enviou nada."
+    elif cat == "primeira_mensagem":
+        head, tail = _head("✉️", "1.ª mensagem", acc, row, "já respondida fora do Studio"), "Veja na conversa."
+    else:
+        head, tail = _head("✉️", "Mensagem a precisar de resposta", acc, row, "depois da 1.ª mensagem"), \
+            "Responda na conversa (sem resposta automática)."
+    ok, err = True, ""
+    try:
+        _tg("\n".join([head, *_body(row, 600), tail]),
+            buttons=[("💬 Abrir a conversa", _conversation_link(acc)), ("🔗 Ver no Studio", _view_link(row, item_id))])
+    except Exception as exc:  # noqa: BLE001
+        ok, err = False, str(exc)
+    _log_aviso(item_id, acc.name, rede, {"primeira_mensagem_ig": "1.ª mensagem Instagram (só aviso)",
+                                         "depois_primeira": "mensagem depois da 1.ª (resposta humana)"}.get(cat, "mensagem (só aviso)"),
+               ok, err)
 
 
 def _notify_auto(acc: Account, row, res: dict, item_id: int, deletable: bool) -> None:
@@ -1468,3 +1634,117 @@ def maybe_send_daily_summary(local_now: datetime) -> bool:
     st.setdefault("sent", []).append(day)
     _summary_path().write_text(json.dumps(st), encoding="utf-8")
     return True
+
+
+# ------------------------------------------------------------------ regra «Poucos canais»: resumo diário e pendentes
+def poucos_canais_summary_text(day: str) -> str:
+    """1.ªs mensagens encaminhadas para o WhatsApp (por conta e canal) e mensagens «depois da 1.ª» que precisam de
+    resposta humana, num dia."""
+    with connect() as conn:
+        rows = conn.execute("SELECT account_id, network, category, status FROM inbox WHERE kind='message' AND "
+                            "created_at >= ? AND created_at < ?", (day, day + "T99")).fetchall()
+    names = {a.id: a.name for a in accounts().values()}
+    first, human, meta_ig = {}, {}, {}
+    for r in rows:
+        key = names.get(r["account_id"], r["account_id"] or "?")
+        if r["category"] == "primeira_mensagem" and r["status"] == "respondido":
+            first[key] = first.get(key, 0) + 1
+        elif r["category"] == "primeira_mensagem_ig":
+            meta_ig[key] = meta_ig.get(key, 0) + 1
+        elif r["category"] == "depois_primeira":
+            human[key] = human.get(key, 0) + 1
+    fmt = lambda d: "; ".join(f"{k} {v}" for k, v in sorted(d.items(), key=lambda x: -x[1])) or "nenhuma"  # noqa: E731
+    return "\n".join([
+        f"📊 <b>Poucos canais · {day}</b>",
+        f"📲 1.ªs mensagens enviadas para o WhatsApp pelo Studio (Messenger): <b>{sum(first.values())}</b> · {fmt(first)}",
+        f"📲 1.ªs mensagens no Instagram (respondidas pela Meta): <b>{sum(meta_ig.values())}</b> · {fmt(meta_ig)}",
+        f"✋ Mensagens depois da 1.ª (precisam de resposta humana): <b>{sum(human.values())}</b> · {fmt(human)}",
+    ])
+
+
+def stale_proposals(hours: int = 24) -> list:
+    limit = (datetime.now() - timedelta(hours=hours)).isoformat(timespec="seconds")
+    with connect() as conn:
+        return conn.execute("SELECT id, account_id, network, author, text, created_at FROM inbox WHERE kind='comment' "
+                            "AND status='proposta' AND created_at < ? ORDER BY created_at", (limit,)).fetchall()
+
+
+def stale_text(rows) -> str:
+    names = {a.id: a.name for a in accounts().values()}
+    lines = [f"⏳ <b>{len(rows)} comentário(s) à espera de aprovação há mais de 24 h</b>"]
+    for r in rows[:10]:
+        lines.append(f"• {_h(names.get(r['account_id'], r['account_id']))} · {_h(r['author'] or '?')}: "
+                     f"«{_h((r['text'] or '')[:80])}» ({r['created_at'][8:10]}/{r['created_at'][5:7]})")
+    if len(rows) > 10:
+        lines.append(f"… e mais {len(rows) - 10}.")
+    return "\n".join(lines)
+
+
+def _pc_state_path():
+    return _cfg.DATA_DIR / "poucos_canais_avisos.json"
+
+
+def maybe_send_poucos_canais_daily(local_now: datetime) -> bool:
+    """Todos os dias às 21:35 (hora de Lisboa), com a regra ligada: resumo do dia e, se houver, os comentários à espera
+    há mais de 24 h."""
+    from . import poucos_canais as pc
+    if not pc.enabled() or local_now.strftime("%H:%M") < "21:35":
+        return False
+    day = local_now.date().isoformat()
+    try:
+        st = json.loads(_pc_state_path().read_text(encoding="utf-8")) if _pc_state_path().exists() else {}
+    except (OSError, ValueError):
+        st = {}
+    if day in st.get("sent", []):
+        return False
+    from .routine import dashboard_url
+    try:
+        _tg(poucos_canais_summary_text(day), buttons=[("🔗 Mensagens", dashboard_url("/mensagens"))], silent=True)
+        stale = stale_proposals()
+        if stale:
+            _tg(stale_text(stale), buttons=[("✋ Rever", dashboard_url("/mensagens"))])
+    except Exception as exc:  # noqa: BLE001
+        print("resumo Poucos canais:", exc)
+        return False
+    st["sent"] = (st.get("sent", []) + [day])[-30:]
+    _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _pc_state_path().write_text(json.dumps(st), encoding="utf-8")
+    return True
+
+
+def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str = "primeira") -> dict:
+    """Simulador (Mensagens → Testar resposta): o que o Studio FARIA, sem enviar nada. Nas contas da regra «Poucos
+    canais» mostra o comportamento da regra (mesmo que o interruptor ainda esteja desligado).
+    situacao: primeira | seguinte (mensagens) · normal | grupo | resposta (comentário a uma resposta da conta)."""
+    from . import autoreply
+    from . import poucos_canais as pc
+    rule = pc.in_rule(acc)
+    base = {"rule": rule, "rule_on": pc.enabled(), "reply": "", "private_reply": "", "intent": "", "categoria": "",
+            "alert": False, "error": None}
+    if kind == "message" and rule:
+        if acc.platform == "instagram":
+            act = ("📝 nada enviado pelo Studio · aviso no Telegram", "a 1.ª mensagem é respondida pela regra automática "
+                   "da Meta (Business Suite)" if situacao == "primeira" else "depois da 1.ª mensagem: resposta humana")
+            return {**base, "categoria": "primeira_mensagem_ig" if situacao == "primeira" else "depois_primeira",
+                    "action": act[0], "why": act[1]}
+        if situacao == "primeira":
+            return {**base, "categoria": "primeira_mensagem", "reply": pc.first_message_text(acc),
+                    "action": "📲 resposta fixa (sem IA, sem aprovação) · aviso no Telegram sem som",
+                    "why": "1.ª mensagem da conversa (ou após 7 dias), também só com fotos/anexos/autocolante"}
+        return {**base, "categoria": "depois_primeira", "action": "✉️ só aviso no Telegram (toca)",
+                "why": "depois da 1.ª mensagem: precisa de resposta humana"}
+    if kind == "comment" and rule and situacao == "grupo" and acc.platform == "facebook_page":
+        return {**base, "action": "✉️ só aviso", "why": "comentário num Grupo do Facebook: nunca responde nem propõe"}
+    if kind == "comment" and rule and pc.is_empty_spam(author, text):
+        return {**base, "categoria": "spam", "action": "📝 ignorado (sem proposta nem aviso)",
+                "why": "comentário vazio/só autocolante de uma conta de spam"}
+    res = compose(acc, kind, text, author)
+    if kind == "comment" and rule and res.get("reply") and res.get("intent") not in ("candidatura", "parceria", "spam") \
+            and res.get("categoria") != "spam":
+        res["reply"] = pc.ensure_whatsapp(acc, res["reply"])
+    action, why = autoreply.decide(acc, kind, res)
+    if kind == "comment" and rule and situacao == "resposta" and action == "auto":
+        action, why = "aprovacao", "responde a uma resposta da própria conta (sem ciclos)"
+    label = {"auto": "🤖 sai sozinho (no modo «Responder sozinho ao simples»)", "aprovacao": "✋ espera pela aprovação",
+             "registar": "📝 só regista"}[action]
+    return {**base, **res, "action": label, "why": why}

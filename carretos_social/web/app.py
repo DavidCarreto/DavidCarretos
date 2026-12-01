@@ -1545,6 +1545,49 @@ def youtube_callback(request: Request, code: str = "", state: str = "", error: s
     return r
 
 
+@app.get("/contas/tiktok-business/ligar")
+def tiktok_business_login(request: Request, conta: str = "tt_carretosgroup"):
+    """Ligar a conta TikTok (modo Empresa) à app TikTok for Business, para ler e responder a comentários."""
+    from .. import tiktok_business as ttb
+    if not request.state.user.is_admin:
+        return _forbidden("Só o administrador liga as contas.")
+    if not ttb.allowed(conta):
+        return _forbidden("Só as contas TikTok da Carretos Group e da Carreto Clips.")
+    if not ttb.configured():
+        return RedirectResponse("/contas?erro=Primeiro+preencha+o+App+ID+e+o+App+Secret+do+TikTok+for+Business+em+⚙+Configurar", 303)
+    state = secrets.token_urlsafe(24)
+    r = RedirectResponse(ttb.login_url(_base_url(request) + ttb.CALLBACK_PATH, state), 303)
+    r.set_cookie("ttb_state", f"{state}|{conta}", max_age=900, httponly=True, samesite="lax",
+                 secure=os.environ.get("DASHBOARD_HTTPS", "") == "1")
+    return r
+
+
+@app.get("/contas/tiktok-business/callback")
+def tiktok_business_callback(request: Request, code: str = "", auth_code: str = "", state: str = "", error: str = ""):
+    from urllib.parse import quote
+    from .. import envfile
+    from .. import tiktok_business as ttb
+    from ..redact import redact
+    if not request.state.user.is_admin:
+        return _forbidden("Só o administrador liga as contas.")
+    code = auth_code or code
+    if error or not code:
+        return RedirectResponse(f"/contas?erro={quote('O TikTok não autorizou: ' + (error or 'cancelado'))}", 303)
+    saved_state, _, conta = request.cookies.get("ttb_state", "").partition("|")
+    if not state or not hmac.compare_digest(state, saved_state) or not ttb.allowed(conta):
+        return RedirectResponse("/contas?erro=Pedido+expirado:+volte+a+carregar+em+Ligar+os+comentários+do+TikTok", 303)
+    acc = accounts()[conta]
+    try:
+        envfile.set_env(ttb.exchange(code, _base_url(request) + ttb.CALLBACK_PATH, acc), root=ROOT)
+        ok, txt = ttb.test(acc)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("tiktok business callback")
+        return RedirectResponse(f"/contas?erro={quote('Não foi possível ligar ' + acc.name + ': ' + redact(str(exc))[:300])}", 303)
+    r = RedirectResponse(f"/contas?{'msg' if ok else 'erro'}={quote(acc.name + ' (comentários): ' + txt)}", 303)
+    r.delete_cookie("ttb_state")
+    return r
+
+
 _LEGAL = {
     "privacidade": ("Política de privacidade", [
         "O Carretos Studio é a ferramenta interna da Carretos Group (ANTÓNIO DAVID GROU CARRETO, UNIPESSOAL, LDA) para "
@@ -1818,7 +1861,48 @@ def inbox_page(request: Request, ok: str = "", erro: str = ""):
         "approvers": _approver_names(rows),
         "meta_diag": inbox.last_meta_diagnose() if me.is_admin else {},
         "meta_sw": inbox.meta_switch(),
-        "li_pending": __import__("carretos_social.linkedin_mail", fromlist=["x"]).pending_open()})
+        "pc_state": __import__("carretos_social.poucos_canais", fromlist=["x"]).state(),
+        "li_pending": __import__("carretos_social.linkedin_mail", fromlist=["x"]).pending_open(),
+        "li_alerts": __import__("carretos_social.linkedin_mail", fromlist=["x"]).alerts_log(20) if me.is_admin else []})
+
+
+@app.get("/mensagens/poucos-canais", response_class=HTMLResponse)
+def poucos_canais_page(request: Request, msg: str = "", erro: str = "", ler: str = "1"):
+    """Regra «Poucos canais»: levantamento por conta (lido pela API, só leitura), textos e interruptor."""
+    from .. import poucos_canais as pc
+    if not request.state.user.is_admin:
+        return _forbidden("Só o administrador vê e liga a regra.")
+    rows = pc.survey(read_api=ler == "1")
+    return _render(request, "poucos_canais.html", {"page": "mensagens", "rows": rows, "st": pc.state(),
+                                                   "greeting": pc.greeting_text(), "msg": msg, "erro": erro})
+
+
+@app.post("/mensagens/poucos-canais/interruptor")
+def poucos_canais_switch(request: Request, on: str = Form("")):
+    from urllib.parse import quote
+    from .. import poucos_canais as pc
+    me = request.state.user
+    if not me.is_admin:
+        return _forbidden()
+    n = pc.set_enabled(on == "sim", by=me.name)
+    txt = (f"Regra «Poucos canais» LIGADA. {n} proposta(s) de resposta a mensagens privadas substituídas pela resposta "
+           "fixa (nada enviado).") if on == "sim" else "Regra «Poucos canais» desligada: volta o funcionamento anterior."
+    return RedirectResponse(f"/mensagens/poucos-canais?ler=0&msg={quote(txt)}", 303)
+
+
+@app.post("/mensagens/poucos-canais/saudacao/{acc_id}")
+def poucos_canais_greeting(request: Request, acc_id: str):
+    from urllib.parse import quote
+    from .. import poucos_canais as pc
+    from ..redact import redact
+    if not request.state.user.is_admin or acc_id not in accounts():
+        return _forbidden()
+    try:
+        t = pc.apply_greeting(accounts()[acc_id])
+        return RedirectResponse(f"/mensagens/poucos-canais?msg={quote(accounts()[acc_id].name + ': saudação aplicada: ' + t)}", 303)
+    except Exception as exc:  # noqa: BLE001
+        body = getattr(getattr(exc, "response", None), "text", "") or str(exc)
+        return RedirectResponse(f"/mensagens/poucos-canais?erro={quote('A saudação falhou: ' + redact(body)[:200])}", 303)
 
 
 @app.post("/mensagens/meta/interruptor")
@@ -2033,7 +2117,8 @@ def inbox_verify_token_copy(request: Request):
 
 @app.post("/mensagens/testar", response_class=HTMLResponse)
 def inbox_test(request: Request, conta: str = Form(...), tipo: str = Form("comment"), texto: str = Form(""),
-               quem: str = Form("")):
+               quem: str = Form(""), situacao: str = Form("primeira"), anexo: str = Form("")):
+    """Simulador: mostra o que o Studio faria. NUNCA envia nada."""
     from .. import inbox
     me = request.state.user
     if conta not in accounts() or not me.can_see(conta):
@@ -2042,15 +2127,16 @@ def inbox_test(request: Request, conta: str = Form(...), tipo: str = Form("comme
     quem = quem.strip() or ("cliente_exemplo" if acc.platform == "instagram" else "João Silva")
     from .. import autoreply
     kind = "message" if tipo == "message" else "comment"
-    res = inbox.compose(acc, kind, texto, quem)
-    action, why = autoreply.decide(acc, kind, res)
+    full = " ".join(x for x in (texto.strip(), {"foto": "[📷 foto]", "autocolante": "[autocolante]",
+                                                "partilha": "[🔗 partilha]"}.get(anexo, "")) if x)
+    res = inbox.simulate(acc, kind, full, quem, situacao)
     cat = res.get("categoria") or ""
     page = inbox_page(request)
-    page.context["test"] = {"conta": conta, "tipo": tipo, "texto": texto, "quem": quem, "platform": acc.platform, **res,
-                            "cat_name": autoreply.CATEGORIES.get(cat, ("", cat))[1],
-                            "action": {"auto": "🤖 sai sozinho (no modo «Responder sozinho ao simples»)",
-                                       "aprovacao": "✋ espera pela aprovação", "registar": "📝 só regista"}[action],
-                            "why": why}
+    page.context["test"] = {"conta": conta, "tipo": tipo, "texto": texto, "quem": quem, "platform": acc.platform,
+                            "situacao": situacao, "anexo": anexo, **res,
+                            "cat_name": autoreply.CATEGORIES.get(cat, ("", {"primeira_mensagem": "1.ª mensagem",
+                                "primeira_mensagem_ig": "1.ª mensagem (Instagram)", "depois_primeira": "depois da 1.ª mensagem"}
+                                .get(cat, cat)))[1]}
     return tpl.TemplateResponse(request, "mensagens.html", page.context)
 
 
@@ -2622,6 +2708,12 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("CANDIDATURAS_EMAIL", "Respostas · email para candidaturas de emprego (público; rh@carretos.pt por omissão)", False),
     ("PARCERIAS_EMAIL_PUBLICO", "Respostas · email para parcerias (público; davidcarreto@carretos.pt por omissão)", False),
     ("PARCERIAS_AVISOS_EMAILS", "Respostas · avisos de parcerias por email (separados por vírgula; davidcarreto@carretos.pt e marcia.palmeirao@carretos.pt por omissão)", False),
+    ("TTB_APP_ID", "TikTok for Business · App ID (app dos comentários, separada da dos rascunhos)", False),
+    ("TTB_APP_SECRET", "TikTok for Business · App Secret", True),
+    ("POUCOS_CANAIS_TEXTO", "Poucos canais · texto da 1.ª mensagem privada ({rede} e {conta} no link; vazio = texto aprovado a 01/12/2026)", False),
+    ("POUCOS_CANAIS_COMENTARIO", "Poucos canais · resposta-padrão aos comentários ({nome} e {whatsapp}; vazio = texto por omissão)", False),
+    ("POUCOS_CANAIS_SAUDACAO", "Poucos canais · saudação do Messenger (máx. 160 caracteres; {{user_first_name}} = nome)", False),
+    ("INBOX_SPAM_AUTORES", "Respostas · contas de spam cujos comentários vazios são ignorados (separadas por vírgula)", False),
     ("LINKEDIN_EMAILS_MINUTES", "LinkedIn · ler a caixa dos avisos de mensagens de quantos em quantos minutos (1 por omissão; não gasta pedidos do LinkedIn)", False),
     ("LINKEDIN_EMAILS_ATIVO", "LinkedIn · avisar no Telegram as mensagens privadas (pelos emails do LinkedIn reencaminhados)? (sim/não)", False),
     ("LINKEDIN_EMAILS_CAIXA", "Microsoft 365 · caixa que recebe os emails do LinkedIn (ex.: studio@carretos.pt)", False),
@@ -2675,6 +2767,8 @@ KEY_FORMATS = {
     "LINKEDIN_COMMENTS_DAILY_CALLS": (_re.compile(r"^\d{2}$"), "um número entre 10 e 90 (ex.: 60)"),
     "CANDIDATURAS_EMAIL": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}$", _re.I), "um email"),
     "PARCERIAS_EMAIL_PUBLICO": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}$", _re.I), "um email"),
+    "POUCOS_CANAIS_TEXTO": (_re.compile(r"^(?=.*wa\.me/351211454646).{40,900}$", _re.S), "o texto tem de ter o link wa.me/351211454646"),
+    "POUCOS_CANAIS_SAUDACAO": (_re.compile(r"^.{10,160}$", _re.S), "entre 10 e 160 caracteres"),
     "PARCERIAS_AVISOS_EMAILS": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(\s*,\s*[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),
                                 "um ou mais emails separados por vírgula"),
     "LINKEDIN_EMAILS_MINUTES": (_re.compile(r"^\d{1,3}$"), "um número de minutos (1 ou mais)"),

@@ -39,7 +39,10 @@ fichas:
   # ---------------- David Carreto + Carretos Group ----------------
   - {chave: g-dono, marca: geral, secao: empresa, texto: "O dono é David Carreto."}
   - {chave: g-empresa, marca: geral, secao: empresa, texto: "A empresa chama-se Carretos Group."}
-  - {chave: g-oficinas, marca: geral, secao: empresa, texto: "A Carretos Group tem 5 oficinas: Almada, Cacém, Lisboa, Mafra e Santarém."}
+  - {chave: g-oficinas, marca: geral, secao: empresa, texto: "A Carretos Group tem 4 oficinas abertas: Cacém (sede), Lisboa, Almada e Santarém. Em Coimbra há uma oficina Carretos em regime de franchising."}
+  # decisão do David a 01/12/2026: Mafra ainda não abriu (nunca dizer que está aberta)
+  - {chave: g-mafra, marca: geral, secao: empresa, auto: true,
+     texto: "A oficina de Mafra ainda NÃO está aberta: as instalações estão prontas e a abertura está prevista para março de 2027."}
   - {chave: g-sintra, marca: geral, secao: empresa, texto: "Em 2024 a oficina de Sintra mudou-se para o Cacém: a Carretos Group não tem oficina em Sintra."}
   - {chave: g-mercedes, marca: geral, secao: empresa, texto: "As oficinas são especializadas em reparação e manutenção de Mercedes-Benz."}
   - {chave: g-preco-hora, marca: geral, secao: servicos, texto: "Na Carretos Group pode saber o preço da revisão do seu Mercedes-Benz na hora, online."}
@@ -101,3 +104,9 @@ fichas:
      texto: "Contratos de Serviço / Carretos Care+ (ainda em desenvolvimento)."}
   - {chave: t-pecas, marca: todas, secao: servicos, estado: desenvolvimento, palavras: ["peças equivalentes"],
      texto: "Escolha entre peças equivalentes e originais (ainda em desenvolvimento)."}
+
+# Correções a fichas que já estão no dashboard (aplicadas UMA vez; a ficha é encontrada pela chave ou pelo texto antigo)
+correcoes:
+  - {chave: oficinas-2026-12-01, ficha: g-oficinas,
+     de: "A Carretos Group tem 5 oficinas: Almada, Cacém, Lisboa, Mafra e Santarém.",
+     para: "A Carretos Group tem 4 oficinas abertas: Cacém (sede), Lisboa, Almada e Santarém. Em Coimbra há uma oficina Carretos em regime de franchising."}
