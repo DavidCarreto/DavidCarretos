@@ -2712,9 +2712,9 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("TTB_APP_ID", "TikTok for Business · App ID (app dos comentários, separada da dos rascunhos)", False),
     ("TTB_APP_SECRET", "TikTok for Business · App Secret", True),
     ("POUCOS_CANAIS_TEXTO", "Poucos canais · texto da 1.ª mensagem privada ({link} = link do WhatsApp da conta e canal; vazio = texto aprovado)", False),
-    *[(f"WA_LINK_{a.upper()}", f"Poucos canais · link curto do WhatsApp · {a.split('_', 1)[1].replace('carretosgroup', 'Carretos Group').replace('auron', 'AURON').replace('carretoclips', 'Carreto Clips')} ({ {'fb': 'Facebook', 'ig': 'Instagram', 'tt': 'TikTok'}[a[:2]] })", False)
-      for a in ["fb_carretosgroup", "ig_carretosgroup", "tt_carretosgroup", "fb_auron", "ig_auron", "fb_carretoclips",
-                "ig_carretoclips", "tt_carretoclips"]],
+    *[(f"WA_LINK_{a.upper()}", "Poucos canais · link curto do WhatsApp · " + {"carretosgroup": "Carretos Group", "auron": "AURON",
+       "carretoclips": "Carreto Clips"}[a.split("_", 1)[1]] + f" ({ {'fb': 'Facebook', 'ig': 'Instagram', 'tt': 'TikTok', 'yt': 'YouTube'}[a[:2]] })", False)
+      for a in __import__("carretos_social.poucos_canais", fromlist=["x"]).LINK_ACCOUNTS],
     ("POUCOS_CANAIS_HORAS", "Poucos canais · horas até repetir a 1.ª mensagem (sem mensagens dessa pessoa; por omissão 24)", False),
     ("POUCOS_CANAIS_COMENTARIO", "Poucos canais · resposta-padrão aos comentários ({nome} e {whatsapp}; vazio = texto por omissão)", False),
     ("POUCOS_CANAIS_SAUDACAO", "Poucos canais · saudação do Messenger (máx. 160 caracteres; {{user_first_name}} = nome)", False),
@@ -2773,9 +2773,8 @@ KEY_FORMATS = {
     "CANDIDATURAS_EMAIL": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}$", _re.I), "um email"),
     "PARCERIAS_EMAIL_PUBLICO": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}$", _re.I), "um email"),
     "POUCOS_CANAIS_TEXTO": (_re.compile(r"^(?=.*(\{link\}|wa\.me/)).{40,900}$", _re.S), "o texto tem de ter {link} (ou um link wa.me)"),
-    **{f"WA_LINK_{a.upper()}": (_re.compile(r"^https://(wa\.me|api\.whatsapp\.com)/\S+$"), "um link do WhatsApp (https://wa.me/message/…)")
-       for a in ["fb_carretosgroup", "ig_carretosgroup", "tt_carretosgroup", "fb_auron", "ig_auron", "fb_carretoclips",
-                 "ig_carretoclips", "tt_carretoclips"]},
+    **{f"WA_LINK_{a.upper()}": (_re.compile(r"^https://wa\.me/message/[A-Za-z0-9]+$"), "um link curto do WhatsApp (https://wa.me/message/…)")
+       for a in __import__("carretos_social.poucos_canais", fromlist=["x"]).LINK_ACCOUNTS},
     "POUCOS_CANAIS_HORAS": (_re.compile(r"^\d{1,4}$"), "um número de horas (ex.: 24)"),
     "POUCOS_CANAIS_SAUDACAO": (_re.compile(r"^.{10,160}$", _re.S), "entre 10 e 160 caracteres"),
     "PARCERIAS_AVISOS_EMAILS": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(\s*,\s*[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),
@@ -3095,6 +3094,12 @@ def _startup():
     jobs.start_worker()
     try:
         from .. import inbox
+        try:                           # Poucos canais: texto antigo do ⚙ → aprovado; links longos pendentes → curtos
+            from .. import poucos_canais as _pc
+            _pc.migrate_old_text(root=ROOT)
+            _pc.fix_pending_links()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("poucos canais (arranque): %s", exc)
         inbox.process_pending()        # respostas que ficaram por enviar (ex.: reinício durante a espera de 60 s)
     except Exception:  # noqa: BLE001
         log.exception("respostas pendentes")

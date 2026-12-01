@@ -34,10 +34,10 @@ def test_first_message_text_per_account():
     from carretos_social.config import accounts
     t = pc.first_message_text(accounts()["fb_carretoclips"])
     assert t.startswith("Olá! Obrigado pela mensagem 🙂\n\nPara saber o preço da revisão")
-    assert "👉 https://wa.me/351211454646?text=Ol%C3%A1!%20Venho%20do%20Facebook%20da%20Carreto%20Clips\n\n" in t
+    assert "👉 https://wa.me/message/SIWCQMV2LKOAN1\n\n" in t and "?text=" not in t
     assert "Se for outro assunto" not in t and t.endswith("acompanhamos o seu pedido.\nCARRETO CLIPS")
-    assert "Venho%20do%20Instagram%20da%20AURON" in pc.first_message_text(accounts()["ig_auron"])
-    assert "Venho%20do%20TikTok%20da%20Carretos%20Group" in pc.first_message_text(accounts()["tt_carretosgroup"])
+    assert "https://wa.me/message/UBJQHBPV3Y4IC1" in pc.first_message_text(accounts()["ig_auron"])
+    assert "https://wa.me/message/ZCWJ3PUVU2PAN1" in pc.first_message_text(accounts()["tt_carretosgroup"])
     assert not pc.in_rule(accounts()["ig_davidcarreto"]) and not pc.in_rule(accounts()["fb_davidpagina"])
     assert pc.in_rule(accounts()["ig_carretoclips"]) and pc.in_rule(accounts()["yt_carretosgroup"])
 
@@ -47,7 +47,7 @@ def test_messenger_first_photo_second_and_instagram(rule):
     a = _item("fb_carretosgroup", "facebook", "message", "Bom dia, quanto custa a revisão?", author_id="p1")
     r = _row(a)
     assert r["status"] == "respondido" and r["category"] == "primeira_mensagem" and r["approved_via"] == "fixa"
-    assert sent[-1][2].startswith("Olá! Obrigado pela mensagem") and "Venho%20do%20Facebook%20da%20Carretos%20Group" in sent[-1][2]
+    assert sent[-1][2].startswith("Olá! Obrigado pela mensagem") and "https://wa.me/message/DZWX5EZATYSWF1" in sent[-1][2]
     # 2.ª mensagem da mesma pessoa: só aviso (sem resposta automática)
     n = len(sent)
     b = _item("fb_carretosgroup", "facebook", "message", "É para um C220 de 2018", author_id="p1")
@@ -110,7 +110,7 @@ def test_comments_group_spam_and_cycles(rule, monkeypatch):
               parent_id="OURS", context="PAGE_1")
     assert _row(c)["status"] == "proposta" and "ciclos" in _row(c)["note"]
     # a resposta aos comentários leva sempre o WhatsApp
-    assert "wa.me/351211454646" in _row(c)["reply"]
+    assert "https://wa.me/message/DZWX5EZATYSWF1" in _row(c)["reply"]
     # 1 resposta automática por pessoa e publicação em 24 h
     d = _item("fb_carretosgroup", "facebook", "comment", "Top!", author_id="ana", author="Ana", context="PAGE_2")
     assert _row(d)["status"] == "respondido"
@@ -141,7 +141,7 @@ def test_simulator(rule):
     from carretos_social import inbox
     from carretos_social.config import accounts
     s = inbox.simulate(accounts()["fb_auron"], "message", "[📷 foto]", "Jorge Alberto", "primeira")
-    assert "resposta fixa" in s["action"] and "Venho%20do%20Facebook%20da%20AURON" in s["reply"]
+    assert "resposta fixa" in s["action"] and "https://wa.me/message/NGDIGOBTYOLQC1" in s["reply"]
     assert "só aviso" in inbox.simulate(accounts()["fb_auron"], "message", "ok", "J", "seguinte")["action"]
     assert "nada enviado" in inbox.simulate(accounts()["ig_auron"], "message", "olá", "j", "primeira")["action"]
     assert "Grupo" in inbox.simulate(accounts()["fb_carretosgroup"], "comment", "x", "R", "grupo")["why"]
@@ -168,7 +168,7 @@ def test_short_whatsapp_links(monkeypatch):
     monkeypatch.setenv("WA_LINK_FB_AURON", "https://wa.me/message/ABC123")
     t = pc.first_message_text(accounts()["fb_auron"])
     assert "👉 https://wa.me/message/ABC123\n" in t and "?text=" not in t
-    assert "?text=Ol%C3%A1!%20Venho%20do%20Instagram%20da%20AURON" in pc.first_message_text(accounts()["ig_auron"])
+    assert "https://wa.me/message/UBJQHBPV3Y4IC1" in pc.first_message_text(accounts()["ig_auron"])
     assert pc.whatsapp_for_comment(accounts()["fb_auron"]) == "https://wa.me/message/ABC123"
 
 
@@ -234,3 +234,40 @@ def test_multiline_text_saved_in_config(monkeypatch, tmp_path):
     assert out.startswith("Olá! Linha 1\n\n👉 https://wa.me/") and out.endswith("\nFim do texto com mais de quarenta caracteres.")
     page = c.get("/configurar").text
     assert "<textarea name=\"POUCOS_CANAIS_TEXTO\"" in page and "Olá! Linha 1\n\n👉 {link}" in page
+
+
+def test_never_long_whatsapp_links(monkeypatch):
+    from carretos_social import autoreply, inbox, poucos_canais as pc
+    from carretos_social.config import accounts
+    acc = accounts()
+    assert pc.whatsapp_link(acc["li_carretosgroup"]) == "https://wa.me/message/DZWX5EZATYSWF1"        # LinkedIn → CG Facebook
+    assert pc.whatsapp_link(acc["yt_carretosgroup"]) == "https://wa.me/message/DQUIMMUGJIDIG1"
+    monkeypatch.setenv("WA_LINK_FB_AURON", "https://wa.me/351211454646?text=x")                     # longo no ⚙: ignorado
+    assert pc.whatsapp_link(acc["fb_auron"]) == "https://wa.me/message/NGDIGOBTYOLQC1"
+    assert autoreply.whatsapp_target(acc["ig_auron"], "comment") == "211 45 46 46 (diga que vem do Instagram)"
+    assert pc.fix_links(acc["fb_carretoclips"], "Fale: https://wa.me/351211454646?text=Ol%C3%A1 já") == \
+        "Fale: https://wa.me/message/SIWCQMV2LKOAN1 já"
+    sent = []
+    monkeypatch.setattr("carretos_social.http.request", lambda *a, **k: sent.append(k) or type("R", (), {"json": lambda s: {"id": "1"}})())
+    row = {"kind": "message", "author_id": "u", "external_id": "m", "context": ""}
+    inbox._send(acc["fb_auron"], row, {"reply": "Veja https://wa.me/351211454646?text=Ol%C3%A1%20x"})
+    assert "wa.me/message/NGDIGOBTYOLQC1" in sent[-1]["json"]["message"]["text"] and "?text=" not in str(sent[-1])
+
+
+def test_old_config_text_and_pending_links_migrated(monkeypatch, tmp_path):
+    from carretos_social import poucos_canais as pc
+    from carretos_social.db import connect, now
+    old = ("Olá! Obrigado pela mensagem 🙂 Para preço da revisão, orçamentos e marcações, o nosso WhatsApp responde de "
+           "imediato às suas questões: {link} É no WhatsApp que tratamos e acompanhamos o seu pedido.")
+    monkeypatch.setenv("POUCOS_CANAIS_TEXTO", old)
+    (tmp_path / ".env").write_text(f"POUCOS_CANAIS_TEXTO={old}\n", encoding="utf-8")
+    assert pc.migrate_old_text(root=tmp_path)
+    assert pc._template("POUCOS_CANAIS_TEXTO", "") == pc.DEFAULT_TEXT
+    assert "\\n" in (tmp_path / ".env").read_text(encoding="utf-8") and not pc.migrate_old_text(root=tmp_path)
+    with connect() as conn:
+        conn.execute("INSERT INTO inbox(account_id, network, kind, external_id, text, reply, status, created_at) VALUES "
+                     "('fb_carretoclips','facebook','comment','c1','Preço?','Fale connosco: https://wa.me/351211454646?text=Ol%C3%A1','proposta',?)", (now(),))
+    assert pc.fix_pending_links() == 1
+    with connect() as conn:
+        assert conn.execute("SELECT reply FROM inbox WHERE external_id='c1'").fetchone()[0] == \
+            "Fale connosco: https://wa.me/message/SIWCQMV2LKOAN1"

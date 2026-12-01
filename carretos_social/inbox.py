@@ -159,16 +159,9 @@ def post_link(row) -> str:
 
 
 def whatsapp_link(acc: Account) -> str:
-    """Link do WhatsApp da base de conhecimento da marca (ficha de contacto com wa.me), senão o da Carretos."""
-    try:
-        from . import knowledge
-        from .config import facts_brand
-        for i in knowledge.for_brand(facts_brand(acc.id), acc.id):
-            if i["section"] == "contactos" and i["status"] == "publicavel" and "wa.me" in (i["value"] or ""):
-                return i["value"]
-    except Exception:  # noqa: BLE001
-        pass
-    return os.environ.get("INBOX_WHATSAPP_LINK", DEFAULT_WHATSAPP)
+    """Link curto oficial do WhatsApp desta conta e rede (poucos_canais; nunca links longos com «?text=»)."""
+    from .poucos_canais import whatsapp_link as short_link
+    return short_link(acc)
 
 
 # ------------------------------------------------------------------ webhook
@@ -537,14 +530,13 @@ def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str
     if res.get("intent") in ("candidatura", "parceria"):
         res["reply"] = fixed_reply(res["intent"], res.get("lang") or "pt", personal=personal)
     elif res["reply"]:
-        digits = _re.sub(r"\D", "", base.split("?")[0])
-        has_wa = "wa.me/" in res["reply"] or (digits and digits[-9:] in _re.sub(r"\D", "", res["reply"]))
+        has_wa = "wa.me/" in res["reply"] or "211454646" in _re.sub(r"\D", "", res["reply"])
         if not wants_wa and has_wa:                  # nunca link comercial em elogios, emojis, polémicas…
             res["reply"] = _re.sub(r"\s*https?://wa\.me/\S+", "", res["reply"]).strip()
         elif wants_wa and not has_wa:
             res["reply"] = f"{res['reply']} {wa}"
-        elif wants_wa and "wa.me/" in res["reply"] and "?text=" not in res["reply"] and "wa.me/" in wa:
-            res["reply"] = _re.sub(r"https?://wa\.me/\S+", wa, res["reply"], count=1)
+        elif wants_wa and "wa.me/" in res["reply"] and "wa.me/" in wa:
+            res["reply"] = _re.sub(r"https?://wa\.me/\S+", wa, res["reply"])     # sempre o link curto certo
     if personal and cat == "contacto_pessoal" and (not res["reply"] or "@" in res["reply"].replace(f"@{author}", "")
                                                    or "mensagem" not in res["reply"].lower()):
         # convites/media nas redes pessoais: sempre "manda-me mensagem", nunca um email
@@ -1005,7 +997,11 @@ def ignore(item_id: int) -> None:
 
 
 def _send(acc: Account, row, res: dict) -> str:
-    """Publica a resposta. Devolve o id da resposta publicada ("" se a rede não o der)."""
+    """Publica a resposta. Devolve o id da resposta publicada ("" se a rede não o der).
+    Última proteção: nenhum link longo do WhatsApp sai (troca pelo link curto da conta e rede)."""
+    from .poucos_canais import fix_links
+    res = {**res, "reply": fix_links(acc, res.get("reply") or "", row["kind"]),
+           "private_reply": fix_links(acc, res.get("private_reply") or "", "message")}
     if acc.platform.startswith("linkedin"):
         from .linkedin_inbox import reply as li_reply
         ctx = row["context"] or ""

@@ -21,7 +21,7 @@ EXAMPLES = [
      "[EXEMPLO]\n⚠️ <b>Reclamação</b> · <b>Carretos Group</b> · <b>Facebook</b> · já respondido com o WhatsApp\n<b>Mensagem privada (Messenger)</b>\n👤 Joana Lopes\n"
      "💬 «Fiz a revisão e o carro ficou pior, quero falar com alguém.»\n"
      "↩️ Olá Joana! Lamentamos o sucedido. Fale connosco no WhatsApp com a matrícula e a oficina, para tratarmos "
-     "disto já: wa.me/351211454646\n👀 <b>Convém ver pessoalmente.</b>",
+     "disto já: https://wa.me/message/DZWX5EZATYSWF1\n👀 <b>Convém ver pessoalmente.</b>",
      [("🔗 Abrir no Studio", "ver")]),
     ("convite", "📨 Convite pessoal (sem som)", True,
      "[EXEMPLO]\n📨 <b>Convite</b> · <b>David Carreto</b> · <b>Instagram</b> · respondido sozinho\n<b>Comentário a uma publicação</b>\n👤 @radio.auto\n"

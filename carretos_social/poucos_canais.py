@@ -34,8 +34,22 @@ DEFAULT_TEXT = ("Olá! Obrigado pela mensagem 🙂\n\n"
 # Links curtos oficiais do WhatsApp Business (wa.me/message/…), um por conta e canal, criados no WhatsApp Manager com a
 # mensagem pré-escrita «Olá! Venho do <Rede> da <Conta>»: o cliente vê um link limpo e o WhatsApp sabe de onde vem.
 # Enquanto não estiverem no ⚙, usa-se o link wa.me com a mensagem pré-escrita no próprio endereço.
-LINK_ACCOUNTS = ["fb_carretosgroup", "ig_carretosgroup", "tt_carretosgroup", "fb_auron", "ig_auron",
+LINK_ACCOUNTS = ["fb_carretosgroup", "ig_carretosgroup", "tt_carretosgroup", "yt_carretosgroup", "fb_auron", "ig_auron",
                  "fb_carretoclips", "ig_carretoclips", "tt_carretoclips"]
+# links curtos oficiais (criados no WhatsApp Manager, 01/12/2026). O ⚙ (WA_LINK_…) pode trocá-los; NUNCA se usam links
+# longos com «?text=». Contas sem link próprio (LinkedIn, contas pessoais) → o da Carretos Group · Facebook.
+DEFAULT_LINKS = {
+    "fb_carretosgroup": "https://wa.me/message/DZWX5EZATYSWF1",
+    "ig_carretosgroup": "https://wa.me/message/X6VMXCYAK4XAF1",
+    "tt_carretosgroup": "https://wa.me/message/ZCWJ3PUVU2PAN1",
+    "yt_carretosgroup": "https://wa.me/message/DQUIMMUGJIDIG1",
+    "fb_auron": "https://wa.me/message/NGDIGOBTYOLQC1",
+    "ig_auron": "https://wa.me/message/UBJQHBPV3Y4IC1",
+    "fb_carretoclips": "https://wa.me/message/SIWCQMV2LKOAN1",
+    "ig_carretoclips": "https://wa.me/message/J6DKZLR6QFKCP1",
+    "tt_carretoclips": "https://wa.me/message/N54DFQ6ITB5ZL1",
+}
+IG_COMMENT_NUMBER = "211 45 46 46 (diga que vem do Instagram)"
 DEFAULT_COMMENT = "{nome}, obrigado pelo comentário! Para preço, orçamentos e marcações, o nosso assistente no WhatsApp responde 24 horas: {whatsapp}"
 # saudação do Messenger (máx. 160 caracteres; {{user_first_name}} é trocado pela Meta pelo nome de quem abre a conversa)
 DEFAULT_GREETING = ("Olá {{user_first_name}}! Para preço, orçamentos e marcações, o nosso assistente no WhatsApp "
@@ -136,11 +150,27 @@ def prefilled_message(acc: Account) -> str:
     return f"Olá! Venho do {network(acc)} da {brand(acc)}"
 
 
-def whatsapp_link(acc: Account) -> str:
-    """Link curto do WhatsApp Business desta conta e canal (⚙ WA_LINK_…); se ainda não existir, o link wa.me com a
-    mensagem pré-escrita (o WhatsApp fica a saber de onde vem o cliente)."""
-    short = (os.environ.get(link_env(acc.id), "") or "").strip()
-    return short or f"https://wa.me/{WHATSAPP_NUMBER}?text={quote(prefilled_message(acc), safe='!')}"
+def _short(acc_id: str) -> str:
+    v = (os.environ.get(link_env(acc_id), "") or "").strip()
+    return v if v.startswith("https://wa.me/message/") else DEFAULT_LINKS.get(acc_id, "")
+
+
+def whatsapp_link(acc: Account | None) -> str:
+    """Link curto do WhatsApp Business desta conta e canal (⚙ WA_LINK_… ou o oficial); contas sem link próprio
+    (LinkedIn, contas pessoais…) usam o da Carretos Group · Facebook. Nunca um link longo com «?text=»."""
+    return (_short(acc.id) if acc else "") or _short("fb_carretosgroup")
+
+
+_LONG = re.compile(r"https?://(?:wa\.me/351211454646|api\.whatsapp\.com/send)[^\s)\]]*", re.I)
+
+
+def fix_links(acc: Account | None, text: str, kind: str = "") -> str:
+    """Troca qualquer link longo do WhatsApp (wa.me/351211454646…, com ou sem «?text=») pelo link curto da conta e
+    rede. Nos comentários do Instagram (links não clicáveis) fica o número."""
+    if not text or not _LONG.search(text):
+        return text
+    repl = IG_COMMENT_NUMBER if (acc and acc.platform == "instagram" and kind == "comment") else whatsapp_link(acc)
+    return _LONG.sub(repl, text)
 
 
 def first_message_text(acc: Account) -> str:
@@ -156,8 +186,7 @@ def whatsapp_for_comment(acc: Account) -> str:
     """Instagram: o número (os links não são clicáveis nos comentários) + «diga que vem do Instagram»; resto: o link
     wa.me com a origem («Olá! Venho do Facebook da Carretos Group»)."""
     if acc.platform == "instagram":
-        d = WHATSAPP_NUMBER
-        return f"+{d[:3]} {d[3:6]} {d[6:9]} {d[9:]} (diga que vem do Instagram)"
+        return IG_COMMENT_NUMBER
     return whatsapp_link(acc)
 
 
@@ -310,3 +339,33 @@ def apply_greeting(acc: Account) -> str:
     request("POST", f"{graph()}/me/messenger_profile", params={"access_token": token},
             json={"greeting": [{"locale": "default", "text": greeting_text()}]}, retries=0)
     return greeting_text()
+
+
+OLD_TEXT_MARKERS = ("Se for outro assunto", "responde de imediato às suas questões", "o nosso assistente no WhatsApp responde 24 horas")
+
+
+def migrate_old_text(root=None) -> bool:
+    """O ⚙ tinha guardado um texto antigo da 1.ª mensagem (um bloco só): passa ao texto aprovado (01/12/2026).
+    Só mexe se o texto guardado for uma das versões antigas (sem quebras de linha e com uma das frases antigas)."""
+    cur = (os.environ.get("POUCOS_CANAIS_TEXTO", "") or "").strip()
+    if not cur or "\\n" in cur or "\n" in cur or not any(m in cur for m in OLD_TEXT_MARKERS):
+        return False
+    from . import envfile
+    envfile.set_env({"POUCOS_CANAIS_TEXTO": DEFAULT_TEXT.replace("\n", "\\n")}, root=root)
+    return True
+
+
+def fix_pending_links() -> int:
+    """Propostas à espera de aprovação com links longos do WhatsApp → link curto da conta e rede (uma vez por arranque)."""
+    from .config import accounts
+    from .db import connect
+    accs, n = accounts(), 0
+    with connect() as conn:
+        for r in conn.execute("SELECT id, account_id, kind, reply, private_reply FROM inbox WHERE status IN "
+                              "('proposta','erro','novo') AND (reply LIKE '%wa.me/351211454646%' OR "
+                              "private_reply LIKE '%wa.me/351211454646%')").fetchall():
+            acc = accs.get(r["account_id"])
+            conn.execute("UPDATE inbox SET reply=?, private_reply=? WHERE id=?",
+                         (fix_links(acc, r["reply"], r["kind"]), fix_links(acc, r["private_reply"], "message"), r["id"]))
+            n += 1
+    return n

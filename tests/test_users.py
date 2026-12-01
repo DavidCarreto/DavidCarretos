@@ -1275,7 +1275,7 @@ def test_inbox_webhook_auto_replies_and_safeguards(client, monkeypatch):
     urls = [u for u, _ in sent]
     assert any(u.endswith("/222_1_c2/comments") for u in urls) and not any(u.endswith("/me/messages") for u in urls)
     reply = next(k["data"]["message"] for u, k in sent if u.endswith("/222_1_c2/comments"))
-    assert reply.startswith("Olá Cliente!") and "wa.me/351211454646?text=" in reply and "Carretos%20Group" in reply
+    assert reply.startswith("Olá Cliente!") and "wa.me/message/" in reply and "?text=" not in reply
     assert "Respondido sozinho" in alerts[-1] and "Apagar" not in alerts[-1] or True
     # o mesmo evento reenviado pela Meta não responde duas vezes
     n = len(sent)
@@ -1296,11 +1296,11 @@ def test_inbox_webhook_auto_replies_and_safeguards(client, monkeypatch):
     body = _json.dumps(ig).encode()
     client.post("/webhooks/meta", content=body, headers=_signed(body, secret))
     ig_reply = next(k["data"]["message"] for u, k in sent if u.endswith("/igc1/replies"))
-    assert ig_reply.startswith("@cliente_x") and "+351 211 454 646 (diga que vem do Instagram)" in ig_reply \
+    assert ig_reply.startswith("@cliente_x") and "211 45 46 46 (diga que vem do Instagram)" in ig_reply \
         and "wa.me" not in ig_reply                                       # comentário IG: número, não link
     dms = [k["json"] for u, k in sent if u.endswith("/me/messages") and k["json"]["recipient"] == {"id": "u7"}]
-    assert len(dms) == 1 and "wa.me/351211454646?text=" in dms[0]["message"]["text"] \
-        and "Instagram%20da%20AURON" in dms[0]["message"]["text"]
+    assert len(dms) == 1 and "wa.me/message/" in dms[0]["message"]["text"] \
+        and "UBJQHBPV3Y4IC1" in dms[0]["message"]["text"]
     with connect() as conn:
         st = dict(conn.execute("SELECT external_id, status FROM inbox WHERE external_id IN ('mid1','mid2','mid3')").fetchall())
     assert st == {"mid1": "respondido", "mid2": "ignorado"}                        # eco não entra; 2.ª DM não repete
@@ -1319,7 +1319,7 @@ def test_inbox_compose_with_ai_spam_and_alert(monkeypatch):
     monkeypatch.setattr(ai, "inbox_reply", lambda acc, kind, text, author, wa: {
         "intent": "reclamacao", "reply": "Lamentamos muito. Fale connosco no WhatsApp", "private_reply": "", "alert": True})
     res = inbox.compose(accounts()["ig_carretosgroup"], "message", "Correu mal a revisão")
-    assert res["alert"] and "https://wa.me/351211454646?text=" in res["reply"]    # o link (com a origem) é acrescentado
+    assert res["alert"] and "https://wa.me/message/" in res["reply"]    # o link (com a origem) é acrescentado
 
 
 def test_inbox_replies_identify_commenter(client, monkeypatch):
@@ -2141,7 +2141,7 @@ def test_personal_dm_only_notice_language_and_deleted(client, monkeypatch):
     monkeypatch.setattr(ai, "inbox_reply", lambda *a: {"intent": "pergunta", "reply": "Obrigado!", "alert": False, "lang": "pt"})
     assert "wa.me" not in inbox.compose(acc, "comment", "Onde foi a foto?", "x")["reply"]
     monkeypatch.setattr(ai, "inbox_reply", lambda *a: {"intent": "preco", "reply": "Fale connosco.", "alert": False, "lang": "pt"})
-    assert "211 454 646" in inbox.compose(acc, "comment", "Quanto custa a revisão?", "x")["reply"]  # IG: número
+    assert "211 45 46 46" in inbox.compose(acc, "comment", "Quanto custa a revisão?", "x")["reply"]  # IG: número
     # 3) língua: resposta fixa em inglês
     monkeypatch.setattr(ai, "inbox_reply", lambda *a: {"intent": "candidatura", "reply": "x", "alert": False, "lang": "en"})
     assert inbox.compose(accounts()["li_carretosgroup"], "comment", "Are you hiring?", "")["reply"].startswith("Thank you for your interest")
@@ -2554,11 +2554,11 @@ def test_autoreply_emoji_whatsapp_and_decisions():
     assert ar.emoji_only("top 🔥") is None and ar.emoji_only("") is None
     acc = accounts()
     base = "https://wa.me/351211454646"
-    assert ar.whatsapp_target(acc["ig_carretosgroup"], "comment", base) == "+351 211 454 646 (diga que vem do Instagram)"
-    assert "Facebook%20da%20Carretos%20Group" in ar.whatsapp_target(acc["fb_carretosgroup"], "comment", base)
-    assert "LinkedIn%20da%20Carretos%20Group" in ar.whatsapp_target(acc["li_carretosgroup"], "comment", base)
-    assert "Instagram%20da%20AURON" in ar.whatsapp_target(acc["ig_auron"], "message", base)          # Direct: link
-    assert "Instagram%20do%20David%20Carreto" in ar.whatsapp_target(acc["ig_davidcarreto"], "message", base)
+    assert ar.whatsapp_target(acc["ig_carretosgroup"], "comment", base) == "211 45 46 46 (diga que vem do Instagram)"
+    assert ar.whatsapp_target(acc["fb_carretosgroup"], "comment", base) == "https://wa.me/message/DZWX5EZATYSWF1"
+    assert ar.whatsapp_target(acc["li_carretosgroup"], "comment", base) == "https://wa.me/message/DZWX5EZATYSWF1"
+    assert ar.whatsapp_target(acc["ig_auron"], "message", base) == "https://wa.me/message/UBJQHBPV3Y4IC1"          # Direct: link
+    assert ar.whatsapp_target(acc["ig_davidcarreto"], "message", base) == "https://wa.me/message/DZWX5EZATYSWF1"   # sem link próprio → CG Facebook
     fb = acc["fb_carretosgroup"]
     ok = {"categoria": "pergunta_simples", "confianca": "alta", "reply": "x"}
     assert ar.decide(fb, "comment", ok)[0] == "auto"
@@ -2592,7 +2592,7 @@ def test_autoreply_compose_rules(monkeypatch, tmp_path):
     # dúvida técnica no Instagram: número com «diga que vem do Instagram»
     out.update(categoria="duvida_tecnica", reply="Depende do motor e do historial. Fale com o assistente.")
     r = inbox.compose(acc["ig_carretosgroup"], "comment", "O meu GLC dá erro na caixa", "rui_m")
-    assert r["reply"].startswith("@rui_m ") and r["reply"].endswith("+351 211 454 646 (diga que vem do Instagram)")
+    assert r["reply"].startswith("@rui_m ") and r["reply"].endswith("211 45 46 46 (diga que vem do Instagram)")
     # emojis negativos: sempre aprovação, mesmo que a IA diga outra coisa
     out.update(categoria="elogio", reply="🙌")
     r = inbox.compose(acc["fb_carretosgroup"], "comment", "🤡", "Rui")
@@ -2600,7 +2600,7 @@ def test_autoreply_compose_rules(monkeypatch, tmp_path):
     # Messenger: nome + link com a origem
     out.update(categoria="pergunta_simples", reply="Obrigado pela mensagem! Fale connosco no WhatsApp.")
     r = inbox.compose(acc["fb_carretosgroup"], "message", "Quero marcar", "Joana Lopes")
-    assert r["reply"].startswith("Olá Joana!") and "wa.me/351211454646?text=" in r["reply"]
+    assert r["reply"].startswith("Olá Joana!") and "wa.me/message/" in r["reply"]
 
 
 def test_autoreply_tests_page_and_delete_reply(client, monkeypatch, tmp_path):

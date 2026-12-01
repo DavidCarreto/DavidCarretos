@@ -92,16 +92,13 @@ def _de(brand: str) -> str:
     return "do" if brand in ("Carreto Clips", "David Carreto") else "da"
 
 
-def whatsapp_target(acc: Account, kind: str, base_link: str) -> str:
-    """Comentários do Instagram: o NÚMERO (o link não é clicável) + "diga que vem do Instagram". Resto: o LINK
-    wa.me com o texto pré-preenchido a indicar a origem (ex.: «Olá! Venho do Facebook da Carretos Group.»)."""
-    digits = re.sub(r"\D", "", base_link.split("?")[0])
-    rede, brand = network_name(acc), brand_name(acc)
+def whatsapp_target(acc: Account, kind: str, base_link: str = "") -> str:
+    """Comentários do Instagram: o NÚMERO (o link não é clicável) + "diga que vem do Instagram". Resto: o link CURTO
+    oficial do WhatsApp Business da conta e rede (poucos_canais.whatsapp_link); nunca links longos com «?text=»."""
+    from .poucos_canais import IG_COMMENT_NUMBER, whatsapp_link
     if acc.platform == "instagram" and kind == "comment":
-        num = f"+{digits[:3]} {digits[3:6]} {digits[6:9]} {digits[9:]}" if len(digits) == 12 else f"+{digits}"
-        return f"{num} (diga que vem do Instagram)"
-    msg = f"Olá! Venho do {rede} {_de(brand)} {brand}."
-    return f"https://wa.me/{digits}?text={quote(msg)}"
+        return IG_COMMENT_NUMBER
+    return whatsapp_link(acc)
 
 
 # ------------------------------------------------------------------ limite diário
