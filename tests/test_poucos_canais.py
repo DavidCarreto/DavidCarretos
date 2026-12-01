@@ -34,7 +34,8 @@ def test_first_message_text_per_account():
     from carretos_social.config import accounts
     t = pc.first_message_text(accounts()["fb_carretoclips"])
     assert t.startswith("Olá! Obrigado pela mensagem 🙂 Para preço da revisão, orçamentos e marcações")
-    assert "o nosso WhatsApp responde de imediato às suas questões: https://wa.me/351211454646?text=Ol%C3%A1!%20Venho%20do%20Facebook%20da%20Carreto%20Clips " in t
+    assert "o nosso WhatsApp responde de imediato às suas questões: https://wa.me/351211454646?text=Ol%C3%A1!%20Venho%20do%20Facebook%20da%20Carreto%20Clips\n" in t
+    assert "Se for outro assunto" not in t and t.endswith("É no WhatsApp que tratamos e acompanhamos o seu pedido.")
     assert "Venho%20do%20Instagram%20da%20AURON" in pc.first_message_text(accounts()["ig_auron"])
     assert "Venho%20do%20TikTok%20da%20Carretos%20Group" in pc.first_message_text(accounts()["tt_carretosgroup"])
     assert not pc.in_rule(accounts()["ig_davidcarreto"]) and not pc.in_rule(accounts()["fb_davidpagina"])
@@ -159,3 +160,13 @@ def test_daily_summary_and_stale(rule):
         conn.execute("INSERT INTO inbox(account_id, network, kind, external_id, author, text, status, created_at) "
                      "VALUES ('fb_auron','facebook','comment','old1','Zé','Preço?','proposta','2026-01-01T10:00:00')")
     assert len(inbox.stale_proposals()) == 1 and "há mais de 24 h" in inbox.stale_text(inbox.stale_proposals())
+
+
+def test_short_whatsapp_links(monkeypatch):
+    from carretos_social import poucos_canais as pc
+    from carretos_social.config import accounts
+    monkeypatch.setenv("WA_LINK_FB_AURON", "https://wa.me/message/ABC123")
+    t = pc.first_message_text(accounts()["fb_auron"])
+    assert "às suas questões: https://wa.me/message/ABC123\n" in t and "?text=" not in t
+    assert "?text=Ol%C3%A1!%20Venho%20do%20Instagram%20da%20AURON" in pc.first_message_text(accounts()["ig_auron"])
+    assert pc.whatsapp_for_comment(accounts()["fb_auron"]) == "https://wa.me/message/ABC123"

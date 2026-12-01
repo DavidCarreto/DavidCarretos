@@ -2710,7 +2710,10 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("PARCERIAS_AVISOS_EMAILS", "Respostas · avisos de parcerias por email (separados por vírgula; davidcarreto@carretos.pt e marcia.palmeirao@carretos.pt por omissão)", False),
     ("TTB_APP_ID", "TikTok for Business · App ID (app dos comentários, separada da dos rascunhos)", False),
     ("TTB_APP_SECRET", "TikTok for Business · App Secret", True),
-    ("POUCOS_CANAIS_TEXTO", "Poucos canais · texto da 1.ª mensagem privada ({rede} e {conta} no link; vazio = texto aprovado a 01/12/2026)", False),
+    ("POUCOS_CANAIS_TEXTO", "Poucos canais · texto da 1.ª mensagem privada ({link} = link do WhatsApp da conta e canal; vazio = texto aprovado)", False),
+    *[(f"WA_LINK_{a.upper()}", f"Poucos canais · link curto do WhatsApp · {a.split('_', 1)[1].replace('carretosgroup', 'Carretos Group').replace('auron', 'AURON').replace('carretoclips', 'Carreto Clips')} ({ {'fb': 'Facebook', 'ig': 'Instagram', 'tt': 'TikTok'}[a[:2]] })", False)
+      for a in ["fb_carretosgroup", "ig_carretosgroup", "tt_carretosgroup", "fb_auron", "ig_auron", "fb_carretoclips",
+                "ig_carretoclips", "tt_carretoclips"]],
     ("POUCOS_CANAIS_COMENTARIO", "Poucos canais · resposta-padrão aos comentários ({nome} e {whatsapp}; vazio = texto por omissão)", False),
     ("POUCOS_CANAIS_SAUDACAO", "Poucos canais · saudação do Messenger (máx. 160 caracteres; {{user_first_name}} = nome)", False),
     ("INBOX_SPAM_AUTORES", "Respostas · contas de spam cujos comentários vazios são ignorados (separadas por vírgula)", False),
@@ -2767,7 +2770,10 @@ KEY_FORMATS = {
     "LINKEDIN_COMMENTS_DAILY_CALLS": (_re.compile(r"^\d{2}$"), "um número entre 10 e 90 (ex.: 60)"),
     "CANDIDATURAS_EMAIL": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}$", _re.I), "um email"),
     "PARCERIAS_EMAIL_PUBLICO": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}$", _re.I), "um email"),
-    "POUCOS_CANAIS_TEXTO": (_re.compile(r"^(?=.*wa\.me/351211454646).{40,900}$", _re.S), "o texto tem de ter o link wa.me/351211454646"),
+    "POUCOS_CANAIS_TEXTO": (_re.compile(r"^(?=.*(\{link\}|wa\.me/)).{40,900}$", _re.S), "o texto tem de ter {link} (ou um link wa.me)"),
+    **{f"WA_LINK_{a.upper()}": (_re.compile(r"^https://(wa\.me|api\.whatsapp\.com)/\S+$"), "um link do WhatsApp (https://wa.me/message/…)")
+       for a in ["fb_carretosgroup", "ig_carretosgroup", "tt_carretosgroup", "fb_auron", "ig_auron", "fb_carretoclips",
+                 "ig_carretoclips", "tt_carretoclips"]},
     "POUCOS_CANAIS_SAUDACAO": (_re.compile(r"^.{10,160}$", _re.S), "entre 10 e 160 caracteres"),
     "PARCERIAS_AVISOS_EMAILS": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(\s*,\s*[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),
                                 "um ou mais emails separados por vírgula"),

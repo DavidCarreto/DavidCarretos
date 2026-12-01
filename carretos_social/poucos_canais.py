@@ -24,8 +24,13 @@ from .config import Account
 WHATSAPP_NUMBER = "351211454646"
 # texto aprovado pelo David a 01/12/2026: muda só a rede e a conta no link
 DEFAULT_TEXT = ("Olá! Obrigado pela mensagem 🙂 Para preço da revisão, orçamentos e marcações, o nosso WhatsApp responde de "
-                "imediato às suas questões: https://wa.me/351211454646?text=Ol%C3%A1!%20Venho%20do%20{rede}%20da%20{conta} "
-                "Se for outro assunto, deixe aqui a sua mensagem e respondemos assim que possível.")
+                "imediato às suas questões: {link}\n"
+                "É no WhatsApp que tratamos e acompanhamos o seu pedido.")
+# Links curtos oficiais do WhatsApp Business (wa.me/message/…), um por conta e canal, criados no WhatsApp Manager com a
+# mensagem pré-escrita «Olá! Venho do <Rede> da <Conta>»: o cliente vê um link limpo e o WhatsApp sabe de onde vem.
+# Enquanto não estiverem no ⚙, usa-se o link wa.me com a mensagem pré-escrita no próprio endereço.
+LINK_ACCOUNTS = ["fb_carretosgroup", "ig_carretosgroup", "tt_carretosgroup", "fb_auron", "ig_auron",
+                 "fb_carretoclips", "ig_carretoclips", "tt_carretoclips"]
 DEFAULT_COMMENT = "{nome}, obrigado pelo comentário! Para preço, orçamentos e marcações, o nosso assistente no WhatsApp responde 24 horas: {whatsapp}"
 # saudação do Messenger (máx. 160 caracteres; {{user_first_name}} é trocado pela Meta pelo nome de quem abre a conversa)
 DEFAULT_GREETING = ("Olá {{user_first_name}}! Para preço, orçamentos e marcações, o nosso assistente no WhatsApp "
@@ -101,10 +106,27 @@ def _template(env: str, default: str) -> str:
     return (os.environ.get(env, "") or "").strip() or default
 
 
+def link_env(acc_id: str) -> str:
+    return f"WA_LINK_{acc_id.upper()}"
+
+
+def prefilled_message(acc: Account) -> str:
+    return f"Olá! Venho do {network(acc)} da {brand(acc)}"
+
+
+def whatsapp_link(acc: Account) -> str:
+    """Link curto do WhatsApp Business desta conta e canal (⚙ WA_LINK_…); se ainda não existir, o link wa.me com a
+    mensagem pré-escrita (o WhatsApp fica a saber de onde vem o cliente)."""
+    short = (os.environ.get(link_env(acc.id), "") or "").strip()
+    return short or f"https://wa.me/{WHATSAPP_NUMBER}?text={quote(prefilled_message(acc), safe='!')}"
+
+
 def first_message_text(acc: Account) -> str:
-    """Texto fixo da 1.ª mensagem privada desta conta (rede e conta no link do WhatsApp)."""
-    return _template("POUCOS_CANAIS_TEXTO", DEFAULT_TEXT).replace("{rede}", quote(network(acc))).replace(
-        "{conta}", quote(brand(acc)))
+    """Texto fixo da 1.ª mensagem privada desta conta, com o link do WhatsApp desta conta e canal."""
+    t = _template("POUCOS_CANAIS_TEXTO", DEFAULT_TEXT)
+    if "{link}" in t:
+        return t.replace("{link}", whatsapp_link(acc))
+    return t.replace("{rede}", quote(network(acc))).replace("{conta}", quote(brand(acc)))   # textos antigos no ⚙
 
 
 def whatsapp_for_comment(acc: Account) -> str:
@@ -113,8 +135,7 @@ def whatsapp_for_comment(acc: Account) -> str:
     if acc.platform == "instagram":
         d = WHATSAPP_NUMBER
         return f"+{d[:3]} {d[3:6]} {d[6:9]} {d[9:]} (diga que vem do Instagram)"
-    msg = f"Olá! Venho do {network(acc)} da {brand(acc)}"
-    return f"https://wa.me/{WHATSAPP_NUMBER}?text={quote(msg)}"
+    return whatsapp_link(acc)
 
 
 def comment_text(acc: Account, name: str = "") -> str:
