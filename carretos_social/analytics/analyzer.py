@@ -20,6 +20,29 @@ def engagement(m: dict) -> float:
     return interactions / base if base else 0.0
 
 
+def _status_path():
+    from ..config import DATA_DIR
+    return DATA_DIR / "metricas_estado.json"
+
+
+def sync_status() -> dict:
+    """Última recolha por conta: {conta: {at, ok, msg}} (Visão: «Atualizado há 2 h» e o motivo quando não há)."""
+    import json
+    try:
+        return json.loads(_status_path().read_text(encoding="utf-8")) if _status_path().exists() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_status(acc_id: str, ok: bool, msg: str) -> None:
+    import json
+    from ..redact import redact
+    data = sync_status()
+    data[acc_id] = {"at": datetime.now().isoformat(timespec="seconds"), "ok": ok, "msg": redact(str(msg))[:400]}
+    _status_path().parent.mkdir(parents=True, exist_ok=True)
+    _status_path().write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
 def sync(conn, account_ids: list[str] | None = None) -> dict[str, str]:
     """Recolhe métricas de todas as contas configuradas. Devolve o estado por conta."""
     result = {}
@@ -31,9 +54,11 @@ def sync(conn, account_ids: list[str] | None = None) -> dict[str, str]:
             data = connectors.fetch(acc)
         except connectors.NotConfigured as exc:
             result[acc.id] = f"ignorada — {exc}"
+            _save_status(acc.id, False, str(exc))
             continue
         except Exception as exc:  # noqa: BLE001 — uma conta com erro não pára as outras
             result[acc.id] = f"erro — {exc}"
+            _save_status(acc.id, False, f"erro na recolha: {exc}")
             continue
         for p in data["posts"]:
             pillar = _guess_pillar(conn, acc.id, p["remote_id"])
@@ -44,6 +69,7 @@ def sync(conn, account_ids: list[str] | None = None) -> dict[str, str]:
         # nº de publicações RECENTES lidas nesta recolha (não é o total da conta)
         result[acc.id] = (f"ok — {len(data['posts'])} publicações recentes lidas, "
                           f"{data.get('followers') or '?'} seguidores")
+        _save_status(acc.id, True, result[acc.id])
         conn.commit()     # grava conta a conta: a base de dados não fica bloqueada enquanto se espera pelas redes
     return result
 
@@ -118,7 +144,14 @@ def summary(conn, account_id: str, days: int = 30) -> dict:
     followers = conn.execute(
         "SELECT day, followers FROM account_stats WHERE account_id=? ORDER BY day", (account_id,)).fetchall()
     growth = (followers[-1]["followers"] - followers[0]["followers"]) if len(followers) > 1 else None
+    tot = {k: sum(int(r[k] or 0) for r in recent) for k in ("views", "reach", "likes", "comments", "shares", "saves")}
+    base = tot["reach"] or tot["views"]
     return {
+        "followers": followers[-1]["followers"] if followers else None,
+        "tot_views": tot["views"], "tot_reach": tot["reach"], "tot_likes": tot["likes"],
+        "tot_comments": tot["comments"], "tot_shares": tot["shares"],
+        # taxa de interação simples: (gostos/reações + comentários + partilhas + guardados) / alcance (ou visualizações)
+        "interaction_pct": round((tot["likes"] + tot["comments"] + tot["shares"] + tot["saves"]) / base * 100, 2) if base else None,
         "account_id": account_id,
         "posts": len(recent),
         "avg_views": avg("views"),

@@ -1,0 +1,20 @@
+# Métricas na Visão (02/12/2026)
+
+Recolha de 6 em 6 horas (agendador → `analytics.analyzer.sync`) e botão «Atualizar agora» por conta na Visão
+(«Comparação entre redes»). A última recolha de cada conta fica em `data/metricas_estado.json`; contas sem métricas
+mostram o motivo.
+
+| Rede | Conector | O que precisa |
+|---|---|---|
+| Instagram | `fetch_instagram` | já a funcionar |
+| YouTube | `fetch_youtube` | já a funcionar |
+| LinkedIn (empresa) | `fetch_linkedin` | já a funcionar |
+| **Páginas de Facebook** | `fetch_facebook_page` | token de Página com `pages_read_engagement` e `read_insights` (alcance/visualizações). Métricas descontinuadas pela Meta são ignoradas. |
+| **TikTok** | `fetch_tiktok` (Display API v2, paginado até ~60 vídeos dos últimos 12 meses) | autorizações `user.info.stats` e `video.list` aprovadas na app do Studio em developers.tiktok.com e a conta voltar a ser ligada |
+
+## TikTok · passos do David
+1. developers.tiktok.com → Manage apps → app do Carretos Studio (a dos rascunhos).
+2. Products/Scopes: acrescentar **user.info.stats** e **video.list** (manter user.info.basic e video.upload; NÃO video.publish).
+3. Submeter para revisão com a justificação: «Mostrar ao dono da conta as métricas dos seus próprios vídeos num painel interno».
+4. Depois de aprovado: Studio → Contas → TikTok Carretos Group → voltar a ligar.
+Até à aprovação, se for preciso voltar a ligar o TikTok (rascunhos), pôr ⚙ `TIKTOK_SEM_METRICAS` = sim.

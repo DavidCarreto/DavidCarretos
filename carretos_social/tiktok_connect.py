@@ -19,7 +19,27 @@ from .http import request
 AUTH = "https://www.tiktok.com/v2/auth/authorize/"
 TOKEN = "https://open.tiktokapis.com/v2/oauth/token/"
 API = "https://open.tiktokapis.com/v2"
-SCOPES = ["user.info.basic", "video.upload"]     # sem video.publish: só rascunhos (a TikTok não aprova o Direct Post)
+# sem video.publish: só rascunhos (a TikTok não aprova o Direct Post). user.info.stats + video.list: métricas na Visão
+# (precisam de aprovação na app em developers.tiktok.com; até lá ⚙ TIKTOK_SEM_METRICAS=sim deixa ligar só com rascunhos)
+SCOPES = ["user.info.basic", "video.upload", "user.info.stats", "video.list"]
+METRIC_SCOPES = ("user.info.stats", "video.list")
+
+
+def requested_scopes() -> list[str]:
+    if os.environ.get("TIKTOK_SEM_METRICAS", "").strip().lower() in ("sim", "s", "1", "true", "yes"):
+        return [s for s in SCOPES if s not in METRIC_SCOPES]
+    return SCOPES
+
+
+def granted_scopes(acc_id: str) -> set[str] | None:
+    """Autorizações dadas na última ligação/renovação (None = desconhecidas: contas ligadas antes de 02/12/2026)."""
+    raw = (account_overrides().get(acc_id) or {}).get("tt_scopes")
+    return set(raw.split(",")) if raw else None
+
+
+def missing_metric_scopes(acc_id: str) -> list[str]:
+    g = granted_scopes(acc_id)
+    return [s for s in METRIC_SCOPES if g is not None and s not in g]
 
 
 def configured() -> bool:
@@ -27,7 +47,7 @@ def configured() -> bool:
 
 
 def login_url(redirect_uri: str, state: str) -> str:
-    return AUTH + "?" + urlencode({"client_key": os.environ["TIKTOK_CLIENT_KEY"], "scope": ",".join(SCOPES),
+    return AUTH + "?" + urlencode({"client_key": os.environ["TIKTOK_CLIENT_KEY"], "scope": ",".join(requested_scopes()),
                                    "response_type": "code", "redirect_uri": redirect_uri, "state": state})
 
 
@@ -62,7 +82,8 @@ def link(acc: Account, tok: dict) -> dict[str, str]:
                           meta_name=user.get("display_name") or "",
                           access_expires=_expiry(tok.get("expires_in", 86400)),
                           refresh_expires=_expiry(tok.get("refresh_expires_in", 365 * 86400))[:10],
-                          linked_at=datetime.now().isoformat(timespec="minutes"))
+                          linked_at=datetime.now().isoformat(timespec="minutes"),
+                          tt_scopes=str(tok.get("scope") or "").replace(" ", "") or None)
     return {acc.credentials["access_token_env"]: tok["access_token"],
             acc.credentials["refresh_token_env"]: tok.get("refresh_token", "")}
 
@@ -80,8 +101,9 @@ def ensure_fresh(acc: Account) -> str:
     tok = _token({"grant_type": "refresh_token", "refresh_token": refresh})
     set_env({acc.credentials["access_token_env"]: tok["access_token"],
              acc.credentials["refresh_token_env"]: tok.get("refresh_token", refresh)})
+    extra = {"tt_scopes": str(tok["scope"]).replace(" ", "")} if tok.get("scope") else {}
     save_account_override(acc.id, access_expires=_expiry(tok.get("expires_in", 86400)),
-                          refresh_expires=_expiry(tok.get("refresh_expires_in", 365 * 86400))[:10])
+                          refresh_expires=_expiry(tok.get("refresh_expires_in", 365 * 86400))[:10], **extra)
     return tok["access_token"]
 
 

@@ -16,6 +16,25 @@
  <b>{{ p.title or tema(p.pillar) }}</b> <span class="kind {{ p.kind[0] }}">{{ p.kind[1] }}</span><br><span class="pill st-{{ p.status }}">{{ STATUS[p.status][0] }}</span></div></a>
 {% endfor %}</div>{% endfor %}
 {% else %}<p class="muted">Nada agendado. Pede ao assistente: "planeia a próxima semana".</p>{% endif %}
+<h2 id="metricas">Comparação entre redes (30 dias)</h2>
+{% if request.query_params.get('metricas') %}<p class="fmt-line ok">{{ request.query_params.get('metricas') }}</p>{% endif %}
+<div class="card" style="overflow-x:auto;margin-bottom:14px">
+<table class="perm" style="min-width:860px">
+ <tr><th style="text-align:left">Conta</th><th>Seguidores</th><th>Visualizações</th><th>Alcance</th><th>Gostos/reações</th><th>Comentários</th><th>Partilhas</th><th>Taxa de interação</th><th style="text-align:left">Recolha</th></tr>
+ {% for r in compare %}{% set a = accounts()[r.account_id] %}{% set st = mstatus.get(r.account_id) or {} %}
+ <tr><td style="text-align:left">{{ net_name(a.name, a.platform) }}</td>
+  {% if r.posts %}<td>{{ '{:,}'.format(r.followers).replace(',', ' ') if r.followers is not none else '—' }}</td>
+   <td>{{ '{:,}'.format(r.tot_views).replace(',', ' ') }}</td><td>{{ '{:,}'.format(r.tot_reach).replace(',', ' ') if r.tot_reach else '—' }}</td>
+   <td>{{ r.tot_likes }}</td><td>{{ r.tot_comments }}</td><td>{{ r.tot_shares }}</td>
+   <td>{{ (r.interaction_pct|string + '%') if r.interaction_pct is not none else '—' }}</td>
+  {% elif st and not st.ok %}<td colspan="7" style="text-align:left" class="muted">{{ st.msg }}</td>
+  {% elif r.followers is not none %}<td>{{ '{:,}'.format(r.followers).replace(',', ' ') }}</td><td colspan="6" class="muted" style="text-align:left">sem publicações neste período</td>
+  {% else %}<td colspan="7" class="muted" style="text-align:left">{{ 'por ligar' if not a.connected else 'ainda sem recolha' }}</td>{% endif %}
+  <td style="text-align:left;white-space:nowrap">{% if st.at %}<span class="muted" style="font-size:12px">Atualizado {{ st.at|ha }}</span>{% endif %}
+   <form method="post" action="/metricas/atualizar/{{ a.id }}" style="display:inline"><button class="btn" style="min-height:26px;font-size:11px;padding:0 8px">Atualizar agora</button></form></td></tr>
+ {% endfor %}
+</table>
+</div>
 <h2>Desempenho (30 dias)</h2>
 {% for g, reps in report_groups %}
 <div class="ghead"><span class="gtag {{ g.id }}">{{ g.short }}</span></div>
@@ -24,6 +43,7 @@
 {% if not a.connected %}<p class="muted" style="margin:6px 0 0">Por ligar (sem métricas nem publicação).</p>
 {% elif r.posts %}<div class="kpi" style="margin-top:8px"><div><b>{{ r.posts }}</b><small>posts</small></div><div><b>{{ '{:,.0f}'.format(r.avg_views) }}</b><small>views méd.</small></div><div><b class="gold">{{ r.avg_engagement_pct }}%</b><small>envolvimento</small></div></div>
 <p class="muted" style="margin:8px 0 0">Melhores horas: {{ r.best_times|join(', ') or '—' }}</p>{% if r.period %}<p class="muted" style="margin:2px 0 0;font-size:12px">Sem publicações nos últimos 30 dias: números do {{ r.period }}.</p>{% endif %}
+{% elif (mstatus.get(r.account_id) or {}).get('ok') == false %}<p class="muted" style="margin:6px 0 0">Sem métricas: {{ mstatus[r.account_id].msg }}</p>
 {% else %}<p class="muted">Sem métricas ainda.</p>{% endif %}</div>
 {% endfor %}</div>{% endfor %}
 {% endblock %}

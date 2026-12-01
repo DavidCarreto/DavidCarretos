@@ -83,6 +83,19 @@ tpl.env.globals.update(STATUS=STATUS, ICON=ICON, accounts=accounts, tema=_tema, 
                        NOTICE_EXAMPLES=__import__("carretos_social.notice_examples", fromlist=["x"]).EXAMPLES,
                        editor_ok=lambda me, acc: __import__("carretos_social.editor", fromlist=["x"]).allowed(me, acc))
 tpl.env.filters["quando"] = _quando
+
+
+def _ha(ts: str) -> str:
+    """«há 5 min», «há 2 h», «há 3 dias»."""
+    try:
+        s = (datetime.now() - datetime.fromisoformat(str(ts))).total_seconds()
+    except (TypeError, ValueError):
+        return ""
+    return ("agora mesmo" if s < 60 else f"há {int(s // 60)} min" if s < 3600 else f"há {int(s // 3600)} h"
+            if s < 86400 else f"há {int(s // 86400)} dia{'s' if s >= 2 * 86400 else ''}")
+
+
+tpl.env.filters["ha"] = _ha
 from .netbrand import net_icon as _net_icon, net_name as _net_name   # nomes das redes nas cores de cada marca
 tpl.env.globals.update(net_icon=_net_icon, net_name=_net_name)
 
@@ -341,8 +354,30 @@ def home(request: Request):
             f"SELECT * FROM posts WHERE scheduled_at >= ? AND status IN ('approved','draft') AND {where} "
             f"ORDER BY scheduled_at LIMIT 12", [datetime.now().isoformat(), *params])]
         running = conn.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0]
-    return _render(request, "home.html", {"report_groups": report_groups, "drafts": drafts_n,
-                                          "next_groups": _group_posts(nxt), "running": running, "page": "home"})
+        compare = []
+        for r in report:
+            if r.get("followers") is None:
+                f = conn.execute("SELECT followers FROM account_stats WHERE account_id=? ORDER BY day DESC LIMIT 1",
+                                 (r["account_id"],)).fetchone()
+                r["followers"] = f["followers"] if f else None
+            compare.append(r)
+    from ..analytics.analyzer import sync_status
+    return _render(request, "home.html", {"report_groups": report_groups, "drafts": drafts_n, "compare": compare,
+                                          "mstatus": sync_status(), "next_groups": _group_posts(nxt),
+                                          "running": running, "page": "home"})
+
+
+@app.post("/metricas/atualizar/{acc_id}")
+def metrics_refresh(request: Request, acc_id: str):
+    """«Atualizar agora»: recolhe as métricas só desta conta (lê as redes; não publica nada)."""
+    from urllib.parse import quote
+    from ..analytics.analyzer import sync
+    me = request.state.user
+    if acc_id not in accounts() or not me.can_see(acc_id):
+        return _forbidden()
+    with connect() as conn:
+        st = sync(conn, [acc_id]).get(acc_id, "")
+    return RedirectResponse(f"/?metricas={quote(accounts()[acc_id].name + ': ' + st[:200])}#metricas", 303)
 
 
 @app.get("/calendario", response_class=HTMLResponse)
@@ -1049,7 +1084,11 @@ def accounts_page(request: Request, msg: str = "", erro: str = ""):
     from .. import linkedin_connect as lc
     from .. import tiktok_connect as tc
     from .. import health
+    from ..analytics.analyzer import sync_status as _mst
+    from ..tiktok_connect import missing_metric_scopes as _ttmiss
     return _render(request, "accounts.html", {"rows": rows, "found": found, "configured": mc.configured(),
+                                              "mstatus": _mst(), "tt_missing": {a.id: _ttmiss(a.id) for a in accounts().values()
+                                                                                if a.platform == "tiktok" and _ttmiss(a.id)},
                                               "voices": __import__("carretos_social.media.voice", fromlist=["x"]).choices(),
                                               "health": health.results(),
                                               "li": {"configured": lc.configured(), "org": lc.org_enabled(),
@@ -2709,6 +2748,7 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("CANDIDATURAS_EMAIL", "Respostas · email para candidaturas de emprego (público; rh@carretos.pt por omissão)", False),
     ("PARCERIAS_EMAIL_PUBLICO", "Respostas · email para parcerias (público; davidcarreto@carretos.pt por omissão)", False),
     ("PARCERIAS_AVISOS_EMAILS", "Respostas · avisos de parcerias por email (separados por vírgula; davidcarreto@carretos.pt e marcia.palmeirao@carretos.pt por omissão)", False),
+    ("TIKTOK_SEM_METRICAS", "TikTok · ligar só com rascunhos, sem as autorizações de métricas (sim enquanto a TikTok não as aprovar)", False),
     ("TTB_APP_ID", "TikTok for Business · App ID (app dos comentários, separada da dos rascunhos)", False),
     ("TTB_APP_SECRET", "TikTok for Business · App Secret", True),
     ("POUCOS_CANAIS_TEXTO", "Poucos canais · texto da 1.ª mensagem privada ({link} = link do WhatsApp da conta e canal; vazio = texto aprovado)", False),

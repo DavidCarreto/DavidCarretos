@@ -79,28 +79,146 @@ def fetch_instagram(acc: Account, limit: int = 50) -> dict:
 
 
 # ---------------------------------------------------------------- TikTok
-def fetch_tiktok(acc: Account, limit: int = 20) -> dict:
-    (token,) = _need(acc, "access_token_env")
-    from ..tiktok_connect import SCOPES
-    if not {"user.info.stats", "video.list"} <= set(SCOPES):
-        # a app TikTok só tem rascunhos (user.info.basic + video.upload): as métricas precisam de mais autorizações
-        raise NotConfigured("métricas do TikTok precisam das autorizações user.info.stats e video.list "
-                            "(não pedidas: a app só envia rascunhos). Use a importação de CSV do TikTok Studio.")
+TIKTOK_RELINK = "Volte a ligar o TikTok em ⚙ Contas para dar as novas autorizações de métricas."
+TIKTOK_VIDEO_FIELDS = ("id,title,video_description,create_time,view_count,like_count,comment_count,share_count,"
+                       "duration,cover_image_url")
+
+
+def _tiktok_scope_error(exc: Exception) -> bool:
+    t = str(exc).lower()
+    return "scope_not_authorized" in t or "scope not authorized" in t or "access_token_invalid" in t and "scope" in t
+
+
+def fetch_tiktok(acc: Account, limit: int = 60) -> dict:
+    """TikTok Display API v2: seguidores (user.info.stats) e os vídeos dos últimos 12 meses (video.list), até ~60,
+    paginados com cursor/has_more."""
+    from ..tiktok_connect import ensure_fresh, missing_metric_scopes
+    _need(acc, "access_token_env")
+    missing = missing_metric_scopes(acc.id)
+    if missing:
+        raise NotConfigured(f"faltam as autorizações {', '.join(missing)}. {TIKTOK_RELINK}")
+    try:
+        token = ensure_fresh(acc)
+    except Exception as exc:  # noqa: BLE001
+        raise NotConfigured(f"o token do TikTok não renovou ({str(exc)[:120]}). Volte a ligar a conta em ⚙ Contas.")
     headers = {"Authorization": f"Bearer {token}"}
-    user = request("GET", f"{TIKTOK}/user/info/", headers=headers,
-                   params={"fields": "follower_count,video_count,display_name"}).json()
-    videos = request("POST", f"{TIKTOK}/video/list/", headers=headers,
-                     params={"fields": "id,title,video_description,create_time,view_count,like_count,comment_count,share_count"},
-                     json={"max_count": min(limit, 20)}).json().get("data", {}).get("videos", [])
+    try:
+        user = request("GET", f"{TIKTOK}/user/info/", headers=headers, params={
+            "fields": "follower_count,following_count,likes_count,video_count,display_name"}).json()
+    except ApiError as exc:
+        if _tiktok_scope_error(exc):
+            raise NotConfigured(TIKTOK_RELINK) from exc
+        raise
+    if (user.get("error") or {}).get("code") not in (None, "", "ok"):
+        if "scope" in str(user["error"].get("code")):
+            raise NotConfigured(TIKTOK_RELINK)
+        raise ApiError(f"TikTok: {user['error']}")
+    cutoff = datetime.now(timezone.utc).timestamp() - 365 * 86400
+    videos, cursor = [], None
+    while len(videos) < limit:
+        body = {"max_count": 20, **({"cursor": cursor} if cursor else {})}
+        try:
+            data = request("POST", f"{TIKTOK}/video/list/", headers=headers,
+                           params={"fields": TIKTOK_VIDEO_FIELDS}, json=body).json()
+        except ApiError as exc:
+            if _tiktok_scope_error(exc):
+                raise NotConfigured(TIKTOK_RELINK) from exc
+            raise
+        d = data.get("data") or {}
+        page = d.get("videos") or []
+        videos += page
+        if not d.get("has_more") or not page or min(int(v.get("create_time") or 0) for v in page) < cutoff:
+            break
+        cursor = d.get("cursor")
+        if not cursor:
+            break
     posts = [{
-        "remote_id": v["id"],
-        "published_at": datetime.fromtimestamp(v["create_time"], tz=timezone.utc).isoformat(),
+        "remote_id": str(v["id"]),
+        "published_at": datetime.fromtimestamp(int(v.get("create_time") or 0), tz=timezone.utc).isoformat(),
         "format": "video", "caption": v.get("video_description") or v.get("title", ""),
-        "views": v.get("view_count", 0), "reach": v.get("view_count", 0),
-        "likes": v.get("like_count", 0), "comments": v.get("comment_count", 0),
-        "shares": v.get("share_count", 0), "saves": 0,
-    } for v in videos]
-    return {"followers": user.get("data", {}).get("user", {}).get("follower_count"), "posts": posts}
+        "views": v.get("view_count", 0) or 0, "reach": v.get("view_count", 0) or 0,
+        "likes": v.get("like_count", 0) or 0, "comments": v.get("comment_count", 0) or 0,
+        "shares": v.get("share_count", 0) or 0, "saves": 0,
+    } for v in videos[:limit] if int(v.get("create_time") or 0) >= cutoff]
+    return {"followers": ((user.get("data") or {}).get("user") or {}).get("follower_count"), "posts": posts}
+
+
+# ---------------------------------------------------------------- Facebook (Páginas)
+FB_PERMISSION_HELP = ("falta a permissão {perm} na ligação da Página (app da Meta). Peça ao David para a confirmar: "
+                      "a app tem de ter pages_read_engagement e read_insights aprovadas e a Página voltar a ser ligada.")
+
+
+def _fb_permission_error(exc: Exception) -> str | None:
+    t = str(exc)
+    if "pages_read_engagement" in t:
+        return "pages_read_engagement"
+    if "read_insights" in t:
+        return "read_insights"
+    if "(#10)" in t or "(#200)" in t or '"code":10,' in t or '"code":200,' in t or "permission" in t.lower():
+        return "pages_read_engagement / read_insights"
+    return None
+
+
+def _fb_insights(post_id: str, token: str) -> dict:
+    out = {}
+    for metric in ("post_impressions_unique", "post_clicks", "post_video_views"):
+        try:                                         # uma a uma: as descontinuadas dão erro e são ignoradas
+            data = request("GET", f"{GRAPH}/{post_id}/insights", retries=1,
+                           params={"metric": metric, "access_token": token}).json().get("data", [])
+            for d in data:
+                out[d["name"]] = (d.get("values") or [{}])[0].get("value", 0) or 0
+        except (ApiError, KeyError, IndexError, ValueError):
+            continue
+    return out
+
+
+def _fb_video_views(post_id: str, token: str) -> int:
+    try:
+        att = request("GET", f"{GRAPH}/{post_id}", retries=1, params={
+            "fields": "attachments{media_type,target}", "access_token": token}).json()
+        vid = next((a.get("target", {}).get("id") for a in (att.get("attachments") or {}).get("data", [])
+                    if "video" in str(a.get("media_type", "")).lower()), None)
+        if not vid:
+            return 0
+        data = request("GET", f"{GRAPH}/{vid}/video_insights", retries=1, params={
+            "metric": "total_video_views", "access_token": token}).json().get("data", [])
+        return int(((data[0].get("values") or [{}])[0].get("value")) or 0) if data else 0
+    except (ApiError, KeyError, IndexError, ValueError, TypeError):
+        return 0
+
+
+def fetch_facebook_page(acc: Account, limit: int = 50) -> dict:
+    """Página de Facebook: seguidores e as publicações recentes (reações, comentários, partilhas; alcance, cliques e
+    visualizações quando a Meta os dá)."""
+    token, page_id = _need(acc, "access_token_env", "page_id_env")
+    try:
+        page = request("GET", f"{GRAPH}/{page_id}", params={
+            "fields": "followers_count,fan_count,name", "access_token": token}).json()
+        items = request("GET", f"{GRAPH}/{page_id}/published_posts", params={
+            "fields": "id,message,created_time,permalink_url,status_type,shares,"
+                      "comments.summary(true).limit(0),reactions.summary(true).limit(0)",
+            "limit": limit, "access_token": token}).json().get("data", [])
+    except ApiError as exc:
+        perm = _fb_permission_error(exc)
+        if perm:
+            raise NotConfigured(FB_PERMISSION_HELP.format(perm=perm)) from exc
+        raise
+    posts = []
+    for p in items:
+        st = str(p.get("status_type") or "")
+        link = str(p.get("permalink_url") or "")
+        fmt = "reel" if "/reel" in link else "video" if "video" in st else "image" if "photo" in st else "text"
+        ins = _fb_insights(p["id"], token)
+        views = ins.get("post_video_views") or (_fb_video_views(p["id"], token) if fmt in ("video", "reel") else 0)
+        reach = ins.get("post_impressions_unique", 0)
+        posts.append({
+            "remote_id": p["id"], "published_at": p.get("created_time", ""), "format": fmt,
+            "caption": p.get("message", "") or "", "views": views or reach, "reach": reach,
+            "likes": ((p.get("reactions") or {}).get("summary") or {}).get("total_count", 0) or 0,
+            "comments": ((p.get("comments") or {}).get("summary") or {}).get("total_count", 0) or 0,
+            "shares": (p.get("shares") or {}).get("count", 0) or 0, "saves": 0,
+        })
+    return {"followers": page.get("followers_count") or page.get("fan_count"), "posts": posts}
 
 
 # ---------------------------------------------------------------- LinkedIn
@@ -189,6 +307,7 @@ FETCHERS = {
     "youtube": fetch_youtube,
     "instagram": fetch_instagram,
     "tiktok": fetch_tiktok,
+    "facebook_page": fetch_facebook_page,
     "linkedin_member": fetch_linkedin,
     "linkedin_org": fetch_linkedin,
 }
