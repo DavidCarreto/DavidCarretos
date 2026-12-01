@@ -91,8 +91,8 @@ def test_facebook_page_metrics(monkeypatch):
         if url.endswith("/insights"):
             if p["metric"] == "post_clicks":
                 raise ApiError("GET -> 400: metric deprecated")                # descontinuada: ignorada
-            if p["metric"] == "post_impressions_unique":
-                return R({"data": [{"name": "post_impressions_unique", "values": [{"value": 500}]}]})
+            if p["metric"] == "post_total_media_view_unique":
+                return R({"data": [{"name": p["metric"], "period": "lifetime", "values": [{"value": 500}]}]})
             return R({"data": []})
         if url.endswith("/PAGE_2"):
             return R({"attachments": {"data": [{"media_type": "video", "target": {"id": "VID"}}]}})
@@ -210,3 +210,46 @@ def test_facebook_new_reach_metric_followers_fallback_and_base(monkeypatch):
         res = analyzer.sync(conn, ["fb_davidpagina"])
         s = analyzer.summary(conn, "fb_davidpagina", 3650)
     assert s["interaction_base"] == "seguidores" and s["interaction_pct"] == 5.0 and "alcance n/d" in res["fb_davidpagina"]
+
+
+def test_facebook_lifetime_rows_and_zero_followers(monkeypatch):
+    from carretos_social.analytics import connectors as c
+    from carretos_social.config import accounts
+    from carretos_social.http import ApiError
+    monkeypatch.setenv("FB_DAVIDPAGINA_PAGE_TOKEN", "t")
+    monkeypatch.setenv("FB_DAVIDPAGINA_PAGE_ID", "DP")
+    asked = []
+
+    def fake(method, url, retries=3, **kw):
+        p = kw.get("params") or {}
+        if url.endswith("/DP"):
+            return R({"followers_count": 0, "fan_count": 0})
+        if url.endswith("/DP/published_posts"):
+            return R({"data": [{"id": "DP_1", "created_time": "2026-11-29T10:00:00+0000", "status_type": "added_photos",
+                                "reactions": {"summary": {"total_count": 9}}},
+                               {"id": "DP_2", "created_time": "2026-11-30T10:00:00+0000", "status_type": "added_video",
+                                "permalink_url": "https://facebook.com/reel/2"}]})
+        if url.endswith("/insights"):
+            asked.append(p["metric"])
+            assert p.get("period") == "lifetime"
+            if p["metric"] == "post_total_media_view_unique":
+                v = 904 if "DP_1" in url else 890
+                return R({"data": [{"name": p["metric"], "period": "lifetime", "values": [{"value": v}]},
+                                   {"name": p["metric"], "period": "day", "values": [{"value": 0}]}]})
+            return R({"data": []})
+        if url.endswith("/DP_2"):
+            return R({"attachments": {"data": [{"media_type": "video", "target": {"id": "V2"}}]}})
+        if url.endswith("/V2/video_insights"):
+            asked.append(p["metric"])
+            if p["metric"] == "blue_reels_play_count":
+                return R({"data": [{"name": p["metric"], "values": [{"value": 901}]}]})
+            raise ApiError("400 (#100) not a valid insights metric")
+        raise AssertionError(url)
+    monkeypatch.setattr(c, "request", fake)
+    out = c.fetch_facebook_page(accounts()["fb_davidpagina"])
+    assert out["followers"] == 0 and "note" not in out
+    a, b = out["posts"]
+    assert a["reach"] == 904 and b["reach"] == 890 and b["views"] == 901
+    for bad in ("post_impressions_unique", "post_impressions_organic_unique", "post_impressions",
+                "total_video_views_unique"):
+        assert bad not in asked

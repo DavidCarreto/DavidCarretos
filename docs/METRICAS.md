@@ -9,7 +9,7 @@ mostram o motivo.
 | Instagram | `fetch_instagram` | já a funcionar |
 | YouTube | `fetch_youtube` | já a funcionar |
 | LinkedIn (empresa) | `fetch_linkedin` | já a funcionar |
-| **Páginas de Facebook** | `fetch_facebook_page` | token de Página com `pages_read_engagement` e `read_insights`. Alcance = `post_total_media_view_unique`, visualizações = `post_media_view` (as de impressões foram descontinuadas pela Meta); vídeos/reels por `video_insights`. Sem alcance: «n/d (Meta)». Seguidores: `followers_count` → `fan_count` → `page_follows`. |
+| **Páginas de Facebook** | `fetch_facebook_page` | token de Página com `pages_read_engagement` e `read_insights`. Alcance = `post_total_media_view_unique` (só a linha «lifetime»), visualizações = `post_media_view`; vídeos/reels: `blue_reels_play_count` em `video_insights`. As de impressões dão «(#100) not a valid insights metric» (diagnóstico de 02/12/2026, v24/v27) e não se pedem. Sem alcance: «n/d (Meta)». Seguidores: `followers_count` → `fan_count` → `page_follows`. |
 | **TikTok** | `fetch_tiktok` (Display API v2, paginado até ~60 vídeos dos últimos 12 meses) | autorizações `user.info.stats` e `video.list` aprovadas na app do Studio em developers.tiktok.com e a conta voltar a ser ligada |
 
 ## TikTok · passos do David

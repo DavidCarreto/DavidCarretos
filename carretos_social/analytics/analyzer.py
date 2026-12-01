@@ -68,7 +68,7 @@ def sync(conn, account_ids: list[str] | None = None) -> dict[str, str]:
                          (acc.id, datetime.now().date().isoformat(), data["followers"]))
         # nº de publicações RECENTES lidas nesta recolha (não é o total da conta)
         result[acc.id] = (f"ok — {len(data['posts'])} publicações recentes lidas, "
-                          f"{data.get('followers') or '?'} seguidores" + (f" · ⚠ {data['note']}" if data.get("note") else ""))
+                          f"{data['followers'] if data.get('followers') is not None else '?'} seguidores" + (f" · ⚠ {data['note']}" if data.get("note") else ""))
         _save_status(acc.id, True, result[acc.id])
         conn.commit()     # grava conta a conta: a base de dados não fica bloqueada enquanto se espera pelas redes
     return result
