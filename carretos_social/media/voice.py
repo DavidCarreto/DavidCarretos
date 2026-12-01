@@ -57,8 +57,22 @@ def extra_voices() -> dict[str, dict]:
 # ------------------------------------------------------------------ afinação e aprovação (página 🎙 Vozes)
 # As vozes da ElevenLabs (a do David e as outras) só entram nos vídeos depois de o David as testar e APROVAR.
 # Até lá: vídeos gerados por IA usam a voz genérica e o editor não deixa usá-las (só a página de testes as usa).
-MODELS_EL = {"eleven_multilingual_v2": "Multilingual v2 (mais fiel)", "eleven_v3": "v3 (mais expressivo)",
+# Modelos em que o clone «David Carreto» está treinado (confirmado pelo David a 01/12/2026; o v3 NÃO). Um modelo fora
+# desta lista dá erro (nunca é trocado em silêncio por outro).
+MODELS_EL = {"eleven_v4": "Eleven v4", "eleven_v4_turbo": "v4 Turbo",
+             "eleven_multilingual_v2": "Multilingual v2 (mais fiel)",
              "eleven_turbo_v2_5": "Turbo v2.5 (rápido)", "eleven_flash_v2_5": "Flash v2.5 (mais rápido)"}
+
+
+class UnknownModel(ValueError):
+    """Modelo da ElevenLabs que não está na lista (MODELS_EL)."""
+
+
+def check_model(model: str) -> str:
+    if model not in MODELS_EL:
+        raise UnknownModel(f"modelo da ElevenLabs desconhecido ou não disponível para esta voz: «{model}» "
+                           f"(disponíveis: {', '.join(MODELS_EL.values())})")
+    return model
 
 
 def _store_path() -> Path:
@@ -280,7 +294,7 @@ def _speak_elevenlabs(text: str, out: Path, speed: float, cfg: dict) -> None:
     resp = request("POST", f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
                    params={"output_format": "mp3_44100_128"},
                    headers={"xi-api-key": key, "Content-Type": "application/json"},
-                   json={"text": text, "model_id": cfg.get("model", "eleven_multilingual_v2"),
+                   json={"text": text, "model_id": check_model(cfg.get("model") or "eleven_multilingual_v2"),
                          "voice_settings": {"stability": float(cfg.get("stability", 0.5)),
                                             "similarity_boost": float(cfg.get("similarity", 0.85)),
                                             "style": float(cfg.get("style", 0.2)),

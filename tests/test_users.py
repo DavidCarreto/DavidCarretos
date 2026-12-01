@@ -3231,17 +3231,24 @@ def test_voices_need_approval(client, monkeypatch):
                         str(out)], check=True)
         return 0.5
     monkeypatch.setattr(voice, "speak", fake_speak)
-    r = client.post("/vozes/david_elevenlabs/testar", data={"texto": "Olá", "model": "eleven_v3", "stability": "0.3",
+    r = client.post("/vozes/david_elevenlabs/testar", data={"texto": "Olá", "model": "eleven_v4", "stability": "0.3",
                                                             "similarity": "0.9", "style": "0", "speed": "1.05"},
                     follow_redirects=False)
     assert r.status_code == 303 and "erro" not in r.headers["location"]
-    assert voice.store()["david_elevenlabs"]["model"] == "eleven_v3" and not voice.approved("david_elevenlabs")
+    assert voice.store()["david_elevenlabs"]["model"] == "eleven_v4" and not voice.approved("david_elevenlabs")
     assert client.post("/vozes/david_elevenlabs/aprovar", data={"ok": "sim"}, follow_redirects=False).status_code == 303
     assert voice.approved("david_elevenlabs")
     n = voice.narrator("david_elevenlabs")
-    assert n["engine"] == "elevenlabs" and n["model"] == "eleven_v3" and n["stability"] == 0.3
+    assert n["engine"] == "elevenlabs" and n["model"] == "eleven_v4" and n["stability"] == 0.3
     client.post("/vozes/david_elevenlabs/aprovar", data={"ok": "nao"})
     assert not voice.approved("david_elevenlabs")
+    # modelo desconhecido (ex.: v3, em que o clone não está treinado): erro, nunca troca em silêncio
+    r = client.post("/vozes/david_elevenlabs/testar", data={"model": "eleven_v3"}, follow_redirects=False)
+    assert "erro=" in r.headers["location"] and voice.store()["david_elevenlabs"]["model"] == "eleven_v4"
+    import pytest as _pt
+    with _pt.raises(voice.UnknownModel):
+        voice.check_model("eleven_v3")
+    assert "eleven_v4_turbo" in voice.MODELS_EL and "eleven_v3" not in voice.MODELS_EL
 
 
 def test_network_names_in_brand_colors():

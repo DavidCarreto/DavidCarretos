@@ -1161,8 +1161,11 @@ def voices_test(request: Request, vid: str, texto: str = Form(""), model: str = 
     if vid not in {c["id"] for c in voice.choices()} or not voice.needs_approval(vid):
         return _forbidden("Voz desconhecida.")
     texto = (texto.strip() or VOICE_SAMPLE)[:600]
+    if model not in voice.MODELS_EL:          # nunca trocar em silêncio por outro modelo
+        return RedirectResponse(f"/vozes?v={vid}&erro={quote('Modelo desconhecido: «' + model[:60] + '». Escolha um da lista.')}"
+                                f"#voz-{vid}", 303)
     clamp = lambda x, a, b: max(a, min(b, float(x)))  # noqa: E731
-    tune = {"model": model if model in voice.MODELS_EL else "eleven_multilingual_v2",
+    tune = {"model": model,
             "stability": clamp(stability, 0, 1), "similarity": clamp(similarity, 0, 1), "style": clamp(style, 0, 1),
             "speed": clamp(speed, 0.7, 1.2)}
     st = voice.store()

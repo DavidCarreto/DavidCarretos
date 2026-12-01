@@ -12,6 +12,7 @@ da ElevenLabs (o texto de exemplo tem cerca de 180).</p>
  <h3 style="margin-top:0">{{ c.label }}
   {% if c.approved %}<span class="fmt-line ok" style="font-size:13px">✓ aprovada{% if it.t.aprovada_em %} a {{ it.t.aprovada_em.replace('T',' ') }}{% endif %}</span>
   {% else %}<span class="fmt-line ajustar" style="font-size:13px">por aprovar: não entra nos vídeos</span>{% endif %}</h3>
+ {% if cfg.model and cfg.model not in models %}<p class="fmt-line editar">✕ O modelo guardado para esta voz («{{ cfg.model }}») não está disponível: escolha outro e gere um teste novo.</p>{% endif %}
  {% if not c.configured %}<p class="fmt-line ajustar">Ainda não dá para testar: {{ c.why }} (⚙ Configurar).</p>{% endif %}
  <form method="post" action="/vozes/{{ c.id }}/testar">
   <label style="font-size:13px">Texto do teste
