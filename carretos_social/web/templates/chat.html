@@ -13,4 +13,4 @@ function add(r,t){const d=document.createElement('div');d.className='msg '+r;d.t
 f.onsubmit=async e=>{e.preventDefault();const t=f.mensagem.value.trim();if(!t)return;add('user',t);f.mensagem.value='';
 const w=add('assistant','…');try{const r=await fetch('/assistente',{method:'POST',body:new URLSearchParams({mensagem:t})});w.textContent=(await r.json()).reply;md(w)}catch(err){w.textContent='Erro de ligação.'}};
 f.mensagem.addEventListener('keydown',e=>{if(e.key=='Enter'&&!e.shiftKey){e.preventDefault();f.requestSubmit()}});
-</script><script src="/static/mic.js"></script>{% endblock %}
+</script><script src="/static/mic.js?v={{ asset_v }}"></script>{% endblock %}

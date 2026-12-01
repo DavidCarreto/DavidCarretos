@@ -45,4 +45,4 @@ async function horas(){
 f.querySelectorAll('input[name=contas]').forEach(c=>c.onchange=horas);
 f.querySelectorAll('input.allg').forEach(g=>g.onchange=()=>{g.closest('[data-grupo]').querySelectorAll('input[name=contas]').forEach(c=>c.checked=g.checked);horas();});
 document.getElementById('dia').onchange=horas;horas();
-</script><script src="/static/mic.js"></script>{% endblock %}
+</script><script src="/static/mic.js?v={{ asset_v }}"></script>{% endblock %}

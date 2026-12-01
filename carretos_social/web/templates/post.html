@@ -95,4 +95,4 @@
 {% for h in history %}<div class="hist"><span class="muted">{{ h.at }} · {{ h.who }}</span><br>{% if h.note %}<b>{{ h.note }}</b>{% else %}<b>{{ h.field }}</b>: {{ h.old }} → {{ h.new }}{% endif %}
 {% if h.restorable and can_create %}<form method="post" style="display:inline"><input type="hidden" name="hist" value="{{ h.id }}"><button class="btn" name="action" value="repor" style="padding:4px 10px;font-size:12px;margin-left:6px">↶ Repor esta imagem/vídeo</button></form>{% endif %}</div>{% endfor %}
 </details>{% endif %}
-</div></div><script src="/static/carousel.js"></script>{% endblock %}
+</div></div><script src="/static/carousel.js?v={{ asset_v }}"></script>{% endblock %}

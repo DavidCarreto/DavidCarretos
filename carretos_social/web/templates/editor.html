@@ -34,7 +34,7 @@
 {# os plugins da IMG.LY importam "@cesdk/cesdk-js" pelo nome: o mapa aponta-o para o mesmo ficheiro do CDN #}
 <script type="importmap">{"imports":{"@cesdk/cesdk-js":"{{ cdn }}/index.js","@cesdk/cesdk-js/plugins":"{{ cdn }}/plugins/index.js"}}</script>
 <script type="application/json" id="editor-config">{{ cfg_json|safe }}</script>
-<script src="/static/editor/imgly-starterkit.js"></script>
-<script src="{{ cfg.script }}"></script>
-<script src="/static/editor/studio-editor.js"></script>
+<script src="/static/editor/imgly-starterkit.js?v={{ asset_v }}"></script>
+<script src="{{ cfg.script }}?v={{ asset_v }}"></script>
+<script src="/static/editor/studio-editor.js?v={{ asset_v }}"></script>
 {% endblock %}

@@ -85,6 +85,20 @@ tpl.env.globals.update(STATUS=STATUS, ICON=ICON, accounts=accounts, tema=_tema, 
 tpl.env.filters["quando"] = _quando
 from .netbrand import net_icon as _net_icon, net_name as _net_name   # nomes das redes nas cores de cada marca
 tpl.env.globals.update(net_icon=_net_icon, net_name=_net_name)
+
+
+def _asset_version() -> str:
+    """Versão dos ficheiros de estilo/JS (muda a cada atualização): obriga o telemóvel e a app instalada a
+    descarregar o estilo novo em vez de usar o guardado em cache."""
+    import hashlib
+    h = hashlib.sha1()
+    for f in sorted((HERE / "static").rglob("*")):
+        if f.is_file() and f.suffix in (".css", ".js", ".webmanifest"):
+            h.update(f"{f.name}{f.stat().st_mtime_ns}{f.stat().st_size}".encode())
+    return h.hexdigest()[:10]
+
+
+tpl.env.globals["asset_v"] = _asset_version()
 # todas as publicações referidas no registo de uma tarefa (ex.: o teste do editor cria duas)
 tpl.env.globals["post_ids_in"] = lambda log: list(dict.fromkeys(int(n) for n in _re_posts.findall(log or "")))
 
