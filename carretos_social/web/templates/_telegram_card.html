@@ -1,6 +1,6 @@
 {% set tp = tg_person %}{% if tp %}
 <div class="card" id="telegram" style="margin:12px 0">
- <h3 style="margin-top:0">✈️ Telegram {% if tp.telegram_chat %}<span class="fmt-line ok" style="font-size:13px">✓ ligado</span>{% else %}<span class="muted" style="font-size:13px">não ligado</span>{% endif %}</h3>
+ <h3 style="margin-top:0">✈️ Telegram {% if tg_main %}<span class="fmt-line ok" style="font-size:13px">✓ ligado (chat principal do Studio)</span>{% elif tp.telegram_chat %}<span class="fmt-line ok" style="font-size:13px">✓ ligado</span>{% else %}<span class="muted" style="font-size:13px">não ligado</span>{% endif %}</h3>
  {% set tgmsg = {'desligado': ('ok', '✓ Telegram desligado.'), 'teste_ok': ('ok', '✓ Aviso de teste enviado: veja no Telegram.'),
    'sem_chat': ('ajustar', 'O Telegram ainda não está ligado.'), 'erro_teste': ('editar', '✕ Não consegui enviar o aviso de teste (o bot está bem configurado em ⚙?).'),
    'sem_bot': ('editar', '✕ O bot do Telegram ainda não está configurado no ⚙ Configurar.')} %}
@@ -9,6 +9,9 @@
   <b>Passo seguinte:</b> abra este link no telemóvel (com o Telegram instalado) e carregue em <b>Iniciar</b>:
   <p style="margin:8px 0"><a class="btn gold" href="{{ tg_link }}" target="_blank" rel="noopener">Abrir o bot do Carretos Studio</a></p>
   <p class="muted" style="font-size:12px;margin:0">O link é pessoal, só funciona uma vez e vale 24 horas. Não o partilhe.</p></div>{% endif %}
+ {% if tg_main %}<p class="muted" style="font-size:13px;margin:4px 0 8px">Recebe tudo no chat principal do Studio (⚙ Configurar → Telegram): avisos das publicações, mensagens e comentários de clientes e alertas do sistema. Os botões «✓ Aprovar» funcionam aí. Não precisa de ligar nada.</p>
+ <form method="post" action="{{ '/conta/telegram' if tg_self else '/equipa/' ~ tp.id ~ '/telegram' }}" style="margin:0"><button class="btn" name="action" value="teste">Enviar aviso de teste</button></form>
+ {% else %}
  <p class="muted" style="font-size:13px;margin:4px 0 8px">Instale o Telegram, carregue em <b>Ligar o meu Telegram</b> e depois em <b>Iniciar</b>.
   Recebe os avisos das publicações das contas onde pode aprovar (para aprovar, publicar à mão, rascunhos do TikTok, publicado, falhou).
   Sem Telegram ligado, os avisos chegam por email.</p>
@@ -17,5 +20,6 @@
   {% if tp.telegram_chat %}<button class="btn" name="action" value="teste">Enviar aviso de teste</button>
   <button class="btn" name="action" value="desligar" data-confirm="Desligar o Telegram de {{ tp.name }}? Os avisos passam a chegar por email.">Desligar</button>{% endif %}
  </form>
+ {% endif %}
  {% if not tg_ready %}<p class="muted" style="font-size:12px">O bot do Telegram ainda não está configurado (⚙ Configurar).</p>{% endif %}
 </div>{% endif %}

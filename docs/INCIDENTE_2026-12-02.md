@@ -31,3 +31,8 @@ Reproduzido: um pedido a /post/99999 terminava o processo e o /login deixava de 
 - 100 pedidos simultâneos a /post/<id> (50 existentes, 50 inexistentes) → 50×200 e 50×404 em 3,3 s; /login sempre 200;
   sem erros no registo.
 - Bloqueio simulado (servidor que aceita a ligação e não responde) → a vigilância reinicia à 3.ª falha e avisa.
+
+## Como verificar no servidor
+- Workers: `ps -ef | grep -c "[c]arretos web"` dá 1 (o processo principal); os 2 workers aparecem como
+  «multiprocessing.spawn … --multiprocessing-fork» (contar com `pgrep -fc multiprocessing-fork` → 2).
+- Como root, os comandos git em /opt/carretos dão «dubious ownership»: usar `sudo -u carretos git -C /opt/carretos log --oneline -1`.

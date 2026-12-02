@@ -2790,7 +2790,8 @@ def team_person(request: Request, uid: int, msg: str = ""):
         "PERMS": users.PERMS, "owner": users.owner_id(), "msg": msg, "page": "team",
         "email_ok": mailer.configured(), "tg": request.query_params.get("tg", ""),
         "tg_ready": bool(os.environ.get("TELEGRAM_BOT_TOKEN")),
-        "tg_person": users.load(uid) if r["active"] else None, "tg_self": uid == me.id})
+        "tg_person": users.load(uid) if r["active"] else None, "tg_self": uid == me.id,
+        "tg_main": _tg_main(users.load(uid) if r["active"] else None)})
 
 
 @app.post("/equipa/{uid}/acessos")
@@ -2882,7 +2883,14 @@ async def team_update(request: Request, uid: int):
 def my_account(request: Request, ok: str = "", primeira: str = "", tg: str = ""):
     return _render(request, "account.html", {"ok": ok, "primeira": primeira or request.state.user.must_change,
                                              "tg": tg, "tg_ready": bool(os.environ.get("TELEGRAM_BOT_TOKEN")),
-                                             "tg_person": request.state.user, "tg_self": True})
+                                             "tg_person": request.state.user, "tg_self": True,
+                                             "tg_main": _tg_main(request.state.user)})
+
+
+def _tg_main(person) -> bool:
+    """O dono (David) recebe tudo no chat principal do Studio (⚙ Configurar → Telegram), sem ligar nada."""
+    return bool(person and person.id == users.owner_id() and os.environ.get("TELEGRAM_CHAT_ID")
+                and not person.telegram_chat)
 
 
 def _telegram_action(target, action: str, back: str, allow_link: bool):
@@ -2898,6 +2906,12 @@ def _telegram_action(target, action: str, back: str, allow_link: bool):
         tt.unlink(target.id)
         return RedirectResponse(back + "?tg=desligado#telegram", 303)
     if action == "teste":
+        if _tg_main(target):
+            try:
+                tt.send_to(tt.owner_chat(), "Teste: o Telegram principal do Carretos Studio está a funcionar.")
+            except Exception:  # noqa: BLE001
+                return RedirectResponse(back + "?tg=erro_teste#telegram", 303)
+            return RedirectResponse(back + "?tg=teste_ok#telegram", 303)
         if not target.telegram_chat:
             return RedirectResponse(back + "?tg=sem_chat#telegram", 303)
         try:
@@ -2915,7 +2929,7 @@ def my_telegram(request: Request, action: str = Form("")):
     resp = _telegram_action(me, action, "/conta", allow_link=True)
     if isinstance(resp, _TGLink):
         return _render(request, "account.html", {"ok": "", "primeira": False, "tg": "link", "tg_link": resp.url,
-                                                 "tg_ready": True, "tg_person": me, "tg_self": True})
+                                                 "tg_ready": True, "tg_person": me, "tg_self": True, "tg_main": False})
     return resp
 
 

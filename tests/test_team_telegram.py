@@ -240,3 +240,19 @@ def test_david_chat_cannot_be_linked_to_someone_else(tg, team):
     code = tt.new_link(team["david"]).split("start=")[1]
     _start(tt, code, chat="999")                                          # o próprio David pode
     assert users.load(team["david"]).telegram_chat == "999"
+
+
+def test_owner_card_shows_main_chat(tg, team, monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import carretos_social.web.app as app_mod
+    monkeypatch.setattr(app_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(app_mod, "ROOT", tmp_path)
+    monkeypatch.setenv("DICTATION_PRELOAD", "0")
+    c = TestClient(app_mod.app)
+    c.post("/login", data={"username": "david", "password": "segredo123"})
+    page = c.get("/conta").text
+    assert "ligado (chat principal do Studio)" in page and "Ligar o meu Telegram" not in page
+    r = c.post("/conta/telegram", data={"action": "teste"}, follow_redirects=False)
+    assert "tg=teste_ok" in r.headers["location"] and tg[-1][1]["chat_id"] == "999"
+    c.post("/login", data={"username": "ana", "password": "senha-ana-1"})
+    assert "Ligar o meu Telegram" in c.get("/conta").text                   # os outros continuam a ligar o seu
