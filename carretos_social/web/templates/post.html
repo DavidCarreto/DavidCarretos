@@ -94,21 +94,8 @@
 {% if copied %}<div class="card" id="copiar" style="margin-top:12px;border-color:var(--success);color:var(--success-text)">✓ Copiada. Publicações novas em «Para aprovar»:
  {% for n in copied.split(',') %}<a class="gold" href="/post/{{ n }}">#{{ n }}</a>{{ ', ' if not loop.last }}{% endfor %}.
  <span class="muted">Nada foi aprovado nem publicado. Esta publicação ficou igual.</span></div>{% endif %}
-{% if copy_opts %}<details class="card" style="margin-top:12px" {% if not copied %}id="copiar"{% endif %}><summary><b>⧉ Copiar para outras contas</b></summary>
-<p class="muted" style="font-size:13px">Cria uma publicação nova em «Para aprovar» em cada conta escolhida, com o mesmo vídeo/imagens e a mesma legenda (pode ajustar depois). Nada é aprovado nem publicado. Data por omissão: a desta publicação (ou a melhor hora da conta, se esta já passou).</p>
-<form method="post" action="/post/{{ p.id }}/copiar">
-{% for g in copy_opts %}<p style="margin:10px 0 4px"><span class="gtag {{ g.group.id }}">{{ g.group.name }}</span></p>
- {% for a in g.accounts %}<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin:6px 0;padding:6px 0;border-top:1px solid var(--line, #eee);font-size:14px{% if not a.ok %};opacity:.55{% endif %}">
-  <label style="flex:1 1 220px;margin:0"><input type="checkbox" name="contas" value="{{ a.id }}" {{ 'disabled' if not a.ok }}> {{ net_name(a.name, a.platform) }}
-   {% if not a.ok %}<br><span class="muted" style="font-size:12px">— {{ a.why }}</span>{% endif %}
-   {% if a.ok and a.manual %}<br><span class="muted" style="font-size:12px">✋ Publicar à mão: à hora marcada chega um aviso no Telegram</span>{% endif %}
-   {% for n in a.notes %}<br><span class="fmt-line ajustar" style="font-size:12px">⚠ {{ n }}</span>{% endfor %}
-   {% if a.ok and a.other_brand %}<br><span class="fmt-line ajustar" style="font-size:12px">⚠ Conta de outra marca: a legenda pode ter de ser adaptada.</span>{% endif %}</label>
-  {% if a.ok %}<input type="datetime-local" name="quando_{{ a.id }}" value="{{ a.when }}" style="width:auto">
-  {% if p.caption %}<label style="font-size:12px;margin:0"><input type="checkbox" name="adaptar" value="{{ a.id }}"> ✦ Adaptar legenda com a IA para esta conta</label>{% endif %}{% endif %}
- </div>{% endfor %}{% endfor %}
-<button class="btn gold" style="margin-top:8px">⧉ Copiar para as contas escolhidas</button>
-</form></details>{% endif %}
+{% if copy_ok %}<details class="card" style="margin-top:12px" {% if not copied %}id="copiar"{% endif %} ontoggle="if(this.open&&!this.dataset.loaded){this.dataset.loaded=1;fetch('/post/{{ p.id }}/copiar').then(r=>r.ok?r.text():Promise.reject(r.status)).then(h=>{this.querySelector('.cp-body').innerHTML=h}).catch(()=>{this.dataset.loaded='';this.querySelector('.cp-body').textContent='Não foi possível carregar as contas. Feche e abra outra vez.'})}"><summary><b>⧉ Copiar para outras contas</b></summary>
+<div class="cp-body"><p class="muted" style="font-size:13px">A carregar as contas…</p></div></details>{% endif %}
 {% if history %}<details class="card" style="margin-top:12px"><summary><b>Histórico de alterações</b> <span class="muted">({{ history|length }})</span></summary>
 {% for h in history %}<div class="hist"><span class="muted">{{ h.at }} · {{ h.who }}</span><br>{% if h.note %}<b>{{ h.note }}</b>{% else %}<b>{{ h.field }}</b>: {{ h.old }} → {{ h.new }}{% endif %}
 {% if h.restorable and can_create %}<form method="post" style="display:inline"><input type="hidden" name="hist" value="{{ h.id }}"><button class="btn" name="action" value="repor" style="padding:4px 10px;font-size:12px;margin-left:6px">↶ Repor esta imagem/vídeo</button></form>{% endif %}</div>{% endfor %}

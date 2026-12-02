@@ -187,6 +187,42 @@ async def auth(request: Request, call_next):
     return await call_next(request)
 
 
+# Limite de pedidos tratados ao mesmo tempo (02/12/2026: ~110 pedidos simultâneos deixaram o dashboard sem
+# responder). Os que passam do limite esperam a sua vez; se esperarem demasiado, recebem «ocupado» (503) em vez de
+# deitar o processo abaixo. Os ficheiros estáticos não contam.
+import asyncio as _asyncio
+
+_BUSY: dict = {"sem": None}
+
+
+def _busy_limit() -> int:
+    try:
+        return max(1, int(os.environ.get("WEB_MAX_PEDIDOS", "12")))
+    except ValueError:
+        return 12
+
+
+@app.middleware("http")
+async def limit_concurrency(request: Request, call_next):
+    if request.url.path.startswith("/static"):
+        return await call_next(request)
+    loop = _asyncio.get_running_loop()
+    if _BUSY["sem"] is None or _BUSY.get("loop") is not loop:
+        _BUSY["sem"], _BUSY["loop"] = _asyncio.Semaphore(_busy_limit()), loop
+    sem = _BUSY["sem"]
+    try:
+        await _asyncio.wait_for(sem.acquire(), timeout=float(os.environ.get("WEB_ESPERA_SEGUNDOS", "20")))
+    except _asyncio.TimeoutError:
+        return HTMLResponse("<!doctype html><meta charset='utf-8'><title>Carretos Studio</title>"
+                            "<p style='font-family:sans-serif;padding:24px'>O Carretos Studio está ocupado neste momento. "
+                            "Tente outra vez daqui a alguns segundos.</p>", status_code=503,
+                            headers={"Retry-After": "10"})
+    try:
+        return await call_next(request)
+    finally:
+        sem.release()
+
+
 def _forbidden(msg: str = "Não tens permissão para isto.") -> HTMLResponse:
     return HTMLResponse(f"<body style='background:#fff;color:#1D1D1F;font-family:sans-serif;padding:24px'>"
                         f"<h3>{msg}</h3><a style='color:#6366F1' href='/'>Voltar</a></body>", 403)
@@ -697,14 +733,28 @@ def post_page(request: Request, pid: int):
         return _forbidden()
     extra = json.loads(p.get("script") or "{}")
     acc = p["account_id"]
-    from .. import multi
-    with connect() as conn:
-        copy_opts = multi.copy_options(conn, get_post(conn, pid), me)
+    # o painel «⧉ Copiar para outras contas» só é calculado quando se abre (verifica o formato em cada conta e
+    # procura a melhor hora: pesado demais para cada visita à página; 02/12/2026 deitou o dashboard abaixo)
     return _render(request, "post.html", {"p": p, "extra": extra, "li": _li_preview(p), "can_create": me.can_create(acc),
-                                          "copy_opts": copy_opts, "copied": request.query_params.get("copiada", ""),
+                                          "copy_ok": bool(me.creatable_accounts),
+                                          "copied": request.query_params.get("copiada", ""),
                                           "can_approve": me.can_approve(acc), "history": history,
                                           "suggested": suggested, "fix_hint": _fix_hint(p.get("error") or ""),
                                           "approve_error": request.query_params.get("erro") == "aprovar"})
+
+
+@app.get("/post/{pid}/copiar", response_class=HTMLResponse)
+def post_copy_panel(request: Request, pid: int):
+    """Conteúdo do painel «⧉ Copiar para outras contas» (carregado quando a pessoa o abre)."""
+    from .. import multi
+    me = request.state.user
+    with connect() as conn:
+        src = get_post(conn, pid)
+        if not me.can_see(src["account_id"]):
+            return _forbidden()
+        opts = multi.copy_options(conn, src, me)
+        p = dict(src)
+    return _render(request, "_copy_panel.html", {"copy_opts": opts, "p": p})
 
 
 @app.post("/post/{pid}/copiar")

@@ -1027,7 +1027,11 @@ def cmd_avatar_video(a):
 def cmd_web(a):
     """Arranca o dashboard (e a fila de tarefas)."""
     import uvicorn
-    uvicorn.run("carretos_social.web.app:app", host=a.host, port=a.port, log_level="warning")
+    # limit_concurrency: acima disto o servidor responde logo «ocupado» (503) em vez de acumular pedidos até ficar
+    # sem responder (02/12/2026). O limite fino (pedidos tratados ao mesmo tempo) está no próprio dashboard.
+    # Um só processo de propósito: a fila de tarefas corre dentro dele (vários processos repetiriam tarefas).
+    uvicorn.run("carretos_social.web.app:app", host=a.host, port=a.port, log_level="warning",
+                limit_concurrency=150, timeout_keep_alive=5)
 
 
 

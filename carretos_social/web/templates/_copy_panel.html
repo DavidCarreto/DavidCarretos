@@ -1,0 +1,14 @@
+{% if copy_opts %}<p class="muted" style="font-size:13px">Cria uma publicação nova em «Para aprovar» em cada conta escolhida, com o mesmo vídeo/imagens e a mesma legenda (pode ajustar depois). Nada é aprovado nem publicado. Data por omissão: a desta publicação (ou a melhor hora da conta, se esta já passou).</p>
+<form method="post" action="/post/{{ p.id }}/copiar">
+{% for g in copy_opts %}<p style="margin:10px 0 4px"><span class="gtag {{ g.group.id }}">{{ g.group.name }}</span></p>
+ {% for a in g.accounts %}<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin:6px 0;padding:6px 0;border-top:1px solid var(--line, #eee);font-size:14px{% if not a.ok %};opacity:.55{% endif %}">
+  <label style="flex:1 1 220px;margin:0"><input type="checkbox" name="contas" value="{{ a.id }}" {{ 'disabled' if not a.ok }}> {{ net_name(a.name, a.platform) }}
+   {% if not a.ok %}<br><span class="muted" style="font-size:12px">— {{ a.why }}</span>{% endif %}
+   {% if a.ok and a.manual %}<br><span class="muted" style="font-size:12px">✋ Publicar à mão: à hora marcada chega um aviso no Telegram</span>{% endif %}
+   {% for n in a.notes %}<br><span class="fmt-line ajustar" style="font-size:12px">⚠ {{ n }}</span>{% endfor %}
+   {% if a.ok and a.other_brand %}<br><span class="fmt-line ajustar" style="font-size:12px">⚠ Conta de outra marca: a legenda pode ter de ser adaptada.</span>{% endif %}</label>
+  {% if a.ok %}<input type="datetime-local" name="quando_{{ a.id }}" value="{{ a.when }}" style="width:auto">
+  {% if p.caption %}<label style="font-size:12px;margin:0"><input type="checkbox" name="adaptar" value="{{ a.id }}"> ✦ Adaptar legenda com a IA para esta conta</label>{% endif %}{% endif %}
+ </div>{% endfor %}{% endfor %}
+<button class="btn gold" style="margin-top:8px">⧉ Copiar para as contas escolhidas</button>
+</form>{% else %}<p class="muted">Não há contas onde possa criar publicações.</p>{% endif %}

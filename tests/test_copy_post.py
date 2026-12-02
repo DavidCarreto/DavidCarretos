@@ -33,8 +33,9 @@ def test_copy_ig_to_fb_profile_and_page(client, tmp_path, monkeypatch):  # noqa:
     pid, mid, when = _video(tmp_path)
     with connect() as conn:
         before = dict(get_post(conn, pid))
-    page = client.get(f"/post/{pid}").text
-    assert "⧉ Copiar para outras contas" in page and "é a conta desta publicação" in page
+    assert "⧉ Copiar para outras contas" in client.get(f"/post/{pid}").text
+    page = client.get(f"/post/{pid}/copiar").text                         # o painel só carrega quando se abre
+    assert "é a conta desta publicação" in page
     assert "Publicar à mão" in page                                         # Facebook pessoal
     r = client.post(f"/post/{pid}/copiar", data={"contas": ["fb_davidcarreto", "fb_davidpagina"]},
                     follow_redirects=False)
@@ -65,7 +66,7 @@ def test_copy_other_brand_adapt_and_past_date(client, tmp_path, monkeypatch):  #
     with connect() as conn:
         update_post(conn, pid, scheduled_at="2026-01-01T10:00:00+00:00")     # já passou → melhor hora da conta
     monkeypatch.setattr(multi, "suggest", lambda ids, day="": {a: "2030-05-05T20:30" for a in ids})
-    page = client.get(f"/post/{pid}").text
+    page = client.get(f"/post/{pid}/copiar").text
     assert "Conta de outra marca" in page and "Adaptar legenda com a IA" in page and "2030-05-05T20:30" in page
     r = client.post(f"/post/{pid}/copiar", data={"contas": ["ig_carretosgroup"], "adaptar": ["ig_carretosgroup"]},
                     follow_redirects=False)
@@ -84,7 +85,7 @@ def test_copy_only_accounts_with_create(client, tmp_path):  # noqa: F811
     users.set_levels(uid, {"ig_davidcarreto": "ver", "fb_davidcarreto": "criar", "fb_davidpagina": "ver"})
     pid, _, _ = _video(tmp_path)
     _login(client, "ana", "senha-ana-1")
-    page = client.get(f"/post/{pid}").text
+    page = client.get(f"/post/{pid}/copiar").text
     assert 'value="fb_davidcarreto"' in page and 'value="fb_davidpagina"' not in page
     r = client.post(f"/post/{pid}/copiar", data={"contas": ["fb_davidpagina"]}, follow_redirects=False)
     assert "falha=" in r.headers["location"]                                # sem «Criar» nessa conta: nada criado
@@ -96,7 +97,7 @@ def test_text_post_disabled_where_not_accepted(client, tmp_path):  # noqa: F811
     _login(client, "david", "segredo123")
     with connect() as conn:
         pid = add_post(conn, account_id="li_davidcarreto", format="text", caption="Só texto.", status="draft")
-    page = client.get(f"/post/{pid}").text
+    page = client.get(f"/post/{pid}/copiar").text
     assert "Instagram não aceita «Só texto»" in page
     r = client.post(f"/post/{pid}/copiar", data={"contas": ["ig_davidcarreto"]}, follow_redirects=False)
     assert "falha=" in r.headers["location"]
@@ -118,3 +119,14 @@ def test_adapt_caption_command_uses_origin(tmp_path, monkeypatch):
         row = get_post(conn, pid)
     assert row["caption"] == "Legenda adaptada à Carretos Group." and row["status"] == "draft"
     assert seen == {"acc": "ig_carretosgroup", "origin": "ig_davidcarreto"}
+
+
+def test_post_page_does_not_compute_copy_panel(client, tmp_path, monkeypatch):  # noqa: F811
+    from carretos_social import multi
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    pid, _, _ = _video(tmp_path)
+    def boom(*a, **k):
+        raise AssertionError("a página da publicação não deve calcular o painel de cópia")
+    monkeypatch.setattr(multi, "copy_options", boom)
+    assert client.get(f"/post/{pid}").status_code == 200

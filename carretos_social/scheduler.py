@@ -258,6 +258,11 @@ def run_forever(interval: int = 60, sync_every_hours: int = 6) -> None:
     last_sync = 0.0
     last_li_poll = 0.0
     last_purge = ""
+    try:                                  # vigia o dashboard e reinicia-o se deixar de responder (3 min)
+        from .web_watchdog import start as watch_web
+        watch_web()
+    except Exception as exc:  # noqa: BLE001
+        print("vigilância do dashboard:", exc)
     try:                                  # bot do Telegram: «Ligar o meu Telegram» e botões «✓ Aprovar»
         from .team_telegram import start_poller
         start_poller()
