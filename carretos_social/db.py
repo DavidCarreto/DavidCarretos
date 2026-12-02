@@ -372,10 +372,15 @@ def backup(reason: str = "manual", keep: int = 30) -> Path | None:
     return dest
 
 
+class PostNotFound(LookupError):
+    """A publicação pedida não existe. (Até 02/12/2026 era SystemExit: num pedido do dashboard terminava o
+    servidor web inteiro — causa do 502 de 02/12.)"""
+
+
 def get_post(conn, post_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
     if not row:
-        raise SystemExit(f"Publicação {post_id} não existe.")
+        raise PostNotFound(f"Publicação {post_id} não existe.")
     return row
 
 

@@ -1027,11 +1027,17 @@ def cmd_avatar_video(a):
 def cmd_web(a):
     """Arranca o dashboard (e a fila de tarefas)."""
     import uvicorn
-    # limit_concurrency: acima disto o servidor responde logo «ocupado» (503) em vez de acumular pedidos até ficar
-    # sem responder (02/12/2026). O limite fino (pedidos tratados ao mesmo tempo) está no próprio dashboard.
-    # Um só processo de propósito: a fila de tarefas corre dentro dele (vários processos repetiriam tarefas).
-    uvicorn.run("carretos_social.web.app:app", host=a.host, port=a.port, log_level="warning",
-                limit_concurrency=150, timeout_keep_alive=5)
+    # Vários processos (WEB_WORKERS, 2 por omissão): um pedido preso não para o dashboard todo. Só um deles (o
+    # «líder», ver web/app.py) corre a fila de tarefas e o trabalho de arranque.
+    # limit_concurrency: acima disto responde logo «ocupado» (503) em vez de acumular pedidos (02/12/2026).
+    # timeout_graceful_shutdown: ao reiniciar, não fica à espera de pedidos presos para sempre.
+    import os
+    try:
+        workers = max(1, min(4, int(os.environ.get("WEB_WORKERS", "2"))))
+    except ValueError:
+        workers = 2
+    uvicorn.run("carretos_social.web.app:app", host=a.host, port=a.port, log_level="warning", workers=workers,
+                limit_concurrency=150, timeout_keep_alive=5, timeout_graceful_shutdown=10)
 
 
 
@@ -1232,10 +1238,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None):
     config.load_env()
     args = build_parser().parse_args(argv)
+    from .config import UnknownAccount
+    from .db import PostNotFound
     try:
         args.fn(args)
     except KeyboardInterrupt:
         sys.exit(130)
+    except (PostNotFound, UnknownAccount) as exc:    # mensagem curta, como antes (sem traceback)
+        sys.exit(str(exc))
 
 
 if __name__ == "__main__":

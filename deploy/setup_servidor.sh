@@ -75,12 +75,14 @@ cat > /etc/systemd/system/carretos-web.service <<UNIT
 [Unit]
 Description=Carretos Social - dashboard
 After=network.target
+StartLimitIntervalSec=0
 [Service]
 User=$APP_USER
 WorkingDirectory=$APP
 ExecStart=$APP/.venv/bin/carretos web --host 127.0.0.1 --port 8000
 Restart=always
 RestartSec=3
+TimeoutStopSec=20
 [Install]
 WantedBy=multi-user.target
 UNIT
@@ -89,6 +91,7 @@ cat > /etc/systemd/system/carretos-agendador.service <<UNIT
 [Unit]
 Description=Carretos Social - publicação automática, métricas e lembretes
 After=network.target
+StartLimitIntervalSec=0
 [Service]
 User=$APP_USER
 WorkingDirectory=$APP

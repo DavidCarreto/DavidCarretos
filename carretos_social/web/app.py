@@ -30,6 +30,49 @@ app = FastAPI(title="Carretos Social")
 log = __import__("logging").getLogger("carretos.web")
 
 
+class _GuardedRoute(__import__("fastapi").routing.APIRoute):
+    """Rede de segurança: um SystemExit/KeyboardInterrupt lançado dentro de uma página (ex.: código de linha de
+    comando reutilizado) passa a dar erro 500 nessa página, em vez de terminar o servidor web inteiro (02/12/2026)."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def guarded(request):
+            try:
+                return await handler(request)
+            except (SystemExit, KeyboardInterrupt) as exc:
+                log.error("pedido %s %s tentou terminar o servidor (%s): convertido em erro 500",
+                          request.method, request.url.path, exc)
+                from fastapi.responses import HTMLResponse as _H
+                return _H("<!doctype html><meta charset='utf-8'><p style='font-family:sans-serif;padding:24px'>"
+                          "Ocorreu um erro nesta página. O resto do Carretos Studio continua a funcionar.</p>",
+                          status_code=500)
+        return guarded
+
+
+app.router.route_class = _GuardedRoute
+
+
+def _not_found_page(request, what: str):
+    from fastapi.responses import HTMLResponse as _H
+    import html as _html
+    return _H("<!doctype html><html lang='pt-PT'><meta charset='utf-8'><meta name='viewport' "
+              "content='width=device-width,initial-scale=1'><title>Não existe · Carretos Studio</title>"
+              "<body style='font-family:sans-serif;padding:24px'><p><a href='/'>‹ Carretos Studio</a></p>"
+              f"<p><b>{_html.escape(what)}</b></p><p style='color:#666'>Pode ter sido apagada ou o link é antigo.</p>",
+              status_code=404)
+
+
+@app.exception_handler(__import__("carretos_social.db", fromlist=["PostNotFound"]).PostNotFound)
+async def _post_not_found(request, exc):
+    return _not_found_page(request, str(exc))
+
+
+@app.exception_handler(__import__("carretos_social.config", fromlist=["UnknownAccount"]).UnknownAccount)
+async def _account_not_found(request, exc):
+    return _not_found_page(request, str(exc).split(".")[0] + ".")
+
+
 def _back_with_error(pid: int, msg: str) -> RedirectResponse:
     from urllib.parse import quote
     return RedirectResponse(f"/post/{pid}?falha={quote(msg[:2000])}", 303)
@@ -202,37 +245,50 @@ def _busy_limit() -> int:
         return 12
 
 
-@app.middleware("http")
-async def limit_concurrency(request: Request, call_next):
-    if request.url.path.startswith("/static"):
-        return await call_next(request)
-    loop = _asyncio.get_running_loop()
-    if _BUSY["sem"] is None or _BUSY.get("loop") is not loop:
-        _BUSY.update(sem=_asyncio.Semaphore(_busy_limit()), loop=loop, per={})
-    sem = _BUSY["sem"]
-    # por sessão (ou endereço): uma só pessoa/separador não ocupa o dashboard todo
-    key = request.cookies.get("cs") or (request.client.host if request.client else "?")
-    per = _BUSY.setdefault("per", {})
-    if key not in per:
-        if len(per) > 500:
-            per.clear()
-        per[key] = _asyncio.Semaphore(max(1, int(os.environ.get("WEB_MAX_POR_SESSAO", "4") or 4)))
-    mine = per[key]
-    wait = float(os.environ.get("WEB_ESPERA_SEGUNDOS", "20"))
-    try:
-        await _asyncio.wait_for(mine.acquire(), timeout=wait)
-    except _asyncio.TimeoutError:
-        return _busy_page()
-    try:
-        await _asyncio.wait_for(sem.acquire(), timeout=wait)
-    except _asyncio.TimeoutError:
-        mine.release()
-        return _busy_page()
-    try:
-        return await call_next(request)
-    finally:
-        sem.release()
-        mine.release()
+class _Limiter:
+    """Middleware ASGI simples (sem BaseHTTPMiddleware): um pedido cancelado (o cliente fechou a ligação) liberta
+    sempre a sua vez no `finally`, e nunca deixa respostas por enviar a meio."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or scope.get("path", "").startswith("/static"):
+            return await self.app(scope, receive, send)
+        loop = _asyncio.get_running_loop()
+        if _BUSY["sem"] is None or _BUSY.get("loop") is not loop:
+            _BUSY.update(sem=_asyncio.Semaphore(_busy_limit()), loop=loop, per={})
+        sem = _BUSY["sem"]
+        # por sessão (ou endereço): uma só pessoa/separador não ocupa o dashboard todo
+        from http.cookies import SimpleCookie
+        cookie = SimpleCookie()
+        try:
+            cookie.load(dict(scope.get("headers") or []).get(b"cookie", b"").decode("latin-1"))
+        except Exception:  # noqa: BLE001
+            pass
+        key = cookie["cs"].value if "cs" in cookie else ((scope.get("client") or ("?",))[0])
+        per = _BUSY.setdefault("per", {})
+        if key not in per:
+            if len(per) > 500:
+                per.clear()
+            per[key] = _asyncio.Semaphore(max(1, int(os.environ.get("WEB_MAX_POR_SESSAO", "4") or 4)))
+        mine = per[key]
+        wait = float(os.environ.get("WEB_ESPERA_SEGUNDOS", "20"))
+        try:
+            await _asyncio.wait_for(mine.acquire(), timeout=wait)
+        except _asyncio.TimeoutError:
+            return await _busy_page()(scope, receive, send)
+        try:
+            try:
+                await _asyncio.wait_for(sem.acquire(), timeout=wait)
+            except _asyncio.TimeoutError:
+                return await _busy_page()(scope, receive, send)
+            try:
+                await self.app(scope, receive, send)
+            finally:
+                sem.release()
+        finally:
+            mine.release()
 
 
 def _busy_page():
@@ -240,6 +296,9 @@ def _busy_page():
                         "<p style='font-family:sans-serif;padding:24px'>O Carretos Studio está ocupado neste momento. "
                         "Tente outra vez daqui a alguns segundos.</p>", status_code=503,
                         headers={"Retry-After": "10"})
+
+
+app.add_middleware(_Limiter)
 
 
 def _forbidden(msg: str = "Não tens permissão para isto.") -> HTMLResponse:
@@ -3325,8 +3384,50 @@ def config_test_email(request: Request):
     return RedirectResponse("/configurar?teste=ok", 303)
 
 
+_LEADER: dict = {"fh": None, "thread": None}
+
+
+def _try_leader() -> bool:
+    """Com vários processos do dashboard, só UM (o «líder») corre a fila de tarefas e o trabalho de arranque
+    (respostas pendentes, avisos de reinício): senão as tarefas e as respostas a clientes podiam sair em dobro.
+    O líder segura um ficheiro trancado enquanto vive; se morrer, outro processo fica com ele."""
+    if _LEADER["fh"] is not None:
+        return True
+    try:
+        import fcntl
+    except ImportError:                    # sem fcntl (não é Linux): um só processo
+        _LEADER["fh"] = True
+        return True
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    fh = open(DATA_DIR / "dashboard_lider.lock", "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return False
+    _LEADER["fh"] = fh
+    return True
+
+
+def _leader_loop() -> None:
+    import time as _t
+    while not _try_leader():
+        _t.sleep(15)
+    _leader_duties()
+
+
 @app.on_event("startup")
 def _startup():
+    import threading
+    if _LEADER["thread"] is None:
+        _LEADER["thread"] = threading.Thread(target=_leader_loop, name="dashboard-lider", daemon=True)
+        _LEADER["thread"].start()
+    if os.environ.get("DICTATION_PRELOAD", "1") == "1":  # modelo do ditado já em memória (em cada processo)
+        from ..media.video_editor import preload_dictation
+        threading.Thread(target=preload_dictation, daemon=True).start()
+
+
+def _leader_duties() -> None:
     jobs.start_worker()
     try:
         from .. import inbox
@@ -3345,7 +3446,3 @@ def _startup():
         system.finish_update()         # guarda o registo/resultado da atualização que reiniciou o dashboard
     except Exception:  # noqa: BLE001
         log.exception("verificação de reinício")
-    if os.environ.get("DICTATION_PRELOAD", "1") == "1":  # modelo do ditado já em memória
-        import threading
-        from ..media.video_editor import preload_dictation
-        threading.Thread(target=preload_dictation, daemon=True).start()

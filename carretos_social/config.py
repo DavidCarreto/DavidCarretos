@@ -229,4 +229,8 @@ def account(account_id: str) -> Account:
         set_theme(acc.theme)  # imagens e vídeos seguintes usam a identidade visual desta conta
         return acc
     except KeyError:
-        raise SystemExit(f"Conta desconhecida: {account_id}. Opções: {', '.join(accounts())}")
+        raise UnknownAccount(f"Conta desconhecida: {account_id}. Opções: {', '.join(accounts())}") from None
+
+
+class UnknownAccount(LookupError):
+    """Conta que não existe em config/accounts.yaml (antes SystemExit: no dashboard terminava o servidor)."""
