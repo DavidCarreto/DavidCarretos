@@ -117,7 +117,8 @@
    {% if a.platform == 'youtube' %}<button class="btn" formaction="/contas/{{ a.id }}/youtube-comentarios">💬 Ler os comentários agora</button>
    <button class="btn" formaction="/contas/{{ a.id }}/youtube-teste">▶ Enviar Short de teste (privado)</button>
    <button class="btn" formaction="/contas/{{ a.id }}/youtube-teste-apagar" title="Apaga só os vídeos «[TESTE] Carretos Studio» privados do canal">🗑 Apagar o Short de teste</button>
-   <a class="btn" href="/contas/youtube/ligar?conta={{ a.id }}">Voltar a ligar</a>{% endif %}
+   <a class="btn {{ 'gold' if yt_reconnect(a.id) }}" href="/contas/youtube/ligar?conta={{ a.id }}">Voltar a ligar</a>
+   {% if yt_reconnect(a.id) %}<p class="fmt-line ajustar" style="margin:6px 0 0;font-size:12px;flex-basis:100%">⚠ Métricas do YouTube: {{ yt_reconnect(a.id) }}.</p>{% endif %}{% endif %}
    <button class="btn red" formaction="/contas/{{ a.id }}/desligar" data-confirm="Desligar {{ a.name }}? Deixa de publicar automaticamente.">Desligar</button>
   {% elif it.meta and a.platform != 'facebook_profile' %}
    {% if it.options %}<select name="acc_{{ a.id }}"><option value="">— escolher —</option>{% for o in it.options %}<option value="{{ o.value }}" {{ 'selected' if o.value == it.suggest }}>{{ o.label }}</option>{% endfor %}</select>

@@ -36,6 +36,31 @@
 </table>
 {% if no_api_profile %}<p class="muted" style="font-size:12px;margin:8px 0 0">Perfis pessoais do Facebook não têm métricas disponíveis (limitação da Meta).</p>{% endif %}
 </div>
+{% for y in yt_blocks %}{% set a, st = y.acc, y.st %}
+<h2 id="youtube">▶ YouTube · {{ a.name }}</h2>
+<div class="card" style="overflow-x:auto;margin-bottom:14px">
+ {% if y.reconnect %}<p class="fmt-line ajustar" style="margin:0 0 8px">⚠ {{ y.reconnect }}. <a class="btn" href="/contas/youtube/ligar?conta={{ a.id }}">Voltar a ligar</a></p>
+ {% elif st.analytics and st.analytics != 'ok' %}<p class="fmt-line ajustar" style="margin:0 0 8px">⚠ Sem tempo de visualização, partilhas nem subscritores ganhos: {{ st.analytics_why }}.</p>{% endif %}
+ {% if not st.at %}<p class="muted" style="margin:0">Ainda sem recolha. <form method="post" action="/metricas/atualizar/{{ a.id }}" style="display:inline"><button class="btn" style="min-height:26px;font-size:11px;padding:0 8px">Atualizar agora</button></form></p>
+ {% else %}
+ <p style="margin:0 0 6px"><b>{{ '{:,}'.format(st.subscribers or 0).replace(',', ' ') }}</b> subscritores · {{ '{:,}'.format(st.total_views or 0).replace(',', ' ') }} visualizações no total · {{ st.video_count or 0 }} vídeos
+  <span class="muted" style="font-size:12px">· atualizado {{ st.at|ha }}</span></p>
+ {% if st.periods %}<table class="perm" style="min-width:520px;margin-bottom:10px">
+  <tr><th style="text-align:left">Canal</th><th>Visualizações</th><th>Tempo de visualização</th><th>Subscritores</th></tr>
+  {% for n in ['7', '28', '90'] %}{% set p = st.periods.get(n) %}{% if p %}<tr><td style="text-align:left">Últimos {{ n }} dias <span class="muted" style="font-size:11px">(até {{ p.end[8:10] }}/{{ p.end[5:7] }})</span></td>
+   <td>{{ '{:,}'.format(p.views).replace(',', ' ') }}</td><td>{{ yt_min(p.minutes) }}</td><td>+{{ p.subs_gained }} / −{{ p.subs_lost }}</td></tr>{% endif %}{% endfor %}
+ </table>{% endif %}
+ {% if st.videos %}<table class="perm" style="min-width:900px">
+  <tr><th style="text-align:left">Vídeo / Short</th><th>Publicado</th><th>Visualizações</th><th>Tempo de visualização</th><th>Duração média vista</th><th>Gostos</th><th>Comentários</th><th>Partilhas</th><th>Subscritores ganhos</th></tr>
+  {% for v in st.videos %}<tr><td style="text-align:left"><a href="{{ v.url }}" target="_blank" rel="noopener">{{ (v.caption or v.remote_id)[:70] }}</a>
+    <span class="muted" style="font-size:11px">{{ 'Short' if v.short else 'vídeo' }}</span>{% if v.privacy == 'private' %} <span class="pill st-draft">privado</span>{% elif v.privacy == 'unlisted' %} <span class="pill st-idea">não listado</span>{% endif %}</td>
+   <td>{{ v.published_at[8:10] }}/{{ v.published_at[5:7] }}/{{ v.published_at[:4] }}</td><td>{{ '{:,}'.format(v.views).replace(',', ' ') }}</td>
+   <td>{{ yt_min(v.watch_minutes) if st.analytics == 'ok' else '—' }}</td><td>{{ yt_sec(v.avg_view_seconds) if st.analytics == 'ok' else '—' }}</td>
+   <td>{{ v.likes }}</td><td>{{ v.comments }}</td><td>{{ v.shares if st.analytics == 'ok' else '—' }}</td><td>{{ v.subs_gained if st.analytics == 'ok' else '—' }}</td></tr>{% endfor %}
+ </table>{% else %}<p class="muted" style="margin:0">Sem vídeos no canal.</p>{% endif %}
+ {% endif %}
+</div>
+{% endfor %}
 <h2>Desempenho (30 dias)</h2>
 {% for g, reps in report_groups %}
 <div class="ghead"><span class="gtag {{ g.id }}">{{ g.short }}</span></div>

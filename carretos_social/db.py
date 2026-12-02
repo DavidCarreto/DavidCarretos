@@ -228,7 +228,11 @@ MIGRATIONS = [  # colunas acrescentadas depois (ALTER TABLE é ignorado se já e
     "ALTER TABLE inbox ADD COLUMN category TEXT",         # categoria das respostas automáticas (autoreply.CATEGORIES)
     "ALTER TABLE inbox ADD COLUMN reply_id TEXT",         # id da resposta publicada (para a poder apagar)
     "ALTER TABLE inbox ADD COLUMN parent_id TEXT",        # comentário a que este responde (para não entrar em ciclos)
-    "ALTER TABLE inbox ADD COLUMN reply_fallback TEXT",   # resposta pública com o número, se a mensagem privada falhar
+    "ALTER TABLE inbox ADD COLUMN reply_fallback TEXT",
+    "ALTER TABLE metrics ADD COLUMN watch_minutes INTEGER",   # YouTube: tempo de visualização (minutos)
+    "ALTER TABLE metrics ADD COLUMN avg_view_seconds INTEGER",  # YouTube: duração média vista (segundos)
+    "ALTER TABLE metrics ADD COLUMN subs_gained INTEGER",     # YouTube: subscritores ganhos com o vídeo
+    "ALTER TABLE metrics ADD COLUMN privacy TEXT",            # YouTube: public | private | unlisted   # resposta pública com o número, se a mensagem privada falhar
     "ALTER TABLE user_accounts ADD COLUMN can_reply INTEGER",   # responder a comentários/mensagens (NULL = como «aprovar»)
     "ALTER TABLE users ADD COLUMN can_manage_team INTEGER",     # «Gerir a equipa» sem acesso total
     "ALTER TABLE users ADD COLUMN telegram_chat_id TEXT",       # Telegram da pessoa (avisos e «✓ Aprovar»)
@@ -240,7 +244,7 @@ MIGRATIONS = [  # colunas acrescentadas depois (ALTER TABLE é ignorado se já e
 
 def _migrate(conn) -> None:
     """Só ACRESCENTA colunas (nunca apaga nem altera media/estados). Antes de mudar, faz uma cópia da base."""
-    tables = ("posts", "jobs", "chat", "users", "user_accounts", "post_history", "inbox")
+    tables = ("posts", "jobs", "chat", "users", "user_accounts", "post_history", "inbox", "metrics")
     cols = {t: {r[1] for r in conn.execute(f"PRAGMA table_info({t})")} for t in tables}
     pending = [sql for sql in MIGRATIONS if sql.split()[5] not in cols[sql.split()[2]]]
     if pending:

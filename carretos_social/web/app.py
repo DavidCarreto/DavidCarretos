@@ -155,6 +155,17 @@ def _asset_version() -> str:
 
 
 tpl.env.globals["asset_v"] = _asset_version()
+
+
+def _yt_reconnect(acc_id: str) -> str:
+    from ..youtube_metrics import need_reconnect
+    try:
+        return need_reconnect(acc_id)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+tpl.env.globals["yt_reconnect"] = _yt_reconnect
 # todas as publicações referidas no registo de uma tarefa (ex.: o teste do editor cria duas)
 tpl.env.globals["post_ids_in"] = lambda log: list(dict.fromkeys(int(n) for n in _re_posts.findall(log or "")))
 
@@ -480,7 +491,11 @@ def home(request: Request):
                 r["followers"] = f["followers"] if f else None
             compare.append(r)
     from ..analytics.analyzer import sync_status
-    return _render(request, "home.html", {"report_groups": report_groups, "drafts": drafts_n, "compare": compare, "no_api_profile": any(accounts()[i].platform == "facebook_profile" for i in no_api),
+    from .. import youtube_metrics as ytm
+    yt_blocks = [{"acc": accounts()[a], "st": ytm.state(a), "reconnect": _yt_reconnect(a)}
+                 for a in me.visible_accounts if accounts()[a].platform == "youtube" and accounts()[a].has_credentials]
+    return _render(request, "home.html", {"yt_blocks": yt_blocks, "yt_min": ytm.fmt_minutes, "yt_sec": ytm.fmt_seconds,
+                                          "report_groups": report_groups, "drafts": drafts_n, "compare": compare, "no_api_profile": any(accounts()[i].platform == "facebook_profile" for i in no_api),
                                           "mstatus": sync_status(), "next_groups": _group_posts(nxt),
                                           "running": running, "page": "home"})
 

@@ -131,6 +131,13 @@ def weekly_summary(now: datetime) -> None:
             f"{sum(1 for r in upcoming if r['status'] in ('idea', 'draft'))} por aprovar.\n"
             f"Dashboard: {dashboard_url('/')}")
     try:
+        from .youtube_metrics import weekly_line
+        yt = weekly_line()
+        if yt:
+            text += "\\n" + yt
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         from .duplicates import find, total
         n = total(find())
         text += f"\nDuplicados: {'nenhum ✓' if not n else str(n) + ' a rever em ' + dashboard_url('/verificacao')}"

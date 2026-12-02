@@ -328,42 +328,11 @@ def fetch_linkedin(acc: Account, limit: int = 100) -> dict:      # 100 = máximo
 
 # ---------------------------------------------------------------- YouTube
 def fetch_youtube(acc: Account, limit: int = 50) -> dict:
-    """Subscritores e estatísticas dos vídeos recentes do canal (Data API: 3 unidades da quota por leitura).
-    Partilhas e minutos vistos vêm da YouTube Analytics API (se não der, ficam a 0)."""
-    from ..youtube_connect import ANALYTICS, API, headers
+    """Subscritores e métricas dos vídeos/Shorts do canal (Data API) + tempo de visualização, duração média vista,
+    partilhas e subscritores ganhos (YouTube Analytics API) e os totais do canal a 7/28/90 dias: youtube_metrics."""
+    from ..youtube_metrics import collect
     _need(acc, "refresh_token_env", "channel_id_env")
-    h = headers(acc)
-    ch = request("GET", f"{API}/channels", headers=h, params={"part": "statistics,contentDetails", "mine": "true"}).json()
-    item = (ch.get("items") or [{}])[0]
-    uploads = ((item.get("contentDetails") or {}).get("relatedPlaylists") or {}).get("uploads")
-    ids = []
-    if uploads:
-        pl = request("GET", f"{API}/playlistItems", headers=h, params={
-            "part": "contentDetails", "playlistId": uploads, "maxResults": min(limit, 50)}).json()
-        ids = [i["contentDetails"]["videoId"] for i in pl.get("items", [])]
-    vids = request("GET", f"{API}/videos", headers=h, params={
-        "part": "snippet,statistics,contentDetails", "id": ",".join(ids)}).json().get("items", []) if ids else []
-    shares: dict = {}
-    try:
-        rep = request("GET", ANALYTICS, headers=h, retries=1, params={
-            "ids": "channel==MINE", "startDate": "2020-01-01", "endDate": datetime.now().strftime("%Y-%m-%d"),
-            "metrics": "shares", "dimensions": "video", "filters": "video==" + ",".join(ids[:50]),
-            "maxResults": 50}).json() if ids else {}
-        shares = {r[0]: r[1] for r in rep.get("rows", [])}
-    except Exception:  # noqa: BLE001
-        pass
-    posts = []
-    for v in vids:
-        st, sn = v.get("statistics") or {}, v.get("snippet") or {}
-        views = int(st.get("viewCount", 0) or 0)
-        dur = (v.get("contentDetails") or {}).get("duration", "")
-        posts.append({"remote_id": v["id"], "published_at": sn.get("publishedAt", ""),
-                      "format": "reel" if dur and "H" not in dur and ("M" not in dur or dur.startswith("PT1M")
-                                                                     or dur.startswith("PT2M")) else "video",
-                      "caption": sn.get("title", ""), "views": views, "reach": views,
-                      "likes": int(st.get("likeCount", 0) or 0), "comments": int(st.get("commentCount", 0) or 0),
-                      "shares": int(shares.get(v["id"], 0) or 0), "saves": 0})
-    return {"followers": int((item.get("statistics") or {}).get("subscriberCount", 0) or 0), "posts": posts}
+    return collect(acc, limit)
 
 
 FETCHERS = {
