@@ -932,6 +932,9 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
             action, why = decide(acc, row["kind"], res, limit_reached=limit_reached)
             if action == "auto" and no_auto:
                 action, why = "aprovacao", no_auto
+            from .poucos_canais import ADMITS
+            if action == "auto" and ADMITS.search(res.get("reply") or ""):
+                action, why = "aprovacao", "a resposta pede desculpa/assume culpa: espera aprovação (só lamentar)"
             if limit_reached and why.startswith("limite"):
                 _notify_limit(acc, daily_limit(settings_acc))
             if action == "auto":

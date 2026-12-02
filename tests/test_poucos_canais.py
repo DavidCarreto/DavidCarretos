@@ -358,3 +358,20 @@ def test_ai_reply_checks():
     assert pc.check_ai_reply(acc, "Fale connosco: https://wa.me/message/OUTRO") == "sem o link curto certo"
     assert pc.check_ai_reply(acc, f"{link} " + "x" * 400) == "mais de 400 caracteres"
     assert pc.check_ai_reply(acc, f"Custa 120 euros {link}") == "tem valores em €"
+
+
+
+def test_ai_never_apologizes(rule, monkeypatch):
+    sent, tg = rule
+    from carretos_social import poucos_canais as pc
+    from carretos_social.config import accounts
+    assert "NUNCA peças desculpa" in pc.ai_instructions() and "lamenta a situação" in pc.ai_instructions()
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "Pedimos desculpa pelo sucedido.", "urgente": True})
+    r = _row(_item("fb_carretosgroup", "facebook", "message", "Estou muito insatisfeito!", author_id="z1", author="Rui"))
+    assert r["approved_via"] == "fixa" and "desculpa" not in r["reply"].lower()                # 1.ª: resposta fixa
+    r = _row(_item("fb_carretosgroup", "facebook", "message", "Ninguém me responde!", author_id="z1", author="Rui"))
+    assert r["approved_via"] == "lembrete" and "desculpa" in r["note"] and "desculpa" not in r["reply"].lower()
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "Lamentamos a situação, vamos ver isso consigo.", "urgente": True})
+    r = _row(_item("fb_carretosgroup", "facebook", "message", "Continuo à espera!", author_id="z1", author="Rui"))
+    assert r["approved_via"] == "ia" and r["reply"].startswith("Olá Rui! Lamentamos a situação")
+    assert pc.check_ai_reply(accounts()["fb_carretosgroup"], f"As nossas desculpas {pc.whatsapp_link(accounts()['fb_carretosgroup'])}")

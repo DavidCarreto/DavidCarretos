@@ -385,7 +385,8 @@ DEFAULT_AI_INSTRUCTIONS = (
     "e que tratamos disso com os dados dele. NUNCA dês preços, prazos, quilometragens, diagnósticos, moradas nem "
     "promessas; sobre garantia nunca digas sim ou não.\n"
     "Só podes afirmar factos da lista de FACTOS CONFIRMADOS (ex.: onde são as oficinas).\n"
-    "Reclamação ou urgência: pede desculpa com sinceridade.\n"
+    "Reclamação ou urgência: lamenta a situação e dá seguimento (encaminha). NUNCA peças desculpa nem assumas culpa ou "
+    "responsabilidade (nada de «pedimos desculpa», «as nossas desculpas», «foi um erro nosso»).\n"
     "Não dês a entender que há um bot, agente ou sistema automático. Sem emojis.")
 DEFAULT_REMINDER = ("Para lhe respondermos mais depressa, fale connosco no WhatsApp 👉 {link} — é lá que temos resposta na "
                     "hora, a qualquer hora ⚡ {marca}")
@@ -438,6 +439,8 @@ def check_ai_reply(acc: Account, reply: str) -> str:
     """Motivo para NÃO enviar a resposta da IA ("" = pode sair)."""
     if not reply or not reply.strip():
         return "resposta vazia"
+    if ADMITS.search(reply):
+        return "pede desculpa ou assume culpa"
     if whatsapp_link(acc) not in reply:
         return "sem o link curto certo"
     if len(reply) > 400:
@@ -584,7 +587,14 @@ def _bad_line(line: str) -> str:
         return "tem valores em €"
     if re.search(r"https?://|wa\.me|www\.|\b\d{3}\s?\d{2,3}\s?\d{2}\s?\d{2}\b", line, re.I):
         return "tem links ou números de telefone"
+    if ADMITS.search(line):
+        return "pede desculpa ou assume culpa (decisão do David: só lamentar)"
     return ""
+
+
+# a IA nunca pede desculpa nem assume nada (decisão do David, 02/12/2026): só lamenta e dá seguimento
+ADMITS = re.compile(r"desculp|perdão|perdoe|lapso nosso|erro nosso|culpa (é )?nossa|a nossa culpa|assumimos|"
+                    r"responsabilizamo|foi falha nossa|falha da nossa parte", re.I)
 
 
 def _ai_line(acc: Account, text: str, previous: list[str]) -> dict:

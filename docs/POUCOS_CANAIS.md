@@ -52,7 +52,7 @@ IA falhar (créditos/expirada), aviso no Telegram uma vez por dia.
      Carretos Group: «bem-vindo/bem-vinda à Carretos Group, especialistas em Mercedes-Benz!» (o género pelo nome; o
      David aceita errar); AURON: «bem-vindo/bem-vinda à AURON, a plataforma tecnológica do ramo automóvel!»;
      Carreto Clips: «obrigado por acompanhar o Carreto Clips!».
-   - Volta antes dos 6 meses: «que bom voltar a falar consigo!». Mensagens seguintes e reclamações: só «Olá <Nome>!».
+   - Volta antes dos 6 meses: «que bom voltar a falar consigo!». Mensagens seguintes e reclamações: só «Olá <Nome>!». Em reclamações a IA **lamenta a situação e dá seguimento; nunca pede desculpa nem assume culpa** (decisão do David): uma frase com «desculpa», «erro nosso», etc. é recusada e sai o texto fixo; nos comentários vai para aprovação.
    - A IA escreve só a frase sobre o pedido (repete o modelo do carro; nunca preços, prazos, diagnósticos, moradas,
      promessas; sobre garantia nunca sim/não). Sem pergunta (só «olá», foto, autocolante): «Obrigado pela mensagem 🙂».
 2. «Fale connosco no WhatsApp 211 45 46 46, tem resposta na hora 👉 <link curto>».
