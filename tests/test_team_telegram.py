@@ -229,3 +229,14 @@ def test_customer_comment_notice_only_david(tg, team, monkeypatch):
     tg.clear()
     inbox._tg("💬 Comentário novo de um cliente")
     assert sent == ["💬 Comentário novo de um cliente"] and tg == []      # só o chat de sempre (David)
+
+
+def test_david_chat_cannot_be_linked_to_someone_else(tg, team):
+    from carretos_social import team_telegram as tt
+    from carretos_social.web import users
+    code = tt.new_link(team["ana"]).split("start=")[1]
+    assert "inválido" in _start(tt, code, chat="999")
+    assert users.load(team["ana"]).telegram_chat == "" and tt.user_for_chat("999").id == team["david"]
+    code = tt.new_link(team["david"]).split("start=")[1]
+    _start(tt, code, chat="999")                                          # o próprio David pode
+    assert users.load(team["david"]).telegram_chat == "999"

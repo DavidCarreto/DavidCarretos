@@ -131,6 +131,9 @@ def link_with_code(code: str, chat_id: str) -> str | None:
                          (_hash(code),)).fetchone()
         if not r or not r["telegram_code_exp"] or r["telegram_code_exp"] < datetime.now().isoformat(timespec="seconds"):
             return None
+        from .web import users
+        if owner_chat() and str(chat_id) == owner_chat() and r["id"] != users.owner_id():
+            return None                   # o Telegram do David só fica ligado ao David (senão os botões dele mudavam de dono)
         # um chat só fica ligado a uma pessoa
         conn.execute("UPDATE users SET telegram_chat_id=NULL WHERE telegram_chat_id=? AND id<>?", (str(chat_id), r["id"]))
         conn.execute("UPDATE users SET telegram_chat_id=?, telegram_code=NULL, telegram_code_exp=NULL, "
