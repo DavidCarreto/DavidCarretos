@@ -208,19 +208,38 @@ async def limit_concurrency(request: Request, call_next):
         return await call_next(request)
     loop = _asyncio.get_running_loop()
     if _BUSY["sem"] is None or _BUSY.get("loop") is not loop:
-        _BUSY["sem"], _BUSY["loop"] = _asyncio.Semaphore(_busy_limit()), loop
+        _BUSY.update(sem=_asyncio.Semaphore(_busy_limit()), loop=loop, per={})
     sem = _BUSY["sem"]
+    # por sessão (ou endereço): uma só pessoa/separador não ocupa o dashboard todo
+    key = request.cookies.get("cs") or (request.client.host if request.client else "?")
+    per = _BUSY.setdefault("per", {})
+    if key not in per:
+        if len(per) > 500:
+            per.clear()
+        per[key] = _asyncio.Semaphore(max(1, int(os.environ.get("WEB_MAX_POR_SESSAO", "4") or 4)))
+    mine = per[key]
+    wait = float(os.environ.get("WEB_ESPERA_SEGUNDOS", "20"))
     try:
-        await _asyncio.wait_for(sem.acquire(), timeout=float(os.environ.get("WEB_ESPERA_SEGUNDOS", "20")))
+        await _asyncio.wait_for(mine.acquire(), timeout=wait)
     except _asyncio.TimeoutError:
-        return HTMLResponse("<!doctype html><meta charset='utf-8'><title>Carretos Studio</title>"
-                            "<p style='font-family:sans-serif;padding:24px'>O Carretos Studio está ocupado neste momento. "
-                            "Tente outra vez daqui a alguns segundos.</p>", status_code=503,
-                            headers={"Retry-After": "10"})
+        return _busy_page()
+    try:
+        await _asyncio.wait_for(sem.acquire(), timeout=wait)
+    except _asyncio.TimeoutError:
+        mine.release()
+        return _busy_page()
     try:
         return await call_next(request)
     finally:
         sem.release()
+        mine.release()
+
+
+def _busy_page():
+    return HTMLResponse("<!doctype html><meta charset='utf-8'><title>Carretos Studio</title>"
+                        "<p style='font-family:sans-serif;padding:24px'>O Carretos Studio está ocupado neste momento. "
+                        "Tente outra vez daqui a alguns segundos.</p>", status_code=503,
+                        headers={"Retry-After": "10"})
 
 
 def _forbidden(msg: str = "Não tens permissão para isto.") -> HTMLResponse:
