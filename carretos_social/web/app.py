@@ -2156,6 +2156,8 @@ def inbox_toggle(request: Request, acc_id: str, enabled: str = Form(""), private
     me = request.state.user
     if not me.is_admin:
         return _forbidden("O modo das respostas automáticas só é mudado por quem tem acesso total.")
+    if acc_id not in accounts():               # conta inexistente: 404 sem gravar nada
+        return _not_found_page(request, f"Conta desconhecida: {acc_id}.")
     before = inbox.account_settings(acc_id)
     fields = {"enabled": bool(enabled), "private": bool(private)}
     if modo in ("propor", "simples"):
