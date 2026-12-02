@@ -14,6 +14,7 @@ from ..config import ROOT
 STARTED_AT = datetime.now()          # quando este processo do dashboard arrancou
 LOG = "atualizacao.log"
 STATE = "atualizacao.json"
+AGENDADOR_WAIT = 30                 # segundos à espera do agendador reiniciado pelo atualizar.sh
 SERVER = "servidor.json"
 
 
@@ -57,9 +58,33 @@ def finish_update() -> None:
     if STARTED_AT <= datetime.fromisoformat(st["started"]):
         return
     log = (config.DATA_DIR / LOG).read_text(encoding="utf-8", errors="replace") if (config.DATA_DIR / LOG).exists() else ""
-    restart_agendador()                 # garante que o agendador também fica com o código novo
+    if not agendador_ja_atualizado(st["started"], wait=AGENDADOR_WAIT):
+        restart_agendador()             # garante que o agendador também fica com o código novo
     st.update(done=datetime.now().isoformat(timespec="seconds"), log_final=log[-12000:], after=git_rev())
     (config.DATA_DIR / STATE).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+
+
+def agendador_ja_atualizado(started_iso: str, wait: float = 0) -> bool:
+    """O agendador já arrancou depois de a atualização começar e com o código atual? (o atualizar.sh já o
+    reinicia; reiniciar outra vez no arranque do dashboard dava dois reinícios seguidos — 02/12/2026).
+    Espera até `wait` segundos: o agendador acabado de reiniciar pode ainda estar a arrancar."""
+    import time
+    end = time.time() + wait
+    while True:
+        if _agendador_tem(started_iso):
+            return True
+        if time.time() >= end:
+            return False
+        time.sleep(1)
+
+
+def _agendador_tem(started_iso: str) -> bool:
+    try:
+        est = json.loads((config.DATA_DIR / "agendador_estado.json").read_text(encoding="utf-8"))
+        return bool(est.get("rev")) and est.get("rev") == git_rev() and \
+            datetime.fromisoformat(est["started"]) >= datetime.fromisoformat(started_iso)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def update_running() -> bool:
