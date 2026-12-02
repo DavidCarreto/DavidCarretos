@@ -236,6 +236,35 @@ def recover_interrupted(conn) -> int:
     return len(rows)
 
 
+_INSTANCE: dict = {"fh": None}
+
+
+def hold_single_instance(wait_message_every: int = 60) -> None:
+    """Tranca data/agendador.lock enquanto este processo vive. Um 2.º agendador (ex.: `carretos run` à mão na
+    consola enquanto o serviço corre) fica à espera aqui, sem publicar nem responder nada, até o 1.º terminar."""
+    from . import config as _cfg
+    try:
+        import fcntl
+    except ImportError:
+        return
+    _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    fh = open(_cfg.DATA_DIR / "agendador.lock", "w")
+    waited = 0
+    while True:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if waited % wait_message_every == 0:
+                print("Já há outro agendador a correr: este fica à espera (não publica nem responde nada).",
+                      flush=True)
+            time.sleep(5)
+            waited += 5
+    fh.write(str(__import__("os").getpid()))
+    fh.flush()
+    _INSTANCE["fh"] = fh
+
+
 def run_forever(interval: int = 60, sync_every_hours: int = 6) -> None:
     from .analytics.analyzer import sync
 
@@ -245,6 +274,7 @@ def run_forever(interval: int = 60, sync_every_hours: int = 6) -> None:
         sys.stderr.reconfigure(line_buffering=True)
     except AttributeError:
         pass
+    hold_single_instance()                # só um agendador de cada vez (publicações, bot do Telegram, vigilância)
     print(f"Agendador ativo (verifica a cada {interval}s, versão {_code_rev() or '?'}). Ctrl+C para parar.")
     from .config import ROOT
     rev = _code_rev()

@@ -183,3 +183,19 @@ def test_no_systemexit_outside_cli():
                     (f.name, code.strip()) not in allowed:
                 bad.append(f"{f.relative_to(root)}:{n}: {code.strip()}")
     assert not bad, "SystemExit fora da linha de comando:\n" + "\n".join(bad)
+
+
+def test_only_one_scheduler_at_a_time(tmp_data):
+    import subprocess
+    import sys
+    from carretos_social import scheduler
+    scheduler._INSTANCE["fh"] = None
+    scheduler.hold_single_instance()
+    code = ("import carretos_social.config as c, pathlib, threading, time, sys; c.DATA_DIR = pathlib.Path(%r); "
+            "from carretos_social import scheduler as s; "
+            "t = threading.Thread(target=s.hold_single_instance, daemon=True); t.start(); t.join(3); "
+            "print('a espera' if t.is_alive() else 'entrou')" % str(tmp_data))
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30).stdout
+    assert "a espera" in out and "outro agendador" in out
+    scheduler._INSTANCE["fh"].close()
+    scheduler._INSTANCE["fh"] = None
