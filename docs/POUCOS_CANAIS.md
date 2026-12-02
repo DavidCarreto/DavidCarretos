@@ -49,7 +49,7 @@ IA falhar (créditos/expirada), aviso no Telegram uma vez por dia.
 ## Mensagem em 3 partes, personalizada (decisões do David, 02/12/2026)
 1. **Saudação + frase da IA:** «Olá <primeiro nome>» (sem nome, ou nome de empresa/Página → «Olá»).
    - 1.º contacto de sempre, ou passados **6 meses** (⚙ `POUCOS_CANAIS_MESES_BOAS_VINDAS`): boas-vindas —
-     Carretos Group: «bem-vindo/bem-vinda à Carretos Group, especialistas em Mercedes-Benz!» (o género pelo nome; o
+     Carretos Group: «bem-vindo/bem-vinda à Carretos Group, especialistas em Mercedes-Benz, AMG e Smart!» (o género pelo nome; o
      David aceita errar); AURON: «bem-vindo/bem-vinda à AURON, a plataforma tecnológica do ramo automóvel!»;
      Carreto Clips: «obrigado por acompanhar o Carreto Clips!».
    - Volta antes dos 6 meses: «que bom voltar a falar consigo!». Mensagens seguintes e reclamações: só «Olá <Nome>!». Em reclamações a IA **lamenta a situação e dá seguimento; nunca pede desculpa nem assume culpa** (decisão do David): uma frase com «desculpa», «erro nosso», etc. é recusada e sai o texto fixo; nos comentários vai para aprovação. A IA também **não promete ações** (nada de «pessoalmente», «garantimos», «vamos tratar», «vamos acompanhar», «vamos ver isso consigo»): só lamenta e encaminha (ex.: «Lamentamos a situação e, para vermos o seu caso, fale connosco pelo WhatsApp.»). Se a IA escrever uma dessas promessas, tenta uma vez de novo; se repetir, sai o texto fixo.

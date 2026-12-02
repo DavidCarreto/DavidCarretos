@@ -170,6 +170,30 @@ def clean_public(text: str) -> str:
     return re.sub(r"\s{2,}", " ", out)
 
 
+# comparações com a concorrência: continuam para aprovação (decisão do David, 02/12/2026)
+_COMPARISON = re.compile(r"\bmelhor\b|\bpior\b|mais barat|mais car[oa]|do que|que voc[êe]s|comparad|em vez de|"
+                         r"prefiro|preferi|lá é|l[áa] fazem|cobram", re.I)
+_SAFE_CATS = {"elogio", "emoji_positivo", "emoji_ambiguo", "neutro", "pergunta_simples", "duvida_tecnica",
+              "politica_pergunta", "incerto", "elogio_equipa"}
+
+
+def adjust_for_auto(res: dict, p: dict, text: str) -> None:
+    """Respostas FIXAS e seguras (agradecimento neutro, «Fazemos também Smart», «especializada em…», continuação) saem
+    sozinhas no modo «Responder sozinho ao simples»: a dúvida da IA não as trava. Continuam a pedir aprovação:
+    reclamações, críticas, insultos, temas sensíveis e comparações com a concorrência."""
+    from .poucos_canais import looks_like_complaint
+    if not p.get("fixed") or not p.get("public"):
+        return
+    cat = res.get("categoria") or "incerto"
+    if cat not in _SAFE_CATS or res.get("alert") or looks_like_complaint(text):
+        return
+    if COMPETITOR.search(text or "") and _COMPARISON.search(text or ""):
+        return
+    res["categoria"] = "neutro" if cat in ("incerto", "pergunta_simples", "duvida_tecnica", "politica_pergunta") else cat
+    res["confianca"] = "alta"
+    res["resposta_fixa"] = True
+
+
 def pc_brand(acc: Account) -> str:
     from .poucos_canais import brand
     return brand(acc)
@@ -285,7 +309,7 @@ def _plan(acc: Account, res: dict, *, text: str, author: str = "", private_today
     if brand_other and cat not in SENSITIVE_CATS:
         # outra marca, com ou sem pergunta, em todas as redes: só pública curta, sem privada nem contacto
         opts = SPECIALIZED_AURON if pc_brand(acc) == "AURON" else SPECIALIZED
-        out.update(kind="outra_marca", public=_pick(opts, name, at, avoid, rnd, li),
+        out.update(fixed=True, kind="outra_marca", public=_pick(opts, name, at, avoid, rnd, li),
                    private_why=f"outra marca ({brand_other}): só resposta pública, sem mensagem privada nem contacto")
         return out
     if cat in SENSITIVE_CATS:
@@ -295,24 +319,24 @@ def _plan(acc: Account, res: dict, *, text: str, author: str = "", private_today
         return out
     if not question:
         if continuation and thread_private:
-            out.update(kind="continuacao", public=_pick(PUBLIC_LIMIT[1:], name, at, avoid, rnd, li),
+            out.update(fixed=True, kind="continuacao", public=_pick(PUBLIC_LIMIT[1:], name, at, avoid, rnd, li),
                        private_why="continuação no mesmo fio, só informação: já houve mensagem privada")
         elif continuation and thread_number:
-            out.update(kind="continuacao", public=_pick(INFO_AFTER_NUMBER, name, at, avoid, rnd, li),
+            out.update(fixed=True, kind="continuacao", public=_pick(INFO_AFTER_NUMBER, name, at, avoid, rnd, li),
                        private_why="continuação no mesmo fio, só informação")
         elif is_smart(text) and not brand_other:
             # AURON: nunca os factos da Carretos («fazemos Smart») — só agradecimento
             opts = SPECIALIZED_AURON if pc_brand(acc) == "AURON" else SMART_THANKS
-            out.update(kind="agradecimento", public=_pick(opts, name, at, avoid, rnd, li),
+            out.update(fixed=True, kind="agradecimento", public=_pick(opts, name, at, avoid, rnd, li),
                        private_why="comentário sem pergunta sobre Smart: agradecimento (fazemos Smart)")
         elif cat in QUESTION_CATS or brand_other or cat in ("incerto",) or res.get("concorrencia") is True \
                 or COMPETITOR.search(text or ""):
-            out.update(kind="agradecimento", public=_pick(THANKS, name, at, avoid, rnd, li),
+            out.update(fixed=True, kind="agradecimento", public=_pick(THANKS, name, at, avoid, rnd, li),
                        private_why="comentário sem pergunta: só agradecimento neutro")
         else:
             body = clean_public(answer_from(acc, res.get("reply") or "", author))
             if not body or (PRAISE.search(body) and cat not in ("elogio", "elogio_equipa", "emoji_positivo", "humor")):
-                out.update(kind="agradecimento", public=_pick(THANKS, name, at, avoid, rnd, li),
+                out.update(fixed=True, kind="agradecimento", public=_pick(THANKS, name, at, avoid, rnd, li),
                            private_why="comentário sem pergunta: só agradecimento neutro")
             else:
                 out.update(kind="agradecimento", public=_join_public(at, name, body, number=False, linkedin=li),

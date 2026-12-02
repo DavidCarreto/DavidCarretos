@@ -587,7 +587,7 @@ def greeting(acc: Account, name: str, mode: str, urgent: bool = False) -> str:
         return f"{who}, obrigado por acompanhar o Carreto Clips!"
     if b == "AURON":
         return f"{who}, {welcome_word(name)} à AURON, a plataforma tecnológica do ramo automóvel!"
-    return f"{who}, {welcome_word(name)} à Carretos Group, especialistas em Mercedes-Benz!"
+    return f"{who}, {welcome_word(name)} à Carretos Group, especialistas em Mercedes-Benz, AMG e Smart!"
 
 
 def signature(acc: Account) -> str:

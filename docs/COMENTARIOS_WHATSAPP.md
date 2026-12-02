@@ -27,6 +27,12 @@ diga que sim).
 **Palavras:** «peças de qualidade original» (nunca «peças originais»); nos limites, sempre «ou» («mais de 15 anos ou mais
 de 400.000 km»). Corrigido em tudo o que sai.
 
+**Respostas fixas saem sozinhas** (modo «Responder sozinho ao simples»), mesmo com a IA na dúvida: agradecimento neutro,
+«Fazemos também Smart…», «especializada em Mercedes-Benz, AMG e Smart», continuações. Continuam para aprovação:
+reclamações, críticas, insultos, temas sensíveis e comparações com a concorrência.
+
+**Boas-vindas (Carretos Group):** «…especialistas em Mercedes-Benz, AMG e Smart!».
+
 **Regras sempre aplicadas:**
 - Nenhuma resposta pública leva um link, nem as palavras «assistente», «agente», «bot», «automático», «24 horas»,
   «24/7» ou «a qualquer hora». Há uma última proteção no envio.

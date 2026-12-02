@@ -173,7 +173,7 @@ def test_smart_question_like_mercedes(env):
     _public_clean(pub)
     assert "privada" in pub and "Sim, também trabalhamos em Smart, com peças de qualidade original." in priv
     assert "peças originais" not in priv
-    assert "https://wa.me/message/DZWX5EZATYSWF1" in priv and "especialistas em Mercedes-Benz" in priv   # boas-vindas iguais
+    assert "https://wa.me/message/DZWX5EZATYSWF1" in priv and "especialistas em Mercedes-Benz, AMG e Smart!" in priv
     assert "confirmamos consigo" not in priv
 
 
@@ -407,3 +407,48 @@ def test_knowledge_limits_or_and_parts():
     from carretos_social import poucos_canais as pc
     assert pc.fix_wording("peças originais; mais de 15 anos e mais de 400.000 km") == \
         "peças de qualidade original; mais de 15 anos ou mais de 400.000 km"
+
+
+def test_fixed_safe_replies_go_alone_even_if_ai_unsure(env, monkeypatch):
+    """«Já tenho há 6 anos marca MAHLE.» e «…Smart 453…» saem sozinhos no modo simples, mesmo com a IA na dúvida."""
+    sent, private, tg = env
+    from carretos_social import inbox
+    from carretos_social.config import accounts
+    unsure = {"Já tenho há 6 anos marca MAHLE.": {"intent": "outro", "categoria": "incerto", "confianca": "baixa",
+                                                  "pergunta": False, "reply": "A MAHLE é boa."},
+              "Na próxima revisão do Smart 453 vamos experimentar essa máquina": {
+                  "intent": "pergunta", "categoria": "pergunta_simples", "confianca": "baixa", "pergunta": True,
+                  "reply": "Esperamos por si!"},
+              "O serviço foi péssimo, nunca mais": {"intent": "reclamacao", "categoria": "reclamacao", "confianca": "alta",
+                                                    "pergunta": False, "alert": True, "reply": "Lamentamos a situação."},
+              "A MAHLE da outra oficina é melhor do que a vossa": {"intent": "outro", "categoria": "incerto",
+                                                                   "confianca": "baixa", "pergunta": False,
+                                                                   "reply": "Obrigado."}}
+    monkeypatch.setattr("carretos_social.content.ai.inbox_reply", lambda acc, kind, text, *a, **k: dict(unsure[text]))
+    a = _comment("fb_carretosgroup", "facebook", "Já tenho há 6 anos marca MAHLE.")
+    assert _row(a)["status"] == "respondido" and "experiência" in sent[-1][1] and not private
+    b = _comment("fb_carretosgroup", "facebook", "Na próxima revisão do Smart 453 vamos experimentar essa máquina",
+                 context="POST_9")
+    assert _row(b)["status"] == "respondido" and "Smart" in sent[-1][1] and not private
+    n = len(sent)
+    c = _comment("fb_carretosgroup", "facebook", "O serviço foi péssimo, nunca mais", context="POST_8")
+    assert _row(c)["status"] == "proposta" and len(sent) == n
+    assert any("⚠️" in t and "péssimo" in t for t in tg)                       # alerta no Telegram
+    d = _comment("fb_carretosgroup", "facebook", "A MAHLE da outra oficina é melhor do que a vossa", context="POST_7")
+    assert _row(d)["status"] == "proposta" and len(sent) == n                  # comparação com a concorrência
+    # simulador: «🤖 sai sozinho»
+    s1 = inbox.simulate(accounts()["fb_carretosgroup"], "comment", "Já tenho há 6 anos marca MAHLE.", "João Silva", "normal", 0)
+    assert s1["action"].startswith("🤖 sai sozinho") and not s1["private_reply"]
+    s2 = inbox.simulate(accounts()["fb_carretosgroup"], "comment",
+                        "Na próxima revisão do Smart 453 vamos experimentar essa máquina", "João Silva", "normal", 0)
+    assert s2["action"].startswith("🤖 sai sozinho") and "Smart" in s2["reply"] and not s2["private_reply"]
+    s3 = inbox.simulate(accounts()["fb_carretosgroup"], "comment", "O serviço foi péssimo, nunca mais", "João Silva", "normal", 0)
+    assert s3["action"].startswith("✋")
+
+
+def test_welcome_mentions_amg_and_smart():
+    from carretos_social import poucos_canais as pc
+    from carretos_social.config import accounts
+    for acc_id in ("fb_carretosgroup", "ig_carretosgroup", "li_carretosgroup", "yt_carretosgroup"):
+        assert pc.greeting(accounts()[acc_id], "João", "novo") == \
+            "Olá João, bem-vindo à Carretos Group, especialistas em Mercedes-Benz, AMG e Smart!"

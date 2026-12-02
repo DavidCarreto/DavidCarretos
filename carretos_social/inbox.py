@@ -725,9 +725,7 @@ def _apply_comment_plan(acc: Account, row, res: dict) -> dict:
         plan = cr.plan_for_row(conn, acc, row, res, avoid=avoid)
     res["reply"], res["private_reply"], res["reply_fallback"] = plan["public"], plan["private"], plan["fallback"]
     res["regra_comentario"], res["private_why"] = plan["kind"], plan["private_why"]
-    if plan["kind"] == "continuacao" and res.get("categoria") in ("incerto", "neutro", "elogio", "pergunta_simples",
-                                                                  "duvida_tecnica"):
-        res["categoria"], res["confianca"] = "neutro", "alta"     # «é 7G» depois da nossa resposta: responde também
+    cr.adjust_for_auto(res, plan, row["text"] or "")      # respostas fixas e seguras saem sozinhas (ex.: «é 7G»)
     res["repetida"] = bool(plan["public"]) and any(_norm(plan["public"]) == _norm(a) for a in avoid)
     return plan
 
@@ -2004,9 +2002,7 @@ def _simulate_comment_rule(acc: Account, res: dict, text: str, author: str, situ
     p = cr.plan(acc, res, **kw)
     out = {**res, "reply": p["public"], "private_reply": p["private"], "private_why": p["private_why"],
            "regra_comentario": p["kind"], "outra_marca": p["other_brand"]}
-    if p["kind"] == "continuacao" and out.get("categoria") in ("incerto", "neutro", "elogio", "pergunta_simples",
-                                                               "duvida_tecnica"):
-        out["categoria"], out["confianca"] = "neutro", "alta"
+    cr.adjust_for_auto(out, p, text)
     action, why = autoreply.decide(acc, "comment", out)
     label = {"auto": "🤖 sai sozinho (no modo «Responder sozinho ao simples»)", "aprovacao": "✋ espera pela aprovação",
              "registar": "📝 só regista"}[action]

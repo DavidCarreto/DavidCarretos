@@ -51,7 +51,7 @@ def test_messenger_first_photo_second_and_instagram(rule):
     a = _item("fb_carretosgroup", "facebook", "message", "Bom dia, quanto custa a revisão?", author_id="p1")
     r = _row(a)
     assert r["status"] == "respondido" and r["category"] == "primeira_mensagem" and r["approved_via"] == "ia"
-    assert sent[-1][2] == ("Olá Eurico, bem-vindo à Carretos Group, especialistas em Mercedes-Benz! Percebemos o seu pedido, "
+    assert sent[-1][2] == ("Olá Eurico, bem-vindo à Carretos Group, especialistas em Mercedes-Benz, AMG e Smart! Percebemos o seu pedido, "
                            "vemos isso com os dados do seu carro.\nFale connosco no WhatsApp 211 45 46 46, tem resposta "
                            "na hora 👉 https://wa.me/message/DZWX5EZATYSWF1\nEquipa Carretos Group")
     # 2.ª mensagem da mesma pessoa: a IA encaminha para o WhatsApp (02/12/2026)
