@@ -25,13 +25,16 @@ def _ai(text):
                 "outra_marca": "BMW", "reply": "Sim, fazemos a revisão do seu BMW!", "lang": "pt"}
     if "smart fortwo" in t:
         return {"intent": "pergunta", "categoria": "pergunta_simples", "confianca": "alta", "pergunta": True,
-                "outra_marca": "Smart", "reply": "Sim, também trabalhamos em Smart.", "lang": "pt"}
+                "outra_marca": "Smart", "reply": "Sim, também trabalhamos em Smart, com peças originais.", "lang": "pt"}
+    if "audi" in t:
+        return {"intent": "pergunta", "categoria": "pergunta_simples", "confianca": "alta", "pergunta": True,
+                "outra_marca": "Audi", "reply": "Não fazemos Audi.", "lang": "pt"}
     if t.strip() == "é 7g":
         return {"intent": "outro", "categoria": "incerto", "confianca": "baixa", "pergunta": False,
                 "reply": "Obrigado pela informação.", "lang": "pt"}
-    if "smart" in t:
-        return {"intent": "outro", "categoria": "neutro", "confianca": "alta", "pergunta": False, "outra_marca": "Smart",
-                "reply": "A máquina é top, esperamos por si!", "lang": "pt"}
+    if "smart" in t:          # a IA às vezes diz que é pergunta (visto no servidor a 02/12/2026)
+        return {"intent": "pergunta", "categoria": "pergunta_simples", "confianca": "alta", "pergunta": True,
+                "outra_marca": "Smart", "reply": "A máquina é top, esperamos por si!", "lang": "pt"}
     return {"intent": "elogio", "categoria": "elogio", "confianca": "alta", "pergunta": False,
             "reply": "Obrigado pelo comentário!", "lang": "pt"}
 
@@ -168,23 +171,50 @@ def test_smart_question_like_mercedes(env):
     _comment("fb_carretosgroup", "facebook", "Fazem revisão ao Smart fortwo?")
     pub, priv = sent[-1][1], private[-1][1]
     _public_clean(pub)
-    assert "privada" in pub and "Sim, também trabalhamos em Smart." in priv
+    assert "privada" in pub and "Sim, também trabalhamos em Smart, com peças de qualidade original." in priv
+    assert "peças originais" not in priv
     assert "https://wa.me/message/DZWX5EZATYSWF1" in priv and "especialistas em Mercedes-Benz" in priv   # boas-vindas iguais
     assert "confirmamos consigo" not in priv
 
 
-def test_other_brand_question_no_service_promise(env):
+def test_other_brand_only_public_no_contact(env):
     sent, private, tg = env
-    _comment("fb_carretosgroup", "facebook", "Fazem revisão a um BMW?")
-    pub, priv = sent[-1][1], private[-1][1]
-    _public_clean(pub)
-    assert "fazemos" not in pub.lower() and "fazemos" not in priv.lower()
-    assert "BMW" in priv and "confirmamos" in priv
     from carretos_social import comment_rule as cr
     from carretos_social.config import accounts
-    q = cr.plan(accounts()["ig_carretosgroup"], _ai("Fazem revisão a um BMW?"), text="Fazem revisão a um BMW?", author="rui_l")
-    assert "fazemos" not in q["public"].lower() and q["public"].endswith("Fale connosco no WhatsApp 211 45 46 46.")
+    a = _comment("fb_carretosgroup", "facebook", "Fazem revisão a um BMW?")
+    pub = sent[-1][1]
+    _public_clean(pub)
+    assert "especializada em Mercedes-Benz, AMG e Smart" in pub and "João" in pub
+    assert not private and "211" not in pub and not re.search(r"não fazemos|não trabalhamos|whatsapp|contact", pub, re.I)
+    assert not _row(a)["private_reply"]
+    with __import__("carretos_social.db", fromlist=["connect"]).connect() as conn:
+        assert cr.private_count_today(conn, "fb_carretosgroup", "joao") == 0            # não conta para as 5
+    for acc_id, author in (("ig_carretosgroup", "rui_l"), ("li_carretosgroup", "Rui Lopes"), ("yt_carretosgroup", "@rui"),
+                           ("tt_carretosgroup", "rui_l")):
+        for t in ("Fazem revisão a um BMW?", "Tenho um Audi A4 de 2019"):
+            q = cr.plan(accounts()[acc_id], _ai(t), text=t, author=author)
+            assert "especializada em Mercedes-Benz, AMG e Smart" in q["public"] and not q["private"], q
+            assert "211" not in q["public"] and "Olá!" not in q["public"].split(" ", 1)[-1][:5]
+            _public_clean(q["public"])
     assert cr.other_brand("Fazem revisão ao Smart fortwo?", "Smart") == ""
+    assert cr.other_brand("O meu C63 AMG precisa de revisão", "AMG") == ""
+
+
+def test_other_brand_private_message_without_whatsapp(env, monkeypatch):
+    sent, private, tg = env
+    from carretos_social import inbox, poucos_canais as pc
+    pc.set_enabled(True, by="teste")
+    monkeypatch.setattr(inbox, "sender_name", lambda acc, sid: "João Silva")
+    m = inbox.receive_items([{"account_id": "fb_carretosgroup", "network": "facebook", "kind": "message",
+                              "external_id": "m-audi", "author_id": "PS-9", "author": "João Silva",
+                              "text": "Fazem revisão a um Audi A4?", "context": "", "own": "PAGE"}], background=False)[0]
+    r = _row(m)
+    assert r["status"] == "respondido"
+    assert r["reply"] == "Olá João! A Carretos é especializada em Mercedes-Benz, AMG e Smart 🙂\nEquipa Carretos Group"
+    assert "wa.me" not in r["reply"] and "211" not in r["reply"]
+    from carretos_social.config import accounts
+    f = pc.compose_followup(accounts()["fb_carretosgroup"], "E um BMW X5?", "João Silva", [])
+    assert f["via"] == "outra_marca" and "wa.me" not in f["reply"]
 
 
 def test_linkedin_public_starts_with_name():
@@ -349,8 +379,31 @@ def test_knowledge_smart_policy_updated():
         knowledge._set_setting(conn, "fact_fixes_done", [])
         knowledge.apply_fact_fixes(conn)
         t = conn.execute("SELECT text FROM knowledge WHERE base_key='g-politica-aceitacao'").fetchone()[0]
-    assert "Mercedes-Benz e em Smart" in t and "15 anos" in t and "400.000 km" in t
+    assert "Mercedes-Benz, AMG e Smart" in t and "15 anos" in t and "400.000 km" in t
     facts = " ".join(verified_facts("geral"))
     assert "Smart" in facts and "só trabalha em Mercedes" not in facts
     from carretos_social import poucos_canais as pc
     assert "Smart" in pc.DEFAULT_AI_INSTRUCTIONS and "concorrência" in pc.DEFAULT_AI_INSTRUCTIONS
+    assert "OU mais de 400.000 km" in pc.DEFAULT_AI_INSTRUCTIONS and "peças de qualidade original" in pc.DEFAULT_AI_INSTRUCTIONS
+
+
+def test_knowledge_limits_or_and_parts():
+    from carretos_social import knowledge
+    from carretos_social.db import connect
+    with connect() as conn:
+        knowledge.ensure_seeded(conn)
+        for key, old in (("g-limites", "A Carretos Group não aceita viaturas com mais de 15 anos e mais de 400.000 km."),
+                         ("g-pecas-originais", "As oficinas usam peças originais Mercedes-Benz.")):
+            if not conn.execute("SELECT 1 FROM knowledge WHERE base_key=?", (key,)).fetchone():
+                knowledge.apply_auto_items(conn)
+            conn.execute("UPDATE knowledge SET text=? WHERE base_key=?", (old, key))
+        knowledge._set_setting(conn, "fact_fixes_done", [])
+        knowledge.apply_fact_fixes(conn)
+        lim = conn.execute("SELECT text FROM knowledge WHERE base_key='g-limites'").fetchone()[0]
+        pec = conn.execute("SELECT text FROM knowledge WHERE base_key='g-pecas-originais'").fetchone()[0]
+    assert lim == ("A Carretos Group não aceita viaturas (Mercedes-Benz, AMG e Smart) com mais de 15 anos ou mais de "
+                   "400.000 km (basta uma das condições).")
+    assert pec == "As oficinas usam peças de qualidade original."
+    from carretos_social import poucos_canais as pc
+    assert pc.fix_wording("peças originais; mais de 15 anos e mais de 400.000 km") == \
+        "peças de qualidade original; mais de 15 anos ou mais de 400.000 km"

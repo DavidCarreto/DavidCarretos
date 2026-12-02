@@ -526,7 +526,8 @@ def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str
         res["reply"] = FALLBACK["comment" if kind == "comment" else "message"].format(wa=wa)
         res["categoria"] = cat = cat if cat != "incerto" else "incerto"
         res["confianca"] = "baixa"                    # resposta-padrão: nunca sai sozinha num comentário
-    txt = sanitize(acc.id, (res.get("reply") or "").strip())
+    from .poucos_canais import fix_wording
+    txt = fix_wording(sanitize(acc.id, (res.get("reply") or "").strip()))
     res["reply"] = "" if "[PREENCHER" in txt else txt
     res["private_reply"] = ""
     wants_wa = (cat in WITH_WHATSAPP and not (personal and cat in ("reclamacao", "garantia_legal"))) or \
@@ -735,9 +736,9 @@ def _send_private(acc: Account, row, text: str) -> str:
     """Private Reply da Meta (1 por comentário, até 7 dias). Devolve o id da pessoa no Messenger (recipient_id)."""
     from .http import request
     from .meta_connect import graph
-    from .poucos_canais import fix_links
+    from .poucos_canais import fix_links, fix_wording
     r = request("POST", f"{graph()}/me/messages", json={
-        "recipient": {"comment_id": row["external_id"]}, "message": {"text": fix_links(acc, text, "message")}},
+        "recipient": {"comment_id": row["external_id"]}, "message": {"text": fix_wording(fix_links(acc, text, "message"))}},
         params={"access_token": acc.secret("access_token_env")})
     try:
         return str((r.json() or {}).get("recipient_id") or "")
@@ -823,7 +824,8 @@ def _process_dm_rule(acc: Account, row, item_id: int, first: bool) -> str:
             if res.get("ai_error") and pc.ai_key_problem(res["ai_error"]):
                 pc.notify_ai_key_problem(res["ai_error"])
             text = res["reply"]
-            label = {"ia": "personalizada pela IA", "simples": "saudação simples", "fixa": "resposta fixa"}[res["via"]]
+            label = {"ia": "personalizada pela IA", "simples": "saudação simples", "fixa": "resposta fixa",
+                     "outra_marca": "outra marca: só «especializada em Mercedes-Benz, AMG e Smart», sem WhatsApp"}[res["via"]]
             try:
                 rid = _send(acc, row, {"reply": text})
                 status = "respondido"
@@ -909,7 +911,8 @@ def _process_dm_followup(acc: Account, row, item_id: int) -> str:
     if res.get("ai_error") and pc.ai_key_problem(res["ai_error"]):
         pc.notify_ai_key_problem(res["ai_error"])
     n = used + 1
-    note = (f"resposta da IA {n}/{pc.AI_MAX_PER_WINDOW} nesta janela" if res["via"] == "ia"
+    note = ("outra marca: só «especializada em Mercedes-Benz, AMG e Smart», sem WhatsApp" if res["via"] == "outra_marca"
+            else f"resposta da IA {n}/{pc.AI_MAX_PER_WINDOW} nesta janela" if res["via"] == "ia"
             else f"lembrete fixo {n}/{pc.AI_MAX_PER_WINDOW} nesta janela ({res['why']})")
     try:
         rid = _send(acc, row, {"reply": res["reply"]})
@@ -1187,9 +1190,9 @@ def ignore(item_id: int) -> None:
 def _send(acc: Account, row, res: dict) -> str:
     """Publica a resposta. Devolve o id da resposta publicada ("" se a rede não o der).
     Última proteção: nenhum link longo do WhatsApp sai (troca pelo link curto da conta e rede)."""
-    from .poucos_canais import fix_links
-    res = {**res, "reply": fix_links(acc, res.get("reply") or "", row["kind"]),
-           "private_reply": fix_links(acc, res.get("private_reply") or "", "message")}
+    from .poucos_canais import fix_links, fix_wording
+    res = {**res, "reply": fix_wording(fix_links(acc, res.get("reply") or "", row["kind"])),
+           "private_reply": fix_wording(fix_links(acc, res.get("private_reply") or "", "message"))}
     if acc.platform.startswith("linkedin"):
         from .linkedin_inbox import reply as li_reply
         ctx = row["context"] or ""
@@ -1952,7 +1955,7 @@ def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str
             mode = "volta" if situacao == "repetir" else "novo"
             res = pc.compose_first(acc, text, author, mode)
             label = {"ia": "📲 1.ª mensagem personalizada pela IA", "simples": "📲 1.ª mensagem (saudação simples)",
-                     "fixa": "📲 resposta fixa"}[res["via"]]
+                     "fixa": "📲 resposta fixa", "outra_marca": "📲 outra marca (sem WhatsApp)"}[res["via"]]
             return {**base, "categoria": "primeira_mensagem", "reply": res["reply"], "alert": res.get("urgente"),
                     "action": label + " · sem aprovação · " + ("aviso no Telegram COM som (reclamação/urgência)"
                                                                if res.get("urgente") else "aviso no Telegram sem som"),
@@ -1970,7 +1973,8 @@ def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str
                     "why": f"já houve {pc.AI_MAX_PER_WINDOW} respostas da IA nesta janela de {pc.repeat_label()}: resposta humana"}
         res = pc.compose_followup(acc, text, author, [])
         return {**base, "categoria": "seguinte_ia", "reply": res["reply"], "alert": res.get("urgente"),
-                "action": ("💬 resposta da IA" if res["via"] == "ia" else "💬 lembrete fixo") +
+                "action": ("💬 resposta da IA" if res["via"] == "ia" else "💬 outra marca (sem WhatsApp)"
+                           if res["via"] == "outra_marca" else "💬 lembrete fixo") +
                           f" ({n - 1}/{pc.AI_MAX_PER_WINDOW} nesta janela)" + (" · aviso com som (reclamação/urgência)"
                                                                                if res.get("urgente") else " · aviso sem som"),
                 "why": res["why"] or f"{n}.ª mensagem em menos de {pc.repeat_label()}: a IA encaminha para o WhatsApp"}

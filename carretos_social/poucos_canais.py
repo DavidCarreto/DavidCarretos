@@ -390,8 +390,9 @@ DEFAULT_AI_INSTRUCTIONS = (
     "e que, pelo WhatsApp, vemos isso com os dados dele. NUNCA dês preços, prazos, quilometragens, diagnósticos, moradas nem "
     "promessas; sobre garantia nunca digas sim ou não.\n"
     "Só podes afirmar factos da lista de FACTOS CONFIRMADOS (ex.: onde são as oficinas).\n"
-    "Trabalhamos em Mercedes-Benz e também em Smart (mesma regra de aceitação: até 15 anos e 400.000 km); só fales de "
-    "Smart se o cliente falar de Smart. Outras marcas: não prometas serviço.\n"
+    "Trabalhamos em Mercedes-Benz, AMG e Smart (aceitamos viaturas até 15 anos e até 400.000 km; não aceitamos se tiver "
+    "mais de 15 anos OU mais de 400.000 km: basta uma das condições); só fales de Smart se o cliente falar de Smart.\n"
+    "Peças: diz sempre «peças de qualidade original», nunca «peças originais».\n"
     "Nunca elogies nem comentes a qualidade de marcas, produtos ou oficinas da concorrência.\n"
     "Reclamação ou urgência: só lamenta a situação e encaminha para o WhatsApp (ex.: «Lamentamos a situação e, para "
     "vermos o seu caso, fale connosco pelo WhatsApp.»), sem comprometer prazos nem ações: nada de «pessoalmente», "
@@ -668,12 +669,43 @@ def _ai_line(acc: Account, text: str, previous: list[str]) -> dict:
 
 def _assemble(acc: Account, head: str, line: str) -> str:
     first = f"{head} {line}".strip() if line else head
-    return f"{first}\n{wa_line(acc)}\n{signature(acc)}"
+    return fix_wording(f"{first}\n{wa_line(acc)}\n{signature(acc)}")
+
+
+# palavras certas em tudo o que sai (decisão do David, 02/12/2026)
+_WORDING = ((re.compile(r"\bpeças originais\b", re.I), "peças de qualidade original"),
+            (re.compile(r"\bpeças de origem\b", re.I), "peças de qualidade original"),
+            (re.compile(r"\bpeças genuínas\b", re.I), "peças de qualidade original"),
+            (re.compile(r"(mais de 15 anos) e (mais de 400[.\s]?000 ?km)", re.I), r"\1 ou \2"))
+
+
+def fix_wording(text: str) -> str:
+    for rx, new in _WORDING:
+        text = rx.sub(new, text or "")
+    return text
+
+
+SPECIALIZED_DM = "A Carretos é especializada em Mercedes-Benz, AMG e Smart 🙂"
+
+
+def other_brand_dm(acc: Account, text: str, author: str) -> dict | None:
+    """Mensagem privada a perguntar por outra marca (não Mercedes-Benz, AMG nem Smart): só «A Carretos é especializada
+    em Mercedes-Benz, AMG e Smart 🙂», sem a linha do WhatsApp nem link (decisão do David, 02/12/2026)."""
+    from .comment_rule import other_brand
+    b = other_brand(text)
+    if not b or brand(acc) == "AURON":
+        return None
+    name = customer_name(author)
+    return {"reply": f"{'Olá ' + name if name else 'Olá'}! {SPECIALIZED_DM}\n{signature(acc)}", "via": "outra_marca",
+            "why": f"outra marca ({b}): sem WhatsApp nem link", "urgente": False, "ai_error": "", "outra_marca": b}
 
 
 def compose_first(acc: Account, text: str, author: str, mode: str) -> dict:
     """1.ª mensagem (Messenger): {reply, via: ia|simples|fixa, why, urgente, ai_error}. Sem pergunta (só «olá», foto,
     autocolante): saudação + «Obrigado pela mensagem 🙂». Se a IA falhar → a resposta fixa de sempre."""
+    ob = other_brand_dm(acc, text, author)
+    if ob:
+        return ob
     name = customer_name(author)
     if is_trivial(text) or empty_text(re.sub(r"\b(ol[áa]|bom dia|boa tarde|boa noite|boas)\b", "", text or "", flags=re.I)):
         return {"reply": _assemble(acc, greeting(acc, name, mode), "Obrigado pela mensagem 🙂"), "via": "simples",
@@ -687,6 +719,9 @@ def compose_first(acc: Account, text: str, author: str, mode: str) -> dict:
 
 def compose_followup(acc: Account, text: str, author: str, previous: list[str]) -> dict:
     """Mensagem seguinte: «Olá <Nome>!» + frase da IA + WhatsApp + assinatura. Se a IA falhar → lembrete fixo."""
+    ob = other_brand_dm(acc, text, author)
+    if ob:
+        return ob
     r = _ai_line(acc, text, previous)
     if not r["line"]:
         return {"reply": reminder_text(acc), "via": "lembrete", "why": r["why"], "urgente": r["urgente"], "ai_error": r["error"]}

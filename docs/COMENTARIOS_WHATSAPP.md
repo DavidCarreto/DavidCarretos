@@ -13,13 +13,19 @@ LinkedIn, YouTube e TikTok). As contas pessoais do David ficam como estavam. O c
 | Sem pergunta (opinião, experiência, elogio) | só agradecimento curto | nenhuma |
 | Continuação no mesmo fio, só informação | «Obrigado, <nome>! Respondemos-lhe por mensagem privada 🙂» | nenhuma |
 | Continuação com uma pergunta nova | como uma pergunta | nova privada (conta para o travão) |
-| Smart com pergunta | como Mercedes-Benz | como Mercedes-Benz (a Carretos também faz Smart, mesma regra: 15 anos / 400.000 km) |
-| Smart sem pergunta | «Obrigado, <nome>! Fazemos também Smart, fale connosco quando quiser 🙂» | nenhuma |
-| Outra marca (ex.: BMW) | educada, sem prometer serviço | se for pergunta: «confirmamos consigo no WhatsApp» |
+| Smart com pergunta | como Mercedes-Benz | como Mercedes-Benz (a Carretos faz Mercedes-Benz, AMG e Smart: até 15 anos e até 400.000 km; não aceita com mais de 15 anos OU mais de 400.000 km) |
+| Smart sem pergunta | «Obrigado, <nome>! Fazemos também Smart, fale connosco quando quiser 🙂» (sem link nem número) | nenhuma |
+| Outra marca (BMW, Audi, VW…), com ou sem pergunta, em todas as redes | só «A Carretos é especializada em Mercedes-Benz, AMG e Smart 🙂» (variações), sem número, sem link, sem «não fazemos» | nenhuma (não conta para as 5); nas mensagens privadas, a mesma frase sem a linha do WhatsApp |
 | Concorrência (ex.: MAHLE, outra máquina, outra oficina) | só «Obrigado por partilhar a sua experiência, <nome>! 🙂» (variações), nunca elogio nem comentário à qualidade | nenhuma |
 | Reclamação / tema sensível | para aprovação, com o número | nenhuma |
 
 **LinkedIn:** a resposta pública começa sempre por «Olá <nome>!» (ou «Olá!» se a API não der o nome).
+
+**Pergunta ou não:** sem «?» nem palavras de pergunta ou de interesse no texto, nunca é pergunta (mesmo que a IA
+diga que sim).
+
+**Palavras:** «peças de qualidade original» (nunca «peças originais»); nos limites, sempre «ou» («mais de 15 anos ou mais
+de 400.000 km»). Corrigido em tudo o que sai.
 
 **Regras sempre aplicadas:**
 - Nenhuma resposta pública leva um link, nem as palavras «assistente», «agente», «bot», «automático», «24 horas»,

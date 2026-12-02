@@ -14,9 +14,9 @@ sem o mostrar aos concorrentes (decisão do David, 02/12/2026).
 3. Sem pergunta (opinião, experiência, elogio): só agradecimento público curto.
 5. Continuação no mesmo fio: pergunta nova → nova privada; só informação e já houve privada → «Respondemos-lhe por
    mensagem privada 🙂».
-6. Marcas aceites: Mercedes-Benz e Smart (mesma regra: até 15 anos e 400.000 km; decisão do David, 02/12/2026).
-   Smart com pergunta → como Mercedes; sem pergunta → «Fazemos também Smart…». Outras marcas (ex.: BMW): sem prometer
-   serviço; se for pergunta, confirmamos no WhatsApp.
+6. Marcas aceites: Mercedes-Benz, AMG e Smart (mesma regra: até 15 anos e até 400.000 km; decisão do David, 02/12/2026).
+   Smart com pergunta → como Mercedes; sem pergunta → «Fazemos também Smart…». Outras marcas (ex.: BMW), com ou sem
+   pergunta: só pública curta «A Carretos é especializada em Mercedes-Benz, AMG e Smart», sem privada nem contacto.
    Concorrência (MAHLE, outras máquinas, outras oficinas): nunca elogiar nem comentar a qualidade, só agradecimento
    neutro («Obrigado por partilhar a sua experiência…»).
 7. Reclamações e temas sensíveis: continuam para aprovação (pública com o número, sem link).
@@ -70,7 +70,17 @@ SECOND_WA = ("WhatsApp {numero}, resposta na hora 👉 {link}", "Fale connosco n
 _OTHER_BRANDS = ("bmw", "audi", "volkswagen", "vw", "renault", "peugeot", "citroën", "citroen", "seat", "toyota",
                  "opel", "ford", "fiat", "nissan", "kia", "hyundai", "volvo", "porsche", "skoda", "škoda", "tesla", "mini",
                  "dacia", "honda", "mazda", "jeep", "land rover", "range rover", "lexus", "alfa romeo", "mitsubishi",
-                 "suzuki", "jaguar", "cupra", "ds", "chevrolet", "dodge", "iveco", "man", "scania", "daf")
+                 "suzuki", "jaguar", "cupra", "chevrolet", "dodge", "iveco", "scania", "daf", "subaru", "lancia",
+                 "chrysler", "saab", "rover", "infiniti", "maserati", "ferrari", "lamborghini", "bentley", "byd", "mg",
+                 "polestar", "ssangyong", "isuzu", "abarth")
+# outras marcas (nada de Mercedes-Benz, AMG nem Smart): só pública curta e educada, SEM contacto (decisão do David,
+# 02/12/2026): nunca «não fazemos»/«não trabalhamos com»
+SPECIALIZED = ("Olá {nome}! A Carretos é especializada em Mercedes-Benz, AMG e Smart 🙂",
+               "Obrigado pelo comentário, {nome}! A Carretos é especializada em Mercedes-Benz, AMG e Smart 🙂",
+               "{nome}, a Carretos é especializada em Mercedes-Benz, AMG e Smart 🙂")
+SPECIALIZED_AURON = ("Obrigado pelo comentário, {nome}! 🙂", "Olá {nome}! Obrigado pela mensagem 🙂")
+_INTEREST_RE = re.compile(r"\bpreciso\b|\bgostaria\b|\bqueria\b|\bquero\b|\binteress|\bmarcar\b|\bme ajud|\bajuda\b|"
+                          r"\bliguem\b|\bcontact", re.I)
 _QUESTION_RE = re.compile(r"\?|\bquanto\b|\bpre[çc]o|\bcusta|or[çc]amento|\bmarca[rç]|\bmarcação|\bfazem\b|\bfaz\b|"
                           r"\bt[êe]m\b|\bintervalo|de quantos em quantos|com quantos|\bavaria|\bdiagn[óo]stic|"
                           r"\bhor[áa]rio|\bonde ficam|\bmorada|\bconseguem|\bpodem\b|\bposso\b|\bgostava de saber|"
@@ -140,7 +150,8 @@ def _pick(options, name: str, at: str, avoid=(), rnd=None, linkedin: bool = Fals
     choices = [o for o in options if _norm(make(o)) not in {_norm(a) for a in avoid}] or list(options)
     text = make(rnd.choice(choices))
     if at:
-        text = f"{at} {text}"
+        text = re.sub(r"^Olá!\s*", "", text)
+        text = f"{at} {text[:1].upper() + text[1:]}"
     return text
 
 
@@ -157,6 +168,11 @@ def clean_public(text: str) -> str:
     out = re.sub(r"\s+([.,!?])", r"\1", out)
     out = re.sub(r"[:\-–—]\s*$", "", out.strip()).strip()
     return re.sub(r"\s{2,}", " ", out)
+
+
+def pc_brand(acc: Account) -> str:
+    from .poucos_canais import brand
+    return brand(acc)
 
 
 def public_ok(text: str) -> bool:
@@ -185,21 +201,27 @@ def is_smart(text: str) -> bool:
 def other_brand(text: str, ai_value: str = "") -> str:
     """Marca de carro que não é Mercedes-Benz nem Smart (ex.: BMW), dita pela IA ou encontrada no texto."""
     v = (ai_value or "").strip()
-    if v and "mercedes" not in v.lower() and not is_smart(v):
-        return v
     low = f" {(text or '').lower()} "
-    if "mercedes" in low or "classe " in low:
+    if "mercedes" in low or "classe " in low or re.search(r"\bamg\b|\bmerc\b|\bbenz\b", low) or is_smart(low):
         return ""
+    if v and not re.search(r"mercedes|\bamg\b|\bbenz\b", v, re.I) and not is_smart(v):
+        return v
     for b in _OTHER_BRANDS:
         if re.search(rf"(?<![\w-]){re.escape(b)}(?![\w-])", low):
             return b.upper() if len(b) <= 3 else b.title()
     return ""
 
 
+def looks_like_question(text: str) -> bool:
+    """Há no texto um «?», uma palavra de pergunta ou de interesse? (sem isto nunca é pergunta, diga a IA o que disser)"""
+    return bool(_QUESTION_RE.search(text or "") or _INTEREST_RE.search(text or ""))
+
+
 def is_question(res: dict, text: str) -> bool:
     cat = res.get("categoria") or ""
     if "pergunta" in res and isinstance(res.get("pergunta"), bool):
-        return res["pergunta"] and cat not in ("spam", "candidatura", "parceria")
+        # «Na próxima revisão do Smart 453 vamos experimentar essa máquina» não é pergunta: a IA às vezes diz que sim
+        return res["pergunta"] and cat not in ("spam", "candidatura", "parceria") and looks_like_question(text)
     if cat in QUESTION_CATS:
         return True
     return cat in ("incerto", "") and bool(_QUESTION_RE.search(text or ""))
@@ -231,7 +253,16 @@ def _safe_line(line: str) -> str:
 
 
 # ------------------------------------------------------------------ plano
-def plan(acc: Account, res: dict, *, text: str, author: str = "", private_today: int = 0, continuation: bool = False,
+def plan(acc: Account, res: dict, **kw) -> dict:
+    """O que sai para um comentário (ver _plan), com as palavras certas («peças de qualidade original», «ou»)."""
+    from .poucos_canais import fix_wording
+    out = _plan(acc, res, **kw)
+    for k in ("public", "private", "fallback"):
+        out[k] = fix_wording(out.get(k) or "")
+    return out
+
+
+def _plan(acc: Account, res: dict, *, text: str, author: str = "", private_today: int = 0, continuation: bool = False,
          thread_private: bool = False, thread_number: bool = False, age_days: float = 0, private_setting: bool = True,
          avoid=(), mode: str = "novo", rnd=None) -> dict:
     """O que sai para um comentário: {public, private, private_why, kind, limit_hit, fallback, other_brand}.
@@ -250,9 +281,13 @@ def plan(acc: Account, res: dict, *, text: str, author: str = "", private_today:
         return out
     answer = answer_from(acc, res.get("reply") or "", author)
     brand_other = out["other_brand"]
-    if brand_other:
-        answer = f"Sobre o {brand_other}, confirmamos consigo no WhatsApp se conseguimos ajudar."
     question = is_question(res, text)
+    if brand_other and cat not in SENSITIVE_CATS:
+        # outra marca, com ou sem pergunta, em todas as redes: só pública curta, sem privada nem contacto
+        opts = SPECIALIZED_AURON if pc_brand(acc) == "AURON" else SPECIALIZED
+        out.update(kind="outra_marca", public=_pick(opts, name, at, avoid, rnd, li),
+                   private_why=f"outra marca ({brand_other}): só resposta pública, sem mensagem privada nem contacto")
+        return out
     if cat in SENSITIVE_CATS:
         body = answer or "Lamentamos a situação."
         out.update(kind="sensivel", public=_join_public(at, name, body, number=True, linkedin=li),
@@ -266,7 +301,9 @@ def plan(acc: Account, res: dict, *, text: str, author: str = "", private_today:
             out.update(kind="continuacao", public=_pick(INFO_AFTER_NUMBER, name, at, avoid, rnd, li),
                        private_why="continuação no mesmo fio, só informação")
         elif is_smart(text) and not brand_other:
-            out.update(kind="agradecimento", public=_pick(SMART_THANKS, name, at, avoid, rnd, li),
+            # AURON: nunca os factos da Carretos («fazemos Smart») — só agradecimento
+            opts = SPECIALIZED_AURON if pc_brand(acc) == "AURON" else SMART_THANKS
+            out.update(kind="agradecimento", public=_pick(opts, name, at, avoid, rnd, li),
                        private_why="comentário sem pergunta sobre Smart: agradecimento (fazemos Smart)")
         elif cat in QUESTION_CATS or brand_other or cat in ("incerto",) or res.get("concorrencia") is True \
                 or COMPETITOR.search(text or ""):
