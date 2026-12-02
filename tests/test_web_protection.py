@@ -163,3 +163,23 @@ def test_only_one_process_is_leader(tmp_path, monkeypatch):
             "print(a._try_leader())" % str(tmp_path))
     other = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip().splitlines()[-1]
     assert other == "False"                                                  # o 2.º processo não é líder
+
+
+def test_no_systemexit_outside_cli():
+    """SystemExit só na linha de comando (cli.py). Nos módulos usados pelo dashboard e pelo agendador termina o
+    processo inteiro (causa do 502 de 02/12/2026). Única exceção: o agendador sai de propósito quando o código é
+    atualizado, para o systemd o arrancar com a versão nova."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "carretos_social"
+    allowed = {("scheduler.py", "raise SystemExit(0)")}
+    bad = []
+    for f in root.rglob("*.py"):
+        if f.name in ("cli.py", "__main__.py"):
+            continue
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("#")[0]
+            if re.search(r"raise\s+SystemExit|sys\.exit\(|os\._exit\(", code) and \
+                    (f.name, code.strip()) not in allowed:
+                bad.append(f"{f.relative_to(root)}:{n}: {code.strip()}")
+    assert not bad, "SystemExit fora da linha de comando:\n" + "\n".join(bad)
