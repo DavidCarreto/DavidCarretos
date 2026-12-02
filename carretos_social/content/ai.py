@@ -475,8 +475,9 @@ private_reply: vazio. alert: true se for reclamação, problema sério, urgênci
 
 
 
-def adapt_caption(acc: Account, caption: str) -> str:
-    """Legenda de uma publicação adaptada a outra rede/conta da MESMA marca (Criar → várias contas)."""
+def adapt_caption(acc: Account, caption: str, origin: Account | None = None) -> str:
+    """Legenda de uma publicação adaptada a outra rede/conta (Criar → várias contas; «⧉ Copiar para outras contas»).
+    Com `origin` de outra marca, a IA tira o que for dessa marca e só usa os factos da conta de destino."""
     rules = {"instagram": "curta e direta, primeira frase forte, até 5 hashtags no fim",
              "facebook_page": "um pouco mais completa, tom próximo, 2 a 3 hashtags",
              "tiktok": "muito curta (1 a 2 frases), 3 a 5 hashtags",
@@ -484,10 +485,15 @@ def adapt_caption(acc: Account, caption: str) -> str:
              "youtube": "1.ª linha serve de título (até 90 carateres); descrição curta; 3 hashtags",
              }.get(acc.platform, "adequada à rede")
     schema = _obj({"caption": STR})
+    other = ""
+    if origin is not None and origin.group != acc.group:
+        other = (f"ATENÇÃO: a legenda original foi escrita para outra marca ({origin.name}). Reescreve-a para esta "
+                 "conta: tira nomes, contactos, assinaturas e factos da outra marca; só podes afirmar factos dos "
+                 "FACTOS CONFIRMADOS desta conta (o resto sai como [PREENCHER: ...]).\n")
     prompt = f"""{_account_line(acc)}
 Adapta esta legenda a esta conta e rede ({rules}), mantendo a mensagem e a voz da conta. Não acrescentes factos,
 preços nem promessas que não estejam na legenda original ou nos FACTOS CONFIRMADOS. Língua: português de Portugal.
-Legenda original:
+{other}Legenda original:
 \"\"\"{caption[:3000]}\"\"\"
 caption: a legenda adaptada."""
     return (_ask(prompt, schema, max_tokens=1500, effort="low") or {}).get("caption", "").strip()

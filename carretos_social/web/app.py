@@ -697,10 +697,50 @@ def post_page(request: Request, pid: int):
         return _forbidden()
     extra = json.loads(p.get("script") or "{}")
     acc = p["account_id"]
+    from .. import multi
+    with connect() as conn:
+        copy_opts = multi.copy_options(conn, get_post(conn, pid), me)
     return _render(request, "post.html", {"p": p, "extra": extra, "li": _li_preview(p), "can_create": me.can_create(acc),
+                                          "copy_opts": copy_opts, "copied": request.query_params.get("copiada", ""),
                                           "can_approve": me.can_approve(acc), "history": history,
                                           "suggested": suggested, "fix_hint": _fix_hint(p.get("error") or ""),
                                           "approve_error": request.query_params.get("erro") == "aprovar"})
+
+
+@app.post("/post/{pid}/copiar")
+async def post_copy(request: Request, pid: int):
+    """«⧉ Copiar para outras contas»: uma publicação NOVA «Para aprovar» por conta escolhida (mesmo vídeo/imagens e
+    mesma legenda). Nunca aprova nem publica; a original só ganha uma linha no histórico."""
+    from urllib.parse import quote
+    from .. import multi
+    from ..scheduler import parse_dt
+    me = request.state.user
+    form = await request.form()
+    chosen = [str(c) for c in form.getlist("contas")]
+    adapt = {str(c) for c in form.getlist("adaptar")}
+    with connect() as conn:
+        src = get_post(conn, pid)
+        if not me.can_see(src["account_id"]):
+            return _forbidden()
+        allowed = {a["id"]: a for g in multi.copy_options(conn, src, me) for a in g["accounts"] if a["ok"]}
+        chosen = [c for c in chosen if c in allowed]
+        if not chosen:
+            return RedirectResponse(f"/post/{pid}?falha=" + quote("Escolha pelo menos uma conta para copiar.")
+                                    + "#copiar", 303)
+        targets = {}
+        for c in chosen:
+            when = str(form.get(f"quando_{c}", "")).strip() or allowed[c]["when"]
+            try:
+                targets[c] = parse_dt(when).isoformat()[:16] if when else ""
+            except (TypeError, ValueError):
+                targets[c] = allowed[c]["when"]
+        made = multi.copy_post(conn, src, targets, me.id)
+        for acc_id, new in made:
+            if acc_id in adapt and (src["caption"] or "").strip():
+                jobs.enqueue("adaptar-legenda", [str(new), "--de", src["account_id"]],
+                             f"Adaptar legenda #{new}", user_id=me.id, conn=conn)
+    ids = ",".join(str(n) for _, n in made)
+    return RedirectResponse(f"/post/{pid}?copiada={ids}#copiar", 303)
 
 
 HIST_FIELDS = {"status": "Estado", "media_ids": "Imagem/vídeo", "cover_id": "Capa", "format": "Tipo",

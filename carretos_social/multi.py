@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -127,3 +128,93 @@ def run(inner: list[str], account_ids: list[str], when: dict[str, str]) -> int:
             else:
                 print(f"– {accounts()[acc_id].name}: esta rede não aceita este tipo de publicação (não criada)")
     return 0
+
+
+# ------------------------------------------------------------------ «⧉ Copiar para outras contas» (página da publicação)
+def _future(iso: str | None) -> bool:
+    from .scheduler import parse_dt
+    if not iso:
+        return False
+    try:
+        return parse_dt(iso) > datetime.now(_tz()) + timedelta(minutes=5)
+    except (TypeError, ValueError):
+        return False
+
+
+def copy_options(conn, src, user) -> list[dict]:
+    """Contas para onde a pessoa pode copiar a publicação (só as que tem «Criar»), por grupo.
+    Cada conta: {id, name, platform, ok, why, other_brand, manual, notes, when}. As que não aceitam o formato
+    ficam com ok=False e o motivo em `why`."""
+    from .config import accounts_by_group
+    from .db import media_paths
+    from .media.formats import KINDS, PLATFORM_NAMES, check, kind_of
+    src_acc = accounts().get(src["account_id"])
+    src_group = src_acc.group if src_acc else ""
+    kind = kind_of(src["format"])
+    paths = media_paths(conn, json.loads(src["media_ids"] or "[]"))
+    out = []
+    for grp, accs in accounts_by_group():
+        rows = []
+        for acc in accs:
+            if not user.can_create(acc.id):
+                continue
+            item = {"id": acc.id, "name": acc.name, "platform": acc.platform, "ok": True, "why": "",
+                    "other_brand": acc.group != src_group, "manual": acc.mode == "assist", "notes": []}
+            fmt = _format_for(src["format"] or "", acc.platform)
+            if acc.id == src["account_id"]:
+                item.update(ok=False, why="é a conta desta publicação")
+            elif not fmt:
+                item.update(ok=False, why=f"{PLATFORM_NAMES.get(acc.platform, acc.platform)} não aceita "
+                                          f"«{KINDS.get(kind, kind)}»")
+            else:
+                if paths:
+                    rep = check(acc.platform, fmt, paths)
+                    if rep.problems:
+                        item["notes"].append("vai precisar de ajuste: " + rep.problems[0])
+                if not acc.connected:
+                    item["notes"].append("conta por ligar: a cópia fica guardada, mas não sai enquanto não for ligada")
+            rows.append(item)
+        if rows:
+            out.append({"group": grp, "accounts": rows})
+    ok_ids = [a["id"] for g in out for a in g["accounts"] if a["ok"]]
+    whens = default_whens(src, ok_ids)
+    for g in out:
+        for a in g["accounts"]:
+            a["when"] = whens.get(a["id"], "")
+    return out
+
+
+def default_whens(src, account_ids: list[str]) -> dict[str, str]:
+    """Data por omissão da cópia: a mesma da original; se a original já passou (ou não tem data), a melhor hora
+    de cada conta."""
+    if _future(src["scheduled_at"]):
+        return {a: src["scheduled_at"][:16] for a in account_ids}
+    return suggest(account_ids) if account_ids else {}
+
+
+def copy_post(conn, src, targets: dict[str, str], user_id: int | None) -> list[tuple[str, int]]:
+    """Cria, para cada conta em `targets` ({conta: AAAA-MM-DDTHH:MM}), uma publicação NOVA «Para aprovar» com o
+    mesmo vídeo/imagens e a mesma legenda. Nunca aprova nem publica; a original fica igual (só ganha uma linha
+    no histórico)."""
+    from .db import add_post, now
+    from .scheduler import parse_dt
+    made = []
+    for acc_id, when in targets.items():
+        acc = accounts().get(acc_id)
+        fmt = _format_for(src["format"] or "", acc.platform) if acc else None
+        if not fmt or acc_id == src["account_id"]:
+            continue
+        pid = add_post(conn, account_id=acc_id, format=fmt, pillar=src["pillar"], title=src["title"],
+                       hook=src["hook"], caption=src["caption"] or "", script=src["script"],
+                       hashtags=src["hashtags"] or "[]", media_ids=src["media_ids"] or "[]",
+                       cover_id=src["cover_id"], status="draft", created_by=user_id,
+                       scheduled_at=parse_dt(when).isoformat() if when else None)
+        src_name = accounts()[src["account_id"]].name if src["account_id"] in accounts() else src["account_id"]
+        conn.execute("INSERT INTO post_history(post_id, at, user_id, field, old, new, note) VALUES (?,?,?,?,?,?,?)",
+                     (pid, now(), user_id, "copia", None, None, f"Cópia da publicação #{src['id']} ({src_name})"))
+        made.append((acc_id, pid))
+    if made:
+        names = ", ".join(f"{accounts()[a].name} (#{p})" for a, p in made)
+        conn.execute("INSERT INTO post_history(post_id, at, user_id, field, old, new, note) VALUES (?,?,?,?,?,?,?)",
+                     (src["id"], now(), user_id, "copia", None, None, f"Copiada para {names}"))
+    return made

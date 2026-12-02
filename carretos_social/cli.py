@@ -489,6 +489,22 @@ def cmd_caption_ai(a):
     print(f"#{a.post}: legenda escrita pela IA")
 
 
+def cmd_adapt_caption(a):
+    """«⧉ Copiar para outras contas» → «✦ Adaptar legenda com a IA para esta conta» (não aprova nem publica)."""
+    from .content.ai import adapt_caption
+    with connect() as conn:
+        row = get_post(conn, a.post)
+        acc = account(row["account_id"])
+        origin = accounts().get(a.de) if a.de else None
+        if not (row["caption"] or "").strip():
+            raise SystemExit("A publicação não tem legenda para adaptar.")
+        caption = adapt_caption(acc, row["caption"], origin)
+        if not caption:
+            raise SystemExit("Não foi possível adaptar a legenda.")
+        update_post(conn, a.post, caption=caption)
+    print(f"Publicação #{a.post}: legenda adaptada pela IA a {acc.name}")
+
+
 def cmd_quote_carousel(a):
     frases = list(a.frase or [])
     if a.ficheiro:
@@ -1143,6 +1159,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--ficheiro", help="ficheiro de texto com uma frase por linha")
     s.add_argument("--legenda"); s.add_argument("--schedule")
     s = add("legenda-ia", cmd_caption_ai, "a IA escreve a legenda de uma publicação"); s.add_argument("post", type=int)
+    s = add("adaptar-legenda", cmd_adapt_caption, "a IA adapta a legenda de uma cópia à conta de destino")
+    s.add_argument("post", type=int); s.add_argument("--de", default="")
     add("exemplo-carrossel", cmd_example_carousel, "cria um carrossel de TESTE (sem data) para experimentar")
     s = add("tiktok-teste", cmd_tiktok_test, "envia um vídeo e um carrossel de TESTE para os rascunhos do TikTok")
     s.add_argument("--account", required=True)
