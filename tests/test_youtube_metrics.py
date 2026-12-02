@@ -44,8 +44,9 @@ def _fake(analytics_error=None):
                            "rows": [["v1", 500, 210, 25, 40, 5, 7, 3], ["v2", 2000, 9000, 270, 90, 12, 15, 20]]})
             days = (date.fromisoformat(params["endDate"]) - date.fromisoformat(params["startDate"])).days + 1
             return _R({"columnHeaders": [{"name": n} for n in
-                                         ["views", "estimatedMinutesWatched", "subscribersGained", "subscribersLost"]],
-                       "rows": [[days * 10, days * 30, days, days // 7]]})
+                                         ["views", "estimatedMinutesWatched", "subscribersGained", "subscribersLost",
+                                          "likes", "comments", "shares"]],
+                       "rows": [[days * 10, days * 30, days, days // 7, days * 2, days, days // 2]]})
         raise AssertionError(url)
     return req, calls
 
@@ -72,8 +73,9 @@ def test_collect_videos_and_channel_periods(yt):
     assert v2["format"] == "video" and v2["privacy"] == "public"
     st = ytm.state("yt_carretosgroup")
     assert st["subscribers"] == 1234 and st["analytics"] == "ok"
-    assert st["periods"]["7"] == {"views": 70, "minutes": 210, "subs_gained": 7, "subs_lost": 1,
-                                  "start": "2026-11-25", "end": "2026-12-01"}
+    assert st["periods"]["7"] == {"views": 70, "minutes": 210, "subs_gained": 7, "subs_lost": 1, "likes": 14,
+                                  "comments": 7, "shares": 3, "start": "2026-11-25", "end": "2026-12-01"}
+    assert st["periods"]["30"]["start"] == "2026-11-02" and st["periods"]["30"]["views"] == 300
     assert st["periods"]["28"]["views"] == 280 and st["periods"]["90"]["views"] == 900
     assert ytm.need_reconnect("yt_carretosgroup") == ""
     assert "YouTube · Carretos Group (7 dias): 70 visualizações, 3 h 30 min vistos, +6 subscritores" in ytm.weekly_line()
@@ -142,3 +144,34 @@ def test_weekly_summary_includes_youtube(yt, monkeypatch):
     monkeypatch.setattr("carretos_social.notify.send", lambda t, **k: sent.append(t))
     routine.weekly_summary(datetime(2026, 12, 7, 9, 0))
     assert "YouTube · Carretos Group (7 dias)" in sent[-1]
+
+
+def test_comparison_row_uses_channel_analytics_30_days(client, yt, monkeypatch):  # noqa: F811
+    """02/12/2026: a linha «Carretos Group (YouTube)» da comparação mostrava 0 visualizações (só somava vídeos
+    publicados nos 30 dias); agora usa os totais do canal da YouTube Analytics (30 dias), taxa ÷ visualizações."""
+    from carretos_social import youtube_metrics as ytm
+    req, _ = _fake()
+    monkeypatch.setattr("carretos_social.http.request", req)
+    from carretos_social.analytics.analyzer import sync
+    from carretos_social.db import connect
+    with connect() as conn:
+        sync(conn, ["yt_carretosgroup"])
+    row = ytm.compare_row("yt_carretosgroup", {"account_id": "yt_carretosgroup", "posts": 0, "followers": None})
+    assert row["tot_views"] == 300 and row["tot_likes"] == 60 and row["tot_comments"] == 30 and row["tot_shares"] == 15
+    assert row["interaction_pct"] == 35.0 and row["interaction_base"] == "visualizações" and row["followers"] == 1234
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    page = client.get("/").text
+    cmp_table = page.split("Comparação entre redes", 1)[1].split("</table>", 1)[0]
+    assert "<td>300</td>" in cmp_table and "35.0%" in cmp_table and "÷ visualizações" in cmp_table
+    assert "YouTube Analytics, canal" in cmp_table
+    # sem visualizações: taxa ÷ seguidores; sem Analytics: fica a linha antiga
+    st = ytm.state("yt_carretosgroup")
+    st["periods"]["30"].update(views=0)
+    ytm._save("yt_carretosgroup", st)
+    row = ytm.compare_row("yt_carretosgroup", {"account_id": "yt_carretosgroup", "posts": 3, "followers": 2000})
+    assert row["interaction_base"] == "seguidores" and row["interaction_pct"] == round(105 / 2000 * 100, 2)
+    st.update(analytics="scope")
+    ytm._save("yt_carretosgroup", st)
+    base = {"account_id": "yt_carretosgroup", "posts": 0}
+    assert ytm.compare_row("yt_carretosgroup", base) is base

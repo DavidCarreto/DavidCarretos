@@ -17,10 +17,11 @@ from datetime import date, datetime, timedelta
 
 from .config import Account
 
-PERIODS = (7, 28, 90)
+PERIODS = (7, 28, 90)                 # mostrados na secção do YouTube
+COMPARE_DAYS = 30                     # linha do YouTube na «Comparação entre redes (30 dias)»
 STATE_FILE = "youtube_metricas.json"
 VIDEO_METRICS = "views,estimatedMinutesWatched,averageViewDuration,likes,comments,shares,subscribersGained"
-CHANNEL_METRICS = "views,estimatedMinutesWatched,subscribersGained,subscribersLost"
+CHANNEL_METRICS = "views,estimatedMinutesWatched,subscribersGained,subscribersLost,likes,comments,shares"
 
 
 def _path():
@@ -110,7 +111,7 @@ def collect(acc: Account, limit: int = 50, request=None, today: date | None = No
                                    "dimensions": "video", "filters": "video==" + ",".join(ids[:50]),
                                    "sort": "-views", "maxResults": 50})
             per_video = {r["video"]: r for r in _rows_by(rep)}
-        for n in PERIODS:
+        for n in sorted({*PERIODS, COMPARE_DAYS}):
             rep = _report(get, h, {"startDate": (end - timedelta(days=n - 1)).isoformat(), "endDate": end.isoformat(),
                                    "metrics": CHANNEL_METRICS})
             row = (_rows_by(rep) or [{}])[0]
@@ -118,6 +119,9 @@ def collect(acc: Account, limit: int = 50, request=None, today: date | None = No
                                      "minutes": int(row.get("estimatedMinutesWatched", 0) or 0),
                                      "subs_gained": int(row.get("subscribersGained", 0) or 0),
                                      "subs_lost": int(row.get("subscribersLost", 0) or 0),
+                                     "likes": int(row.get("likes", 0) or 0),
+                                     "comments": int(row.get("comments", 0) or 0),
+                                     "shares": int(row.get("shares", 0) or 0),
                                      "start": (end - timedelta(days=n - 1)).isoformat(), "end": end.isoformat()}
     except Exception as exc:  # noqa: BLE001 — sem Analytics ficam os números da Data API
         kind, why = classify_error(exc)
@@ -143,6 +147,25 @@ def collect(acc: Account, limit: int = 50, request=None, today: date | None = No
     _save(acc.id, st)
     note = "" if st["analytics"] == "ok" else st["analytics_why"]
     return {"followers": st["subscribers"], "posts": posts, "note": note}
+
+
+def compare_row(acc_id: str, row: dict) -> dict:
+    """Linha do YouTube na «Comparação entre redes (30 dias)» com os totais do canal da YouTube Analytics (últimos
+    30 dias, até ontem), em vez da soma dos vídeos publicados nesse período (que fica a 0 sem vídeos novos).
+    Taxa de interação = (gostos + comentários + partilhas) ÷ visualizações; sem visualizações, ÷ seguidores."""
+    st = state(acc_id)
+    p = (st.get("periods") or {}).get(str(COMPARE_DAYS))
+    if st.get("analytics") != "ok" or not p:
+        return row
+    followers = row.get("followers") if row.get("followers") is not None else st.get("subscribers")
+    inter = p.get("likes", 0) + p.get("comments", 0) + p.get("shares", 0)
+    base, base_name = (p["views"], "visualizações") if p["views"] else ((followers or 0), "seguidores")
+    out = {**row, "followers": followers, "posts": row.get("posts") or 1, "tot_views": p["views"], "tot_reach": 0,
+           "tot_likes": p.get("likes", 0), "tot_comments": p.get("comments", 0), "tot_shares": p.get("shares", 0),
+           "interaction_pct": round(inter / base * 100, 2) if base else None,
+           "interaction_base": base_name if base else "", "source": "YouTube Analytics, canal"}
+    out.pop("period", None)
+    return out
 
 
 def need_reconnect(acc_id: str) -> str:

@@ -489,6 +489,9 @@ def home(request: Request):
                 f = conn.execute("SELECT followers FROM account_stats WHERE account_id=? ORDER BY day DESC LIMIT 1",
                                  (r["account_id"],)).fetchone()
                 r["followers"] = f["followers"] if f else None
+            if accounts()[r["account_id"]].platform == "youtube":       # totais do canal (YouTube Analytics, 30 dias)
+                from .. import youtube_metrics as _ytm
+                r = _ytm.compare_row(r["account_id"], r)
             compare.append(r)
     from ..analytics.analyzer import sync_status
     from .. import youtube_metrics as ytm
