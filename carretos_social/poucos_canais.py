@@ -382,10 +382,12 @@ DEFAULT_AI_INSTRUCTIONS = (
     "Objetivo: mostrar que lemos o pedido e que a resposta concreta está no WhatsApp (a frase seguinte, posta pelo "
     "Studio, tem o número e o link).\n"
     "Perguntas técnicas (preço, garantia, correia, caixa automática, avarias): acolhe o tema e diz que depende do carro "
-    "e que tratamos disso com os dados dele. NUNCA dês preços, prazos, quilometragens, diagnósticos, moradas nem "
+    "e que, pelo WhatsApp, vemos isso com os dados dele. NUNCA dês preços, prazos, quilometragens, diagnósticos, moradas nem "
     "promessas; sobre garantia nunca digas sim ou não.\n"
     "Só podes afirmar factos da lista de FACTOS CONFIRMADOS (ex.: onde são as oficinas).\n"
-    "Reclamação ou urgência: lamenta a situação e encaminha para o WhatsApp, sem comprometer prazos. NUNCA peças "
+    "Reclamação ou urgência: só lamenta a situação e encaminha para o WhatsApp (ex.: «Lamentamos a situação e, para "
+    "vermos o seu caso, fale connosco pelo WhatsApp.»), sem comprometer prazos nem ações: nada de «pessoalmente», "
+    "«garantimos», «vamos tratar», «vamos acompanhar», «vamos ver isso consigo». NUNCA peças "
     "desculpa nem assumas culpa ou responsabilidade (nada de «pedimos desculpa», «as nossas desculpas», «foi um erro "
     "nosso»).\n"
     "NUNCA prometas prazos nem ações: nada de «já a seguir», «de imediato», «na hora», «hoje», «vamos resolver», "
@@ -600,7 +602,9 @@ def _bad_line(line: str) -> str:
 # sai o texto fixo. A única referência a rapidez é a frase fixa «tem resposta na hora» da 2.ª linha.
 PROMISES = re.compile(r"já a seguir|de imediato|imediatamente|\bna hora\b|\bhoje\b|ainda hoje|vamos resolver|resolvemos já|"
                       r"vamos tratar já|calcul\w* o valor|valor exato|sem surpresas|em breve|dentro de|até amanhã|"
-                      r"\bamanhã\b|garantimos|prometemos|quilometragem", re.I)
+                      r"\bamanhã\b|garantimos|prometemos|quilometragem|pessoalmente|vamos tratar|vamos acompanhar|"
+                      r"vamos ver (isso|o seu|a sua)|vamos analisar|vamos verificar|iremos tratar|iremos resolver|"
+                      r"tratamos (já|disso)|acompanharemos|resolveremos|vamos garantir", re.I)
 _COMPLAINT = re.compile(r"insatisfeit|reclam|inadmiss|vergonha|ninguém (me )?respond|péssim|horrível|burla|indign|"
                         r"lament[áa]vel|abus|furios|revoltad", re.I)
 

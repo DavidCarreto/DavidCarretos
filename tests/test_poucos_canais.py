@@ -13,7 +13,7 @@ def rule(monkeypatch):
     monkeypatch.setattr(inbox, "fetch_post_text", lambda acc, ctx: "")
     monkeypatch.setattr(inbox, "team_replied", lambda acc, row: False)
     monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda acc, text, instr, facts, prev:
-                        {"line": "Percebemos o seu pedido, tratamos disso com os dados do seu carro.",
+                        {"line": "Percebemos o seu pedido, vemos isso com os dados do seu carro.",
                          "urgente": "reclama" in text.lower()})
     pc.set_enabled(True, by="teste")
     return sent, tg
@@ -52,7 +52,7 @@ def test_messenger_first_photo_second_and_instagram(rule):
     r = _row(a)
     assert r["status"] == "respondido" and r["category"] == "primeira_mensagem" and r["approved_via"] == "ia"
     assert sent[-1][2] == ("Olá Eurico, bem-vindo à Carretos Group, especialistas em Mercedes-Benz! Percebemos o seu pedido, "
-                           "tratamos disso com os dados do seu carro.\nFale connosco no WhatsApp 211 45 46 46, tem resposta "
+                           "vemos isso com os dados do seu carro.\nFale connosco no WhatsApp 211 45 46 46, tem resposta "
                            "na hora 👉 https://wa.me/message/DZWX5EZATYSWF1\nEquipa Carretos Group")
     # 2.ª mensagem da mesma pessoa: a IA encaminha para o WhatsApp (02/12/2026)
     n = len(sent)
@@ -371,9 +371,9 @@ def test_ai_never_apologizes(rule, monkeypatch):
     assert r["approved_via"] == "fixa" and "desculpa" not in r["reply"].lower()                # 1.ª: resposta fixa
     r = _row(_item("fb_carretosgroup", "facebook", "message", "Ninguém me responde!", author_id="z1", author="Rui"))
     assert r["approved_via"] == "lembrete" and "desculpa" in r["note"] and "desculpa" not in r["reply"].lower()
-    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "Lamentamos a situação, vamos ver isso consigo.", "urgente": True})
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "Lamentamos a situação e, para vermos o seu caso, fale connosco pelo WhatsApp.", "urgente": True})
     r = _row(_item("fb_carretosgroup", "facebook", "message", "Continuo à espera!", author_id="z1", author="Rui"))
-    assert r["approved_via"] == "ia" and r["reply"].startswith("Olá Rui! Lamentamos a situação")
+    assert r["approved_via"] == "ia" and r["reply"].startswith("Olá Rui! Lamentamos a situação e, para vermos o seu caso")
     assert pc.check_ai_reply(accounts()["fb_carretosgroup"], f"As nossas desculpas {pc.whatsapp_link(accounts()['fb_carretosgroup'])}")
 
 
@@ -411,3 +411,21 @@ def test_no_promises_retry_and_complaint_sound(rule, monkeypatch):
     assert "sem surpresas" not in line1 and "na hora" not in line1 and line1.endswith("vemos isso com os dados dele.")
     assert "tem resposta na hora" in r["reply"].split("\n")[1]                         # só na frase fixa
     assert pc.PROMISES.search("a quilometragem do carro") and not pc.PROMISES.search("com os dados do carro")
+
+
+
+def test_complaint_no_action_promises(rule, monkeypatch):
+    sent, tg = rule
+    from carretos_social import poucos_canais as pc
+    instr = pc.ai_instructions()
+    assert "«pessoalmente»" in instr and "«vamos acompanhar»" in instr
+    for bad in ("Lamentamos, vamos ver isso pessoalmente.", "Garantimos que vamos tratar do assunto.",
+                "Vamos acompanhar o seu caso.", "Lamentamos, vamos tratar disso."):
+        assert pc.PROMISES.search(bad), bad
+    assert not pc.PROMISES.search("Lamentamos a situação e, para vermos o seu caso, fale connosco pelo WhatsApp.")
+    seq = iter([{"line": "Lamentamos muito, vamos ver a sua situação pessoalmente.", "urgente": True},
+                {"line": "Lamentamos a situação e, para vermos o seu caso, fale connosco pelo WhatsApp.", "urgente": True}])
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: next(seq))
+    r = _row(_item("fb_carretosgroup", "facebook", "message", "Estou muito insatisfeita com o serviço, ninguém me responde!",
+                   author_id="x9", author="Rita Gomes"))
+    assert "pessoalmente" not in r["reply"] and r["reply"].startswith("Olá Rita! Lamentamos a situação e, para vermos")
