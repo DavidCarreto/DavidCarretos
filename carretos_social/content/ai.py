@@ -404,7 +404,7 @@ def inbox_reply(acc: Account, kind: str, text: str, author: str, whatsapp: str, 
                    "confianca": {"type": "string", "enum": ["alta", "baixa"]},
                    "post_leve": {"type": "boolean"}, "elogiado": STR,
                    "reply": STR, "private_reply": STR, "alert": {"type": "boolean"}, "lang": STR,
-                   "pergunta": {"type": "boolean"}, "outra_marca": STR})
+                   "pergunta": {"type": "boolean"}, "outra_marca": STR, "concorrencia": {"type": "boolean"}})
     where = "comentário público numa publicação" if kind == "comment" else "mensagem privada (DM)"
     personal = (getattr(acc, "voice", "") == "pessoal")
     voice = ("""
@@ -457,7 +457,8 @@ reply (máximo 2 frases, ~250 carateres; nunca repitas a mesma frase; varia o te
 - humor: "Ainda bem que gostou! 😂" (curto). emoji_ambiguo: convida a perguntar ("Ficou curioso? Pergunte à vontade 😉").
 - pergunta_simples: resposta curta + encaminha para o WhatsApp {whatsapp}.
 - duvida_tecnica: SEM diagnóstico ("depende do motor e do historial") + o assistente do WhatsApp {whatsapp}, que responde já.
-- politica_pergunta: pela positiva, sem "recusamos/não aceitamos": somos especializados em Mercedes-Benz até 15 anos
+- politica_pergunta: pela positiva, sem "recusamos/não aceitamos": somos especializados em Mercedes-Benz (e Smart, se
+  o comentário for sobre Smart) até 15 anos
   (desde a 1.ª matrícula) e 400.000 km, para garantir o nível de serviço e as peças originais; se o carro estiver
   dentro disso, fale com o assistente no WhatsApp {whatsapp}. NUNCA digas se um carro concreto é aceite.
 - elogio_equipa: agradece em nome da equipa e diz que a mensagem vai ser passada (usa só o primeiro nome que o
@@ -474,7 +475,12 @@ private_reply: vazio. alert: true se for reclamação, problema sério, urgênci
 pergunta: true se o texto faz uma pergunta ou mostra interesse num serviço (preço, intervalos, avaria, marcação,
 "quanto custa", "fazem…?"); false para opiniões, experiências, elogios ou só informação (ex.: "já tenho uma MAHLE há
 6 anos", "é 7G").
-outra_marca: se o carro de que fala NÃO for Mercedes-Benz (ex.: Smart, BMW), o nome dessa marca; senão vazio."""
+outra_marca: se o carro de que fala NÃO for Mercedes-Benz nem Smart (ex.: BMW), o nome dessa marca; senão vazio.
+concorrencia: true se o texto fala de uma marca ou produto da concorrência (ex.: MAHLE, outra máquina, outra oficina).
+MARCAS: a Carretos trabalha em Mercedes-Benz e também em Smart, com a mesma regra de aceitação (até 15 anos e
+400.000 km). Só falas de Smart quando o texto falar de Smart (não o anuncies sem motivo).
+CONCORRÊNCIA: nunca elogies nem comentes a qualidade de marcas, produtos, máquinas ou oficinas da concorrência
+(nada de "é uma boa referência", "boa escolha", "ótima marca"): só agradecimento neutro."""
     if rule and kind == "comment":
         prompt += """
 
@@ -485,7 +491,10 @@ REGRAS DESTA CONTA PARA COMENTÁRIOS (sobrepõem-se às de cima):
   preços, prazos, quilometragens, disponibilidade nem diagnósticos (ex.: "O intervalo depende do modelo e da caixa,
   confirmamos consigo para o seu carro.").
 - reclamacao / garantia_legal: lamenta a situação numa frase, sem link nem número, sem pedir desculpa.
-- Se outra_marca não estiver vazio: não prometas serviço nem digas que fazem; responde com educação."""
+- Smart: trata como Mercedes-Benz (também trabalhamos em Smart).
+- Se outra_marca não estiver vazio (marca que não é Mercedes-Benz nem Smart): não prometas serviço nem digas que
+  fazem; responde com educação.
+- Concorrência (ex.: MAHLE): só "Obrigado por partilhar a sua experiência", sem elogiar nem comentar a qualidade."""
     return _ask(prompt, schema, max_tokens=2000, effort="low")
 
 

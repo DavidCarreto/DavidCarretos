@@ -51,7 +51,7 @@ fichas:
   - {chave: g-marcar, marca: geral, secao: servicos, texto: "A revisão pode ser marcada logo online, no mesmo momento."}
   - {chave: g-assistente-wa, marca: geral, secao: servicos, texto: "No WhatsApp 211 45 46 46 há um assistente disponível 24 horas que dá o preço da revisão na hora, explica o orçamento e os serviços e trata da marcação, sem tempo de espera."}
   - {chave: g-desconto, marca: geral, secao: condicoes, texto: "Quem paga online no momento da marcação tem 5% de desconto."}
-  - {chave: g-limites, marca: geral, secao: condicoes, texto: "A Carretos Group não aceita viaturas com mais de 15 anos e mais de 400.000 km."}
+  - {chave: g-limites, marca: geral, secao: condicoes, texto: "A Carretos Group não aceita viaturas (Mercedes-Benz e Smart) com mais de 15 anos e mais de 400.000 km."}
   - {chave: g-whatsapp, marca: geral, secao: contactos, funcao: cta, valor: "https://wa.me/351211454646",
      texto: "WhatsApp 211 45 46 46: preço da revisão, orçamento, serviços, marcação e dúvidas (assistente 24 horas)."}
   - {chave: g-link-marcacao, marca: geral, secao: contactos, funcao: alternativa, valor: "auron.carretos.pt/schedule",
@@ -73,7 +73,7 @@ fichas:
   - {chave: g-coimbra-franchising, marca: geral, secao: empresa, auto: true,
      texto: "Em Coimbra há uma oficina Carretos em regime de franchising."}
   - {chave: g-politica-aceitacao, marca: geral, secao: servicos, auto: true,
-     texto: "A Carretos só trabalha em Mercedes-Benz e aceita viaturas com até 15 anos (desde a 1.ª matrícula) e até 400.000 km."}
+     texto: "A Carretos trabalha em Mercedes-Benz e em Smart e aceita viaturas com até 15 anos (desde a 1.ª matrícula) e até 400.000 km."}
   - {chave: g-contas, marca: geral, secao: contactos, funcao: info,
      texto: "Contas: Instagram @davidcarretos e @carretoclips; TikTok David Carreto e Carreto Clips; LinkedIn David Carreto e Carretos Group."}
 
@@ -110,6 +110,13 @@ fichas:
 
 # Correções a fichas que já estão no dashboard (aplicadas UMA vez; a ficha é encontrada pela chave ou pelo texto antigo)
 correcoes:
+  # decisão do David a 02/12/2026: a Carretos também trabalha em Smart, com a mesma regra de aceitação
+  - {chave: smart-2026-12-02-politica, ficha: g-politica-aceitacao,
+     de: "A Carretos só trabalha em Mercedes-Benz e aceita viaturas com até 15 anos (desde a 1.ª matrícula) e até 400.000 km.",
+     para: "A Carretos trabalha em Mercedes-Benz e em Smart e aceita viaturas com até 15 anos (desde a 1.ª matrícula) e até 400.000 km."}
+  - {chave: smart-2026-12-02-limites, ficha: g-limites,
+     de: "A Carretos Group não aceita viaturas com mais de 15 anos e mais de 400.000 km.",
+     para: "A Carretos Group não aceita viaturas (Mercedes-Benz e Smart) com mais de 15 anos e mais de 400.000 km."}
   - {chave: oficinas-2026-12-01, ficha: g-oficinas,
      de: "A Carretos Group tem 5 oficinas: Almada, Cacém, Lisboa, Mafra e Santarém.",
      para: "A Carretos Group tem 4 oficinas abertas: Cacém (sede), Lisboa, Almada e Santarém. Em Coimbra há uma oficina Carretos em regime de franchising."}

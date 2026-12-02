@@ -18,14 +18,20 @@ def _ai(text):
                 "reply": "Depende do modelo e do historial. O nosso assistente responde 24 horas: https://wa.me/123",
                 "lang": "pt"}
     if "mahle" in t:
-        return {"intent": "outro", "categoria": "duvida_tecnica", "confianca": "alta", "pergunta": False,
-                "reply": "A MAHLE é uma ótima marca, fale com o nosso assistente no WhatsApp.", "lang": "pt"}
+        return {"intent": "outro", "categoria": "neutro", "confianca": "alta", "pergunta": False,
+                "reply": "A MAHLE é uma boa referência, boa escolha!", "lang": "pt"}
+    if "bmw" in t:
+        return {"intent": "pergunta", "categoria": "pergunta_simples", "confianca": "alta", "pergunta": True,
+                "outra_marca": "BMW", "reply": "Sim, fazemos a revisão do seu BMW!", "lang": "pt"}
+    if "smart fortwo" in t:
+        return {"intent": "pergunta", "categoria": "pergunta_simples", "confianca": "alta", "pergunta": True,
+                "outra_marca": "Smart", "reply": "Sim, também trabalhamos em Smart.", "lang": "pt"}
     if t.strip() == "é 7g":
         return {"intent": "outro", "categoria": "incerto", "confianca": "baixa", "pergunta": False,
                 "reply": "Obrigado pela informação.", "lang": "pt"}
     if "smart" in t:
         return {"intent": "outro", "categoria": "neutro", "confianca": "alta", "pergunta": False, "outra_marca": "Smart",
-                "reply": "Esperamos por si na próxima revisão!", "lang": "pt"}
+                "reply": "A máquina é top, esperamos por si!", "lang": "pt"}
     return {"intent": "elogio", "categoria": "elogio", "confianca": "alta", "pergunta": False,
             "reply": "Obrigado pelo comentário!", "lang": "pt"}
 
@@ -121,6 +127,9 @@ def test_comment_without_question_only_thanks(env):
     _public_clean(pub)
     assert "obrigado" in pub.lower() and "211" not in pub and "preço" not in pub.lower() and "marcaç" not in pub.lower()
     assert not private and not _row(a)["private_reply"]
+    # concorrência: só agradecimento neutro, nunca elogio nem comentário à qualidade
+    assert "experiência" in pub and "João" in pub
+    assert not re.search(r"refer[êe]ncia|escolha|marca|qualidade|MAHLE", pub, re.I)
 
 
 def test_continuation_info_only_short_public(env):
@@ -145,23 +154,49 @@ def test_continuation_with_new_question_new_private(env):
     assert len(private) == 2
 
 
-def test_other_brand_no_service_promise(env):
+def test_smart_without_question_says_we_do_smart(env):
     sent, private, tg = env
     _comment("fb_carretosgroup", "facebook", "Na próxima revisão do Smart 453 vamos experimentar essa máquina")
     pub = sent[-1][1]
     _public_clean(pub)
-    assert "obrigado" in pub.lower() and "esperamos por si" not in pub.lower() and not private
+    assert "Smart" in pub and "João" in pub and "211" not in pub and not private
+    assert "top" not in pub.lower()
 
 
-def test_other_brand_question_routes_to_whatsapp():
+def test_smart_question_like_mercedes(env):
+    sent, private, tg = env
+    _comment("fb_carretosgroup", "facebook", "Fazem revisão ao Smart fortwo?")
+    pub, priv = sent[-1][1], private[-1][1]
+    _public_clean(pub)
+    assert "privada" in pub and "Sim, também trabalhamos em Smart." in priv
+    assert "https://wa.me/message/DZWX5EZATYSWF1" in priv and "especialistas em Mercedes-Benz" in priv   # boas-vindas iguais
+    assert "confirmamos consigo" not in priv
+
+
+def test_other_brand_question_no_service_promise(env):
+    sent, private, tg = env
+    _comment("fb_carretosgroup", "facebook", "Fazem revisão a um BMW?")
+    pub, priv = sent[-1][1], private[-1][1]
+    _public_clean(pub)
+    assert "fazemos" not in pub.lower() and "fazemos" not in priv.lower()
+    assert "BMW" in priv and "confirmamos" in priv
     from carretos_social import comment_rule as cr
     from carretos_social.config import accounts
-    res = {"intent": "pergunta", "categoria": "pergunta_simples", "confianca": "alta", "pergunta": True,
-           "reply": "Sim, fazemos a revisão do seu Smart!"}
-    p = cr.plan(accounts()["fb_carretosgroup"], res, text="Fazem a revisão do Smart fortwo?", author="Rui Lopes")
-    assert "fazemos" not in p["private"].lower() and "Smart" in p["private"] and "confirmamos" in p["private"]
-    q = cr.plan(accounts()["ig_carretosgroup"], res, text="Fazem a revisão do Smart fortwo?", author="rui_l")
+    q = cr.plan(accounts()["ig_carretosgroup"], _ai("Fazem revisão a um BMW?"), text="Fazem revisão a um BMW?", author="rui_l")
     assert "fazemos" not in q["public"].lower() and q["public"].endswith("Fale connosco no WhatsApp 211 45 46 46.")
+    assert cr.other_brand("Fazem revisão ao Smart fortwo?", "Smart") == ""
+
+
+def test_linkedin_public_starts_with_name():
+    from carretos_social import comment_rule as cr
+    from carretos_social.config import accounts
+    li = accounts()["li_carretosgroup"]
+    for t in ("Quanto custa a revisão do C220?", "Já tenho há 6 anos marca MAHLE.", "Top!",
+              "Na próxima revisão do Smart 453 vamos experimentar essa máquina"):
+        p = cr.plan(li, _ai(t), text=t, author="João Silva")
+        assert p["public"].startswith("Olá João!"), p["public"]
+        _public_clean(p["public"])
+    assert cr.plan(li, _ai("Top!"), text="Top!", author="")["public"].startswith("Olá!")
 
 
 @pytest.mark.parametrize("acc_id,network,author", [("ig_carretosgroup", "instagram", "joao_s"),
@@ -175,7 +210,7 @@ def test_other_networks_number_without_link(env, acc_id, network, author):
     assert "Fale connosco no WhatsApp 211 45 46 46." in pub and "Depende do modelo e do historial" in pub
     assert not private
     if author:
-        assert pub.startswith("@")
+        assert pub.startswith("@" if network != "linkedin" else "Olá")
 
 
 def test_private_failure_falls_back_to_number_and_alerts(env, monkeypatch):
@@ -286,6 +321,7 @@ def test_no_public_reply_ever_has_link_or_forbidden_words():
     from carretos_social import comment_rule as cr
     from carretos_social.config import accounts
     texts = ["Boa noite com quantos km se deve mudar o óleo da caixa?", "E quanto custa a revisão do C220?",
+             "Fazem revisão ao Smart fortwo?", "Fazem revisão a um BMW?",
              "Já tenho há 6 anos marca MAHLE.", "é 7G", "Na próxima revisão do Smart 453 vamos experimentar essa máquina",
              "Top!"]
     for acc in accounts().values():
@@ -298,3 +334,23 @@ def test_no_public_reply_ever_has_link_or_forbidden_words():
                     p = cr.plan(acc, _ai(t), text=t, author="Maria Lopes", private_today=n, continuation=cont,
                                 thread_private=cont)
                     _public_clean(p["public"])
+
+
+def test_knowledge_smart_policy_updated():
+    from carretos_social import knowledge
+    from carretos_social.content.ai import verified_facts
+    from carretos_social.db import connect
+    old = "A Carretos só trabalha em Mercedes-Benz e aceita viaturas com até 15 anos (desde a 1.ª matrícula) e até 400.000 km."
+    with connect() as conn:
+        knowledge.ensure_seeded(conn)
+        if not conn.execute("SELECT 1 FROM knowledge WHERE base_key='g-politica-aceitacao'").fetchone():
+            knowledge.apply_auto_items(conn)
+        conn.execute("UPDATE knowledge SET text=? WHERE base_key='g-politica-aceitacao'", (old,))
+        knowledge._set_setting(conn, "fact_fixes_done", [])
+        knowledge.apply_fact_fixes(conn)
+        t = conn.execute("SELECT text FROM knowledge WHERE base_key='g-politica-aceitacao'").fetchone()[0]
+    assert "Mercedes-Benz e em Smart" in t and "15 anos" in t and "400.000 km" in t
+    facts = " ".join(verified_facts("geral"))
+    assert "Smart" in facts and "só trabalha em Mercedes" not in facts
+    from carretos_social import poucos_canais as pc
+    assert "Smart" in pc.DEFAULT_AI_INSTRUCTIONS and "concorrência" in pc.DEFAULT_AI_INSTRUCTIONS

@@ -14,7 +14,11 @@ sem o mostrar aos concorrentes (decisão do David, 02/12/2026).
 3. Sem pergunta (opinião, experiência, elogio): só agradecimento público curto.
 5. Continuação no mesmo fio: pergunta nova → nova privada; só informação e já houve privada → «Respondemos-lhe por
    mensagem privada 🙂».
-6. Marcas que não são Mercedes-Benz (ex.: Smart): sem prometer serviço; se for pergunta, confirmamos no WhatsApp.
+6. Marcas aceites: Mercedes-Benz e Smart (mesma regra: até 15 anos e 400.000 km; decisão do David, 02/12/2026).
+   Smart com pergunta → como Mercedes; sem pergunta → «Fazemos também Smart…». Outras marcas (ex.: BMW): sem prometer
+   serviço; se for pergunta, confirmamos no WhatsApp.
+   Concorrência (MAHLE, outras máquinas, outras oficinas): nunca elogiar nem comentar a qualidade, só agradecimento
+   neutro («Obrigado por partilhar a sua experiência…»).
 7. Reclamações e temas sensíveis: continuam para aprovação (pública com o número, sem link).
 Este módulo só COMPÕE os textos; enviar é do inbox.
 """
@@ -46,12 +50,24 @@ PUBLIC_PRIVATE = ("Olá {nome}! Enviámos-lhe mensagem privada com os detalhes e
                   "{nome}, respondemos-lhe por mensagem privada, com os detalhes e o contacto 🙂")
 PUBLIC_LIMIT = ("Respondemos-lhe por mensagem privada 🙂", "Obrigado, {nome}! Respondemos-lhe por mensagem privada 🙂",
                 "{nome}, respondemos-lhe por mensagem privada 🙂")
-THANKS = ("Obrigado pela partilha, {nome}! 🙂", "Obrigado pelo comentário, {nome}! 🙂", "Obrigado por partilhar, {nome}! 🙂")
+THANKS = ("Obrigado por partilhar a sua experiência, {nome}! 🙂", "Obrigado pela partilha da sua experiência, {nome}! 🙂",
+          "{nome}, obrigado por partilhar a sua experiência connosco 🙂")
+SMART_THANKS = ("Obrigado, {nome}! Fazemos também Smart, fale connosco quando quiser 🙂",
+                "Obrigado pelo comentário, {nome}! Também trabalhamos em Smart, fale connosco quando quiser 🙂")
+# elogios/comentários à qualidade de marcas e produtos (nunca sobre a concorrência)
+PRAISE = re.compile(r"boa refer[êe]ncia|boa escolha|[óo]tima (marca|escolha|refer[êe]ncia|op[çc][ãa]o|m[áa]quina|produto)|"
+                    r"excelente (marca|escolha|refer[êe]ncia|produto|m[áa]quina|op[çc][ãa]o)|grande marca|boa marca|"
+                    r"bom produto|boa m[áa]quina|recomend|qualidade|fi[áa]vel|confian[çc]a|de topo|top de gama", re.I)
+COMPETITOR = re.compile(r"\bmahle\b|\bbosch\b|\blaunch\b|\bautel\b|\btexa\b|\bdelphi\b|\bliqui ?moly\b|\bwynn'?s\b|"
+                        r"\bcastrol\b|\bmotul\b|\bmobil\b|\bshell\b|\btotal\b|\brepsol\b|\bnorauto\b|\bfeu vert\b|"
+                        r"\bmidas\b|\bbosch car service\b|outra oficina|noutra oficina|\bconcession[áa]ri|outra m[áa]quina",
+                        re.I)
+_SMART = re.compile(r"\bsmart\b|\bfortwo\b|\bforfour\b|\broadster\b(?=.*smart)", re.I)
 INFO_AFTER_NUMBER = ("Obrigado, {nome}! Para confirmarmos, fale connosco no WhatsApp " + NUMBER + ".",)
 SECOND_HEADS = ("Olá {nome}!", "{nome}, sobre esta pergunta:", "De novo olá, {nome}!")
 SECOND_WA = ("WhatsApp {numero}, resposta na hora 👉 {link}", "Fale connosco no WhatsApp {numero} 👉 {link}")
 
-_OTHER_BRANDS = ("smart", "bmw", "audi", "volkswagen", "vw", "renault", "peugeot", "citroën", "citroen", "seat", "toyota",
+_OTHER_BRANDS = ("bmw", "audi", "volkswagen", "vw", "renault", "peugeot", "citroën", "citroen", "seat", "toyota",
                  "opel", "ford", "fiat", "nissan", "kia", "hyundai", "volvo", "porsche", "skoda", "škoda", "tesla", "mini",
                  "dacia", "honda", "mazda", "jeep", "land rover", "range rover", "lexus", "alfa romeo", "mitsubishi",
                  "suzuki", "jaguar", "cupra", "ds", "chevrolet", "dodge", "iveco", "man", "scania", "daf")
@@ -87,9 +103,9 @@ def private_possible(acc: Account, age_days: float = 0, private_setting: bool = 
 
 def public_name(acc: Account, author: str) -> tuple[str, str]:
     """(prefixo @, primeiro nome) para a resposta pública: Instagram/TikTok/YouTube com @ → «@x»; Facebook/YouTube → o
-    primeiro nome; LinkedIn → nada (a API não dá o nome)."""
+    primeiro nome; LinkedIn → o primeiro nome quando se sabe (a API nem sempre o dá)."""
     a = (author or "").strip()
-    if acc.platform.startswith("linkedin") or not a:
+    if not a:
         return "", ""
     if acc.platform in ("instagram", "tiktok") or (acc.platform == "youtube" and a.startswith("@")):
         handle = a.lstrip("@").split()[0] if a.lstrip("@") else ""
@@ -111,11 +127,18 @@ def _norm(s: str) -> str:
     return re.sub(r"\W+", " ", (s or "").lower()).strip()
 
 
-def _pick(options, name: str, at: str, avoid=(), rnd=None) -> str:
-    """Escolhe uma das formas (variar), evitando as já usadas nesta publicação; com @ à frente no Instagram."""
+def _pick(options, name: str, at: str, avoid=(), rnd=None, linkedin: bool = False) -> str:
+    """Escolhe uma das formas (variar), evitando as já usadas nesta publicação; com @ à frente no Instagram; no
+    LinkedIn começa sempre por «Olá <nome>!»."""
     rnd = rnd or random
-    choices = [o for o in options if _norm(_fill(o, name)) not in {_norm(a) for a in avoid}] or list(options)
-    text = _fill(rnd.choice(choices), name)
+
+    def make(o):
+        if linkedin:
+            body = re.sub(r"^Olá!\s*", "", _fill(o, ""))
+            return f"Olá {name}! {body}" if name else f"Olá! {body}"
+        return _fill(o, name)
+    choices = [o for o in options if _norm(make(o)) not in {_norm(a) for a in avoid}] or list(options)
+    text = make(rnd.choice(choices))
     if at:
         text = f"{at} {text}"
     return text
@@ -155,17 +178,21 @@ def answer_from(acc: Account, reply: str, author: str = "") -> str:
     return t[:1].upper() + t[1:]
 
 
+def is_smart(text: str) -> bool:
+    return bool(_SMART.search(text or ""))
+
+
 def other_brand(text: str, ai_value: str = "") -> str:
-    """Marca de carro que não é Mercedes-Benz (ex.: Smart), dita pela IA ou encontrada no texto."""
+    """Marca de carro que não é Mercedes-Benz nem Smart (ex.: BMW), dita pela IA ou encontrada no texto."""
     v = (ai_value or "").strip()
-    if v and "mercedes" not in v.lower():
+    if v and "mercedes" not in v.lower() and not is_smart(v):
         return v
     low = f" {(text or '').lower()} "
     if "mercedes" in low or "classe " in low:
         return ""
     for b in _OTHER_BRANDS:
         if re.search(rf"(?<![\w-]){re.escape(b)}(?![\w-])", low):
-            return "Smart" if b == "smart" else b.upper() if len(b) <= 3 else b.title()
+            return b.upper() if len(b) <= 3 else b.title()
     return ""
 
 
@@ -211,6 +238,7 @@ def plan(acc: Account, res: dict, *, text: str, author: str = "", private_today:
     kind: pergunta_privada | pergunta_numero | limite | agradecimento | continuacao | sensivel | sem_resposta."""
     cat = res.get("categoria") or "incerto"
     at, name = public_name(acc, author)
+    li = acc.platform.startswith("linkedin")
     out = {"public": "", "private": "", "private_why": "", "kind": "sem_resposta", "limit_hit": False, "fallback": "",
            "other_brand": other_brand(text, res.get("outra_marca") or "")}
     if res.get("intent") == "spam" or cat == "spam" or not (res.get("reply") or "").strip():
@@ -227,48 +255,56 @@ def plan(acc: Account, res: dict, *, text: str, author: str = "", private_today:
     question = is_question(res, text)
     if cat in SENSITIVE_CATS:
         body = answer or "Lamentamos a situação."
-        out.update(kind="sensivel", public=_join_public(at, name, body, number=True),
+        out.update(kind="sensivel", public=_join_public(at, name, body, number=True, linkedin=li),
                    private_why="reclamação/tema sensível: vai para aprovação, sem mensagem privada")
         return out
     if not question:
         if continuation and thread_private:
-            out.update(kind="continuacao", public=_pick(PUBLIC_LIMIT[1:], name, at, avoid, rnd),
+            out.update(kind="continuacao", public=_pick(PUBLIC_LIMIT[1:], name, at, avoid, rnd, li),
                        private_why="continuação no mesmo fio, só informação: já houve mensagem privada")
         elif continuation and thread_number:
-            out.update(kind="continuacao", public=_pick(INFO_AFTER_NUMBER, name, at, avoid, rnd),
+            out.update(kind="continuacao", public=_pick(INFO_AFTER_NUMBER, name, at, avoid, rnd, li),
                        private_why="continuação no mesmo fio, só informação")
-        elif cat in QUESTION_CATS or brand_other or cat in ("incerto",):
-            out.update(kind="agradecimento", public=_pick(THANKS, name, at, avoid, rnd),
-                       private_why="comentário sem pergunta: só agradecimento")
+        elif is_smart(text) and not brand_other:
+            out.update(kind="agradecimento", public=_pick(SMART_THANKS, name, at, avoid, rnd, li),
+                       private_why="comentário sem pergunta sobre Smart: agradecimento (fazemos Smart)")
+        elif cat in QUESTION_CATS or brand_other or cat in ("incerto",) or res.get("concorrencia") is True \
+                or COMPETITOR.search(text or ""):
+            out.update(kind="agradecimento", public=_pick(THANKS, name, at, avoid, rnd, li),
+                       private_why="comentário sem pergunta: só agradecimento neutro")
         else:
-            body = clean_public(answer_from(acc, res.get("reply") or "", author)) or _fill(THANKS[1], "")
-            out.update(kind="agradecimento", public=_join_public(at, name, body, number=False),
-                       private_why="comentário sem pergunta: só agradecimento")
+            body = clean_public(answer_from(acc, res.get("reply") or "", author))
+            if not body or (PRAISE.search(body) and cat not in ("elogio", "elogio_equipa", "emoji_positivo", "humor")):
+                out.update(kind="agradecimento", public=_pick(THANKS, name, at, avoid, rnd, li),
+                           private_why="comentário sem pergunta: só agradecimento neutro")
+            else:
+                out.update(kind="agradecimento", public=_join_public(at, name, body, number=False, linkedin=li),
+                           private_why="comentário sem pergunta: só agradecimento")
         return out
     # com pergunta
     can, why = private_possible(acc, age_days, private_setting)
-    fallback = _join_public(at, name, answer or "Obrigado pela pergunta!", number=True)
+    fallback = _join_public(at, name, answer or "Obrigado pela pergunta!", number=True, linkedin=li)
     out["fallback"] = fallback
     if not can:
         out.update(kind="pergunta_numero", public=fallback, private_why=why)
         return out
     if private_today >= MAX_PRIVATE_PER_DAY:
-        out.update(kind="limite", public=_pick(PUBLIC_LIMIT, name, at, avoid, rnd), limit_hit=True,
+        out.update(kind="limite", public=_pick(PUBLIC_LIMIT, name, at, avoid, rnd, li), limit_hit=True,
                    private_why=f"já foram {private_today} mensagens privadas a esta pessoa hoje (máximo "
                                f"{MAX_PRIVATE_PER_DAY}): só resposta pública e aviso no Telegram")
         return out
     line = answer if brand_other else _safe_line(answer)
-    out.update(kind="pergunta_privada", public=_pick(PUBLIC_PRIVATE, name, at, avoid, rnd),
+    out.update(kind="pergunta_privada", public=_pick(PUBLIC_PRIVATE, name, at, avoid, rnd, li),
                private=private_text(acc, author, line, private_today + 1, mode, rnd),
                private_why=f"{private_today + 1}.ª mensagem privada a esta pessoa hoje")
     return out
 
 
-def _join_public(at: str, name: str, body: str, number: bool) -> str:
+def _join_public(at: str, name: str, body: str, number: bool, linkedin: bool = False) -> str:
     body = clean_public(body).strip()
     if body and body[-1] not in ".!?…🙂":
         body += "."
-    head = at or (f"Olá {name}!" if name else "")
+    head = at or (f"Olá {name}!" if name else "Olá!" if linkedin else "")
     text = " ".join(x for x in (head, body, NUMBER_LINE if number else "") if x)
     return text.strip()
 

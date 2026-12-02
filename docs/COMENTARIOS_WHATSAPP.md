@@ -13,8 +13,13 @@ LinkedIn, YouTube e TikTok). As contas pessoais do David ficam como estavam. O c
 | Sem pergunta (opinião, experiência, elogio) | só agradecimento curto | nenhuma |
 | Continuação no mesmo fio, só informação | «Obrigado, <nome>! Respondemos-lhe por mensagem privada 🙂» | nenhuma |
 | Continuação com uma pergunta nova | como uma pergunta | nova privada (conta para o travão) |
-| Outra marca (ex.: Smart) | educada, sem prometer serviço | se for pergunta: «confirmamos consigo no WhatsApp» |
+| Smart com pergunta | como Mercedes-Benz | como Mercedes-Benz (a Carretos também faz Smart, mesma regra: 15 anos / 400.000 km) |
+| Smart sem pergunta | «Obrigado, <nome>! Fazemos também Smart, fale connosco quando quiser 🙂» | nenhuma |
+| Outra marca (ex.: BMW) | educada, sem prometer serviço | se for pergunta: «confirmamos consigo no WhatsApp» |
+| Concorrência (ex.: MAHLE, outra máquina, outra oficina) | só «Obrigado por partilhar a sua experiência, <nome>! 🙂» (variações), nunca elogio nem comentário à qualidade | nenhuma |
 | Reclamação / tema sensível | para aprovação, com o número | nenhuma |
+
+**LinkedIn:** a resposta pública começa sempre por «Olá <nome>!» (ou «Olá!» se a API não der o nome).
 
 **Regras sempre aplicadas:**
 - Nenhuma resposta pública leva um link, nem as palavras «assistente», «agente», «bot», «automático», «24 horas»,
