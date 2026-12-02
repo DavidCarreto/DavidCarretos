@@ -59,6 +59,7 @@ class User:
     email: str = ""
     replies: dict = field(default_factory=dict)  # account_id -> responder a comentários/mensagens (True/False/None)
     manages_team: bool = False                   # «Gerir a equipa» (sem acesso total)
+    telegram_chat: str = ""                      # chat do Telegram ligado («Ligar o meu Telegram»)
 
     @property
     def can_manage_team(self) -> bool:
@@ -123,7 +124,8 @@ def load(user_id: int) -> User | None:
                    if "can_reply" in p.keys()}
     return User(r["id"], r["username"], r["name"] or r["username"], bool(r["is_admin"]), levels,
                 bool(r["must_change"]), r["email"] or "", replies,
-                bool(r["can_manage_team"]) if "can_manage_team" in r.keys() and r["can_manage_team"] else False)
+                bool(r["can_manage_team"]) if "can_manage_team" in r.keys() and r["can_manage_team"] else False,
+                (r["telegram_chat_id"] or "") if "telegram_chat_id" in r.keys() else "")
 
 
 def authenticate(username: str, password: str) -> User | None:
@@ -255,6 +257,9 @@ def set_active(user_id: int, active: bool) -> None:
         raise LimitError(f"Limite de {MAX_USERS} utilizadores ativos atingido (incluindo o administrador).")
     with connect() as conn:
         conn.execute("UPDATE users SET active=? WHERE id=?", (int(active), user_id))
+        if not active:                    # desativar desliga o Telegram (e anula um código por usar)
+            conn.execute("UPDATE users SET telegram_chat_id=NULL, telegram_code=NULL, telegram_code_exp=NULL "
+                         "WHERE id=?", (user_id,))
 
 
 def owner_id() -> int | None:

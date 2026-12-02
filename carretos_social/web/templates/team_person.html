@@ -90,4 +90,5 @@ document.querySelectorAll('input.all').forEach(a => a.addEventListener('change',
   </form>
  </div>
 </div>{% endif %}
+{% if tg_person and not locked %}{% include "_telegram_card.html" %}{% endif %}
 {% endblock %}

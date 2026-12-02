@@ -1,0 +1,21 @@
+{% set tp = tg_person %}{% if tp %}
+<div class="card" id="telegram" style="margin:12px 0">
+ <h3 style="margin-top:0">✈️ Telegram {% if tp.telegram_chat %}<span class="fmt-line ok" style="font-size:13px">✓ ligado</span>{% else %}<span class="muted" style="font-size:13px">não ligado</span>{% endif %}</h3>
+ {% set tgmsg = {'desligado': ('ok', '✓ Telegram desligado.'), 'teste_ok': ('ok', '✓ Aviso de teste enviado: veja no Telegram.'),
+   'sem_chat': ('ajustar', 'O Telegram ainda não está ligado.'), 'erro_teste': ('editar', '✕ Não consegui enviar o aviso de teste (o bot está bem configurado em ⚙?).'),
+   'sem_bot': ('editar', '✕ O bot do Telegram ainda não está configurado no ⚙ Configurar.')} %}
+ {% if tg in tgmsg %}<p class="fmt-line {{ tgmsg[tg][0] }}">{{ tgmsg[tg][1] }}</p>{% endif %}
+ {% if tg == 'link' and tg_link %}<div class="kb-form" style="margin:8px 0">
+  <b>Passo seguinte:</b> abra este link no telemóvel (com o Telegram instalado) e carregue em <b>Iniciar</b>:
+  <p style="margin:8px 0"><a class="btn gold" href="{{ tg_link }}" target="_blank" rel="noopener">Abrir o bot do Carretos Studio</a></p>
+  <p class="muted" style="font-size:12px;margin:0">O link é pessoal, só funciona uma vez e vale 24 horas. Não o partilhe.</p></div>{% endif %}
+ <p class="muted" style="font-size:13px;margin:4px 0 8px">Instale o Telegram, carregue em <b>Ligar o meu Telegram</b> e depois em <b>Iniciar</b>.
+  Recebe os avisos das publicações das contas onde pode aprovar (para aprovar, publicar à mão, rascunhos do TikTok, publicado, falhou).
+  Sem Telegram ligado, os avisos chegam por email.</p>
+ <form method="post" action="{{ '/conta/telegram' if tg_self else '/equipa/' ~ tp.id ~ '/telegram' }}" class="row" style="gap:6px;margin:0">
+  {% if tg_self %}<button class="btn {{ 'gold' if not tp.telegram_chat }}" name="action" value="ligar" {{ 'disabled' if not tg_ready }}>{{ 'Ligar outra vez' if tp.telegram_chat else 'Ligar o meu Telegram' }}</button>{% endif %}
+  {% if tp.telegram_chat %}<button class="btn" name="action" value="teste">Enviar aviso de teste</button>
+  <button class="btn" name="action" value="desligar" data-confirm="Desligar o Telegram de {{ tp.name }}? Os avisos passam a chegar por email.">Desligar</button>{% endif %}
+ </form>
+ {% if not tg_ready %}<p class="muted" style="font-size:12px">O bot do Telegram ainda não está configurado (⚙ Configurar).</p>{% endif %}
+</div>{% endif %}

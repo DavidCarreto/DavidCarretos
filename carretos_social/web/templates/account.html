@@ -14,7 +14,7 @@
 <input type="password" name="nova" minlength="8" {{ 'required' if primeira }} autocomplete="new-password">
 <label>Confirmar nova palavra-passe</label><input type="password" name="confirmar" minlength="8" {{ 'required' if primeira }} autocomplete="new-password">
 <p><button class="btn gold">Guardar</button></p></form>
-{% if not primeira %}
+{% if not primeira %}{% include "_telegram_card.html" %}
 <h2>As minhas contas</h2>
 {% for g, accs in accounts_by_group() %}{% set mine = accs|selectattr('id', 'in', me.visible_accounts)|list %}
 {% if mine %}<div class="card" style="margin-bottom:10px"><div class="ghead" style="margin:0 0 6px"><span class="gtag {{ g.id }}">{{ g.short }}</span></div>

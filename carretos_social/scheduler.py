@@ -106,12 +106,27 @@ def publish_post(conn, post_id: int, dry_run: bool = False) -> str:
                         f"Veja o rascunho no dashboard; depois de corrigir, use \"Tentar outra vez\".")
         except Exception as nexc:  # noqa: BLE001
             print("notificação falhou:", nexc)
+        _team(conn, post_id, "falhou", msg)
         print(redact(traceback.format_exc()))
         return f"#{post_id} FALHOU: {msg}"
     status = res.status or "published"
     update_post(conn, post_id, status=status, remote_id=res.remote_id, remote_url=res.url, error=res.note or None)
     _confirm(acc, row, status, res)
+    _team(conn, post_id, {"assist_sent": "manual", "tiktok_draft": "tiktok", "published": "publicado"}.get(status, ""),
+          res.url or "")
     return f"#{post_id} {status} em {acc.name} {res.url or ''} {res.note}".strip()
+
+
+def _team(conn, post_id: int, kind: str, detail: str = "") -> None:
+    """Avisos para quem aprova nessa conta (Telegram de cada pessoa, ou email). Nunca trava a publicação."""
+    if not kind:
+        return
+    try:
+        from .team_telegram import notify_outcome
+        notify_outcome(conn, get_post(conn, post_id), kind, detail)
+    except Exception as exc:  # noqa: BLE001
+        from .redact import redact
+        print("avisos da equipa:", redact(str(exc))[:200])
 
 
 def _log_failure(post_id: int, account_name: str, msg: str, tb: str) -> None:
@@ -243,8 +258,22 @@ def run_forever(interval: int = 60, sync_every_hours: int = 6) -> None:
     last_sync = 0.0
     last_li_poll = 0.0
     last_purge = ""
+    try:                                  # bot do Telegram: «Ligar o meu Telegram» e botões «✓ Aprovar»
+        from .team_telegram import start_poller
+        start_poller()
+    except Exception as exc:  # noqa: BLE001
+        print("Telegram (bot):", exc)
     while True:
         tick(echo=True)
+        try:                                            # «Para aprovar»: aviso a quem aprova (e ao David)
+            from .team_telegram import sweep_pending
+            with connect() as conn:
+                n = sweep_pending(conn)
+            if n:
+                print(datetime.now().strftime("%H:%M"), f"Telegram: {n} aviso(s) «Para aprovar» enviado(s)")
+        except Exception as exc:  # noqa: BLE001
+            from .redact import redact
+            print("avisos «Para aprovar»:", redact(str(exc))[:200])
         today = datetime.now().date().isoformat()
         if today != last_purge:                         # 1 vez por dia: apagar comentários/mensagens com mais de 12 meses
             last_purge = today

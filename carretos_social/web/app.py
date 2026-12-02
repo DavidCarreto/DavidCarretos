@@ -2660,7 +2660,9 @@ def team_person(request: Request, uid: int, msg: str = ""):
     return _render(request, "team_person.html", {
         "p": dict(r), "u": users.load(uid) if r["active"] else None, "grupos": accounts_by_group(),
         "PERMS": users.PERMS, "owner": users.owner_id(), "msg": msg, "page": "team",
-        "email_ok": mailer.configured()})
+        "email_ok": mailer.configured(), "tg": request.query_params.get("tg", ""),
+        "tg_ready": bool(os.environ.get("TELEGRAM_BOT_TOKEN")),
+        "tg_person": users.load(uid) if r["active"] else None, "tg_self": uid == me.id})
 
 
 @app.post("/equipa/{uid}/acessos")
@@ -2749,8 +2751,63 @@ async def team_update(request: Request, uid: int):
 
 
 @app.get("/conta", response_class=HTMLResponse)
-def my_account(request: Request, ok: str = "", primeira: str = ""):
-    return _render(request, "account.html", {"ok": ok, "primeira": primeira or request.state.user.must_change})
+def my_account(request: Request, ok: str = "", primeira: str = "", tg: str = ""):
+    return _render(request, "account.html", {"ok": ok, "primeira": primeira or request.state.user.must_change,
+                                             "tg": tg, "tg_ready": bool(os.environ.get("TELEGRAM_BOT_TOKEN")),
+                                             "tg_person": request.state.user, "tg_self": True})
+
+
+def _telegram_action(target, action: str, back: str, allow_link: bool):
+    """Ligar (só a própria pessoa), desligar e enviar aviso de teste. O código nunca vai para o endereço nem para
+    os registos: o link aparece só nesta resposta."""
+    from .. import team_telegram as tt
+    if action == "ligar" and allow_link:
+        url = tt.new_link(target.id)
+        if not url:
+            return RedirectResponse(back + "?tg=sem_bot#telegram", 303)
+        return _TGLink(url)
+    if action == "desligar":
+        tt.unlink(target.id)
+        return RedirectResponse(back + "?tg=desligado#telegram", 303)
+    if action == "teste":
+        if not target.telegram_chat:
+            return RedirectResponse(back + "?tg=sem_chat#telegram", 303)
+        try:
+            tt.send_to(target.telegram_chat, f"Teste: o Telegram de <b>{target.name}</b> está ligado ao Carretos Studio. "
+                                              "Aqui vão chegar os avisos das publicações das suas contas.")
+        except Exception:  # noqa: BLE001
+            return RedirectResponse(back + "?tg=erro_teste#telegram", 303)
+        return RedirectResponse(back + "?tg=teste_ok#telegram", 303)
+    return RedirectResponse(back, 303)
+
+
+@app.post("/conta/telegram")
+def my_telegram(request: Request, action: str = Form("")):
+    me = users.load(request.state.user.id)
+    resp = _telegram_action(me, action, "/conta", allow_link=True)
+    if isinstance(resp, _TGLink):
+        return _render(request, "account.html", {"ok": "", "primeira": False, "tg": "link", "tg_link": resp.url,
+                                                 "tg_ready": True, "tg_person": me, "tg_self": True})
+    return resp
+
+
+@app.post("/equipa/{uid}/telegram")
+def team_telegram(request: Request, uid: int, action: str = Form("")):
+    me = request.state.user
+    target = users.load(uid)
+    if not target or not me.can_manage_team or (not me.may_edit(target) and uid != me.id):
+        return _forbidden()
+    if action == "ligar" and uid != me.id:
+        return _forbidden("Cada pessoa liga o seu próprio Telegram (em «A minha conta»).")
+    if action == "ligar":
+        return RedirectResponse("/conta#telegram", 303)
+    return _telegram_action(target, action, f"/equipa/{uid}/acessos", allow_link=False)
+
+
+class _TGLink:
+    def __init__(self, url: str):
+        self.url = url
+
 
 
 @app.post("/conta")
@@ -3131,6 +3188,11 @@ def config_telegram_chat(request: Request):
     if not token:
         return RedirectResponse("/configurar?tg=erro&motivo=" + quote("primeiro guarde o token do bot"), 303)
     bot = _telegram_username()
+    from ..team_telegram import last_chat
+    seen = last_chat()                      # o bot do agendador já lê as mensagens (e regista o último chat)
+    if seen:
+        envfile.set_env({"TELEGRAM_CHAT_ID": seen}, root=ROOT)
+        return RedirectResponse("/configurar?tg=chat", 303)
     try:
         updates = http("GET", f"https://api.telegram.org/bot{token}/getUpdates", retries=1).json().get("result", [])
     except Exception as exc:  # noqa: BLE001

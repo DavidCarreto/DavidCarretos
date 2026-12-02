@@ -30,8 +30,9 @@ Não alterar, não apagar, não reutilizar e não mudar definições de:
 **Emails**
 - Os emails com assunto "[Carretos] …" e "📬 Resumo diário Carretos" são do sistema de avaliações.
   Este sistema (Carretos Studio) só envia emails de convite, de reposição de palavra-passe, com as legendas dos
-  vídeos enviados para os rascunhos do TikTok, alertas de ligações às redes com problemas e avisos de pedidos de
-  parceria recebidos em comentários (para a lista de ⚙ Configurar), com assunto
+  vídeos enviados para os rascunhos do TikTok, alertas de ligações às redes com problemas, avisos de pedidos de
+  parceria recebidos em comentários (para a lista de ⚙ Configurar) e avisos de publicação para quem aprova e não ligou
+  o Telegram (decisão do David a 02/12/2026; ver docs/TELEGRAM_EQUIPA.md), com assunto
   "Carretos Studio · …", a partir de uma conta de email PRÓPRIA (SMTP no ⚙), nunca a "carretos-avaliacoes".
   ⚠ Temporário (decisão do David a 28/11/2026): o Studio usa o Gmail carretoshoprepair@gmail.com, que é a mesma
   conta do sistema de avaliações, mas com palavras-passe de aplicação PRÓPRIAS do Studio (envio e leitura dos avisos

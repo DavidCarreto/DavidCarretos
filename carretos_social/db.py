@@ -53,6 +53,12 @@ CREATE TABLE IF NOT EXISTS post_history (
     note TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_post_history ON post_history(post_id, id);
+CREATE TABLE IF NOT EXISTS tg_avisos (          -- avisos de publicação já enviados à equipa (não repetir)
+    post_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (post_id, kind)
+);
 
 -- base de conhecimento (dashboard → Conhecimento): a IA só afirma o que aqui estiver "publicável"
 CREATE TABLE IF NOT EXISTS knowledge (
@@ -211,6 +217,10 @@ MIGRATIONS = [  # colunas acrescentadas depois (ALTER TABLE é ignorado se já e
     "ALTER TABLE inbox ADD COLUMN parent_id TEXT",        # comentário a que este responde (para não entrar em ciclos)
     "ALTER TABLE user_accounts ADD COLUMN can_reply INTEGER",   # responder a comentários/mensagens (NULL = como «aprovar»)
     "ALTER TABLE users ADD COLUMN can_manage_team INTEGER",     # «Gerir a equipa» sem acesso total
+    "ALTER TABLE users ADD COLUMN telegram_chat_id TEXT",       # Telegram da pessoa (avisos e «✓ Aprovar»)
+    "ALTER TABLE users ADD COLUMN telegram_code TEXT",          # código de ligação (só o hash; uso único)
+    "ALTER TABLE users ADD COLUMN telegram_code_exp TEXT",      # validade do código (24 h)
+    "ALTER TABLE users ADD COLUMN telegram_linked_at TEXT",
 ]
 
 
