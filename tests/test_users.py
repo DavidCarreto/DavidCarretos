@@ -1275,9 +1275,14 @@ def test_inbox_webhook_auto_replies_and_safeguards(client, monkeypatch):
     body = _json.dumps(fb).encode()
     client.post("/webhooks/meta", content=body, headers=_signed(body, secret))
     urls = [u for u, _ in sent]
-    assert any(u.endswith("/222_1_c2/comments") for u in urls) and not any(u.endswith("/me/messages") for u in urls)
+    # contas da Carretos (02/12/2026): primeiro a mensagem privada (Private Reply) com o link; no comentário, sem link
+    assert any(u.endswith("/222_1_c2/comments") for u in urls) and any(u.endswith("/me/messages") for u in urls)
+    assert [u for u in urls if u.endswith(("/me/messages", "/222_1_c2/comments"))][0].endswith("/me/messages")
+    priv = next(k["json"] for u, k in sent if u.endswith("/me/messages"))
+    assert priv["recipient"] == {"comment_id": "222_1_c2"}
+    assert "https://wa.me/message/DZWX5EZATYSWF1" in priv["message"]["text"] and "?text=" not in priv["message"]["text"]
     reply = next(k["data"]["message"] for u, k in sent if u.endswith("/222_1_c2/comments"))
-    assert reply.startswith("Olá Cliente!") and "wa.me/message/" in reply and "?text=" not in reply
+    assert "Cliente" in reply and "privada" in reply and "wa.me" not in reply and "211" not in reply
     assert "Respondido sozinho" in alerts[-1] and "Apagar" not in alerts[-1] or True
     # o mesmo evento reenviado pela Meta não responde duas vezes
     n = len(sent)
@@ -1298,8 +1303,8 @@ def test_inbox_webhook_auto_replies_and_safeguards(client, monkeypatch):
     body = _json.dumps(ig).encode()
     client.post("/webhooks/meta", content=body, headers=_signed(body, secret))
     ig_reply = next(k["data"]["message"] for u, k in sent if u.endswith("/igc1/replies"))
-    assert ig_reply.startswith("@cliente_x") and "211 45 46 46 (diga que vem do Instagram)" in ig_reply \
-        and "wa.me" not in ig_reply                                       # comentário IG: número, não link
+    assert ig_reply.startswith("@cliente_x") and ig_reply.endswith("Fale connosco no WhatsApp 211 45 46 46.") \
+        and "wa.me" not in ig_reply and "diga que vem" not in ig_reply   # comentário IG: só o número, não link
     dms = [k["json"] for u, k in sent if u.endswith("/me/messages") and k["json"]["recipient"] == {"id": "u7"}]
     assert len(dms) == 1 and "wa.me/message/" in dms[0]["message"]["text"] \
         and "UBJQHBPV3Y4IC1" in dms[0]["message"]["text"]
@@ -1356,7 +1361,8 @@ def test_inbox_replies_identify_commenter(client, monkeypatch):
     monkeypatch.setenv("IG_CARRETOSGROUP_TOKEN", "t"); monkeypatch.setenv("IG_CARRETOSGROUP_USER_ID", "17")
     page = client.post("/mensagens/testar", data={"conta": "ig_carretosgroup", "tipo": "comment", "texto": "Preço?",
                                                   "quem": "maria.r"}).text
-    assert "Resposta como vai sair" in page and "@maria.r Para saber o preço" in page
+    assert "Resposta como vai sair" in page and "@maria.r " in page and "Fale connosco no WhatsApp 211 45 46 46." in page
+    assert "Mensagem privada:" in page and "aprovação da Meta" in page
 
 
 def test_inbox_recipient_own_accounts_already_answered_and_log(client, monkeypatch):

@@ -4,7 +4,8 @@ Contas da Carretos Group, AURON e Carreto Clips:
 - 1.ª mensagem privada de cada conversa → resposta FIXA que encaminha para o assistente do WhatsApp (24 h), sem IA e
   sem aprovação. No Messenger envia o Studio; no Instagram já responde a Meta (regra automática do Business Suite), por
   isso o Studio não envia nada (não duplicar). Tudo o que chega DEPOIS da 1.ª mensagem → só aviso no Telegram.
-- Comentários públicos → resposta curta no fio, sempre com o WhatsApp (simples sai sozinho, sensível espera aprovação).
+- Comentários públicos → ver comment_rule (02/12/2026): pública sem link (+ mensagem privada no Facebook) ou com o
+  número; sem pergunta, só agradecimento.
 As contas pessoais do David NÃO entram nesta regra.
 
 Os textos estão num só sítio, editáveis em ⚙ Configurar (POUCOS_CANAIS_TEXTO, POUCOS_CANAIS_COMENTARIO,
@@ -50,7 +51,8 @@ DEFAULT_LINKS = {
     "tt_carretoclips": "https://wa.me/message/N54DFQ6ITB5ZL1",
 }
 IG_COMMENT_NUMBER = "211 45 46 46 (diga que vem do Instagram)"
-DEFAULT_COMMENT = "{nome}, obrigado pelo comentário! Para preço, orçamentos e marcações, o nosso assistente no WhatsApp responde 24 horas: {whatsapp}"
+# comentários públicos: nunca link, «assistente» nem «24 horas» (decisão do David, 02/12/2026; ver comment_rule)
+DEFAULT_COMMENT = "{nome}, obrigado pelo comentário! Para preço e marcações, fale connosco no WhatsApp 211 45 46 46."
 # saudação do Messenger (máx. 160 caracteres; {{user_first_name}} é trocado pela Meta pelo nome de quem abre a conversa)
 DEFAULT_GREETING = ("Olá {{user_first_name}}! Para preço, orçamentos e marcações, o nosso assistente no WhatsApp "
                     "responde 24 horas: é o canal mais rápido.")
@@ -206,7 +208,7 @@ def ensure_whatsapp(acc: Account, reply: str) -> str:
     """Comentários: a resposta leva sempre o WhatsApp (acrescenta uma frase curta se a IA não o pôs)."""
     if not reply or has_whatsapp(reply):
         return reply
-    return f"{reply.rstrip()} Preço e marcações no WhatsApp, 24 horas: {whatsapp_for_comment(acc)}"
+    return f"{reply.rstrip()} Fale connosco no WhatsApp 211 45 46 46."
 
 
 def greeting_text() -> str:
@@ -220,6 +222,9 @@ def is_first_message(conn, acc_id: str, author_id: str, item_id: int) -> bool:
     if not author_id:
         return False
     since = (datetime.now() - timedelta(hours=repeat_hours())).isoformat(timespec="seconds")
+    from .comment_rule import private_recipient_since
+    if private_recipient_since(conn, acc_id, author_id, since):
+        return False          # respondeu à nossa mensagem privada (vinda de um comentário): é mensagem SEGUINTE
     return not conn.execute("SELECT 1 FROM inbox WHERE account_id=? AND author_id=? AND kind='message' AND id<>? "
                             "AND created_at >= ? AND id < ?", (acc_id, author_id, item_id, since, item_id)).fetchone()
 
@@ -419,7 +424,12 @@ def window_start(conn, acc_id: str, author_id: str):
     """Início da janela atual: a última 1.ª mensagem (resposta fixa / regra da Meta) desta pessoa a esta conta."""
     r = conn.execute("SELECT created_at FROM inbox WHERE account_id=? AND author_id=? AND kind='message' AND category "
                      "IN ('primeira_mensagem','primeira_mensagem_ig') ORDER BY id DESC LIMIT 1", (acc_id, author_id)).fetchone()
-    return r["created_at"] if r else None
+    first = r["created_at"] if r else None
+    # ou a última mensagem privada enviada a partir de um comentário (Private Reply), se for mais recente
+    from .comment_rule import private_recipient_since
+    since = (datetime.now() - timedelta(hours=repeat_hours())).isoformat(timespec="seconds")
+    priv = private_recipient_since(conn, acc_id, author_id, since)
+    return max(x for x in (first, priv) if x) if (first or priv) else None
 
 
 def ai_replies_in_window(conn, acc_id: str, author_id: str) -> int:

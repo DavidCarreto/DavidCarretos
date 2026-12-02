@@ -1,0 +1,300 @@
+"""Comentários das contas da Carretos (02/12/2026): pública sem link + mensagem privada no Facebook, número nas outras
+redes, só agradecimento sem pergunta, travão de 5 privadas por pessoa por dia, continuações e outras marcas."""
+import re
+
+import pytest
+
+FORBIDDEN = re.compile(r"https?://|wa\.me|assistente|\bagente|\bbot\b|autom[áa]tic|24 horas|24/7|a qualquer hora", re.I)
+
+
+def _ai(text):
+    """IA simulada (sem chamadas reais): classificação e resposta como a IA as devolve no modo da regra."""
+    t = text.lower()
+    if "óleo da caixa" in t:
+        return {"intent": "pergunta", "categoria": "duvida_tecnica", "confianca": "alta", "pergunta": True,
+                "reply": "O intervalo depende do modelo e da caixa, confirmamos consigo para o seu carro.", "lang": "pt"}
+    if "revisão do c220" in t or "quanto custa" in t:
+        return {"intent": "preco", "categoria": "pergunta_simples", "confianca": "alta", "pergunta": True,
+                "reply": "Depende do modelo e do historial. O nosso assistente responde 24 horas: https://wa.me/123",
+                "lang": "pt"}
+    if "mahle" in t:
+        return {"intent": "outro", "categoria": "duvida_tecnica", "confianca": "alta", "pergunta": False,
+                "reply": "A MAHLE é uma ótima marca, fale com o nosso assistente no WhatsApp.", "lang": "pt"}
+    if t.strip() == "é 7g":
+        return {"intent": "outro", "categoria": "incerto", "confianca": "baixa", "pergunta": False,
+                "reply": "Obrigado pela informação.", "lang": "pt"}
+    if "smart" in t:
+        return {"intent": "outro", "categoria": "neutro", "confianca": "alta", "pergunta": False, "outra_marca": "Smart",
+                "reply": "Esperamos por si na próxima revisão!", "lang": "pt"}
+    return {"intent": "elogio", "categoria": "elogio", "confianca": "alta", "pergunta": False,
+            "reply": "Obrigado pelo comentário!", "lang": "pt"}
+
+
+@pytest.fixture
+def env(monkeypatch):
+    from carretos_social import inbox
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "teste-sem-chamadas")
+    monkeypatch.setattr("carretos_social.content.ai.inbox_reply",
+                        lambda acc, kind, text, author, wa, post_text="", avoid=None, rule=False: dict(_ai(text)))
+    sent, private, tg = [], [], []
+    monkeypatch.setattr(inbox, "_send", lambda acc, row, res: sent.append((acc.id, res["reply"])) or "R1")
+    monkeypatch.setattr(inbox, "_send_private", lambda acc, row, text: private.append((acc.id, text)) or "PSID-1")
+    monkeypatch.setattr(inbox, "_tg", lambda text, buttons=None, silent=False: tg.append(text))
+    monkeypatch.setattr(inbox, "answered_elsewhere", lambda acc, row: None)
+    monkeypatch.setattr(inbox, "fetch_post_text", lambda acc, ctx: "")
+    monkeypatch.setattr(inbox, "in_fb_group", lambda acc, row: False)
+    for acc_id in ("fb_carretosgroup", "ig_carretosgroup", "li_carretosgroup", "yt_carretosgroup", "fb_auron"):
+        inbox.save_account_settings(acc_id, mode="simples", enabled=True)
+    return sent, private, tg
+
+
+_N = [0]
+
+
+def _comment(acc_id, network, text, author_id="joao", author="João Silva", parent_id=None, context="POST_1"):
+    from carretos_social import inbox
+    _N[0] += 1
+    return inbox.receive_items([{"account_id": acc_id, "network": network, "kind": "comment",
+                                 "external_id": f"c{_N[0]}", "author_id": author_id, "author": author, "text": text,
+                                 "context": context, "own": "PAGE", "parent_id": parent_id}], background=False)[0]
+
+
+def _row(iid):
+    from carretos_social.db import connect
+    with connect() as conn:
+        return dict(conn.execute("SELECT * FROM inbox WHERE id=?", (iid,)).fetchone())
+
+
+def _public_clean(text):
+    assert text and not FORBIDDEN.search(text), text
+
+
+def test_facebook_question_public_short_and_private_with_link(env):
+    sent, private, tg = env
+    a = _comment("fb_carretosgroup", "facebook", "Boa noite com quantos km se deve mudar o óleo da caixa?")
+    r = _row(a)
+    assert r["status"] == "respondido"
+    pub = sent[-1][1]
+    _public_clean(pub)
+    assert pub.startswith(("Olá João!", "João,", "Obrigado pela pergunta, João!")) and "privada" in pub
+    assert "211" not in pub
+    priv = private[-1][1]
+    assert priv.startswith("Olá João, bem-vindo à Carretos Group")
+    assert "O intervalo depende do modelo e da caixa" in priv
+    assert "Fale connosco no WhatsApp 211 45 46 46, tem resposta na hora 👉 https://wa.me/message/DZWX5EZATYSWF1" in priv
+    assert priv.endswith("Equipa Carretos Group")
+    assert r["private_reply"] == priv and "mensagem privada enviada" in r["note"]
+    assert any("Mensagem privada enviada" in t for t in tg)          # aviso no Telegram com o texto
+
+
+def test_second_question_same_day_new_private_without_welcome(env):
+    sent, private, tg = env
+    _comment("fb_carretosgroup", "facebook", "Boa noite com quantos km se deve mudar o óleo da caixa?")
+    _comment("fb_carretosgroup", "facebook", "E quanto custa a revisão do C220?", context="POST_2")
+    assert len(private) == 2
+    second = private[-1][1]
+    assert "bem-vindo" not in second and "Depende do modelo e do historial" in second
+    assert "assistente" not in second and "24 horas" not in second
+    assert "https://wa.me/message/DZWX5EZATYSWF1" in second and second.endswith("Equipa Carretos Group")
+    _public_clean(sent[-1][1])
+
+
+def test_sixth_question_same_day_only_public_and_telegram(env):
+    sent, private, tg = env
+    for i in range(5):
+        _comment("fb_carretosgroup", "facebook", f"Quanto custa a revisão do C220? ({i})", context=f"P{i}")
+    assert len(private) == 5
+    n_tg = len(tg)
+    f = _comment("fb_carretosgroup", "facebook", "Quanto custa a revisão do C220? (6)", context="P6")
+    assert len(private) == 5                                         # nenhuma 6.ª privada
+    pub = sent[-1][1]
+    _public_clean(pub)
+    assert "Respondemos-lhe por mensagem privada" in pub or "respondemos-lhe por mensagem privada" in pub
+    assert any("5 mensagens privadas hoje" in t for t in tg[n_tg:])
+    assert _row(f)["status"] == "respondido"
+
+
+def test_comment_without_question_only_thanks(env):
+    sent, private, tg = env
+    a = _comment("fb_carretosgroup", "facebook", "Já tenho há 6 anos marca MAHLE.")
+    pub = sent[-1][1]
+    _public_clean(pub)
+    assert "obrigado" in pub.lower() and "211" not in pub and "preço" not in pub.lower() and "marcaç" not in pub.lower()
+    assert not private and not _row(a)["private_reply"]
+
+
+def test_continuation_info_only_short_public(env):
+    sent, private, tg = env
+    a = _comment("fb_carretosgroup", "facebook", "Boa noite com quantos km se deve mudar o óleo da caixa?",
+                 author="António Costa", author_id="ant")
+    ext = _row(a)["external_id"]
+    b = _comment("fb_carretosgroup", "facebook", "é 7G", author="António Costa", author_id="ant", parent_id=ext)
+    assert _row(b)["status"] == "respondido" and len(private) == 1
+    pub = sent[-1][1]
+    _public_clean(pub)
+    assert pub in ("Obrigado, António! Respondemos-lhe por mensagem privada 🙂",
+                   "António, respondemos-lhe por mensagem privada 🙂")
+
+
+def test_continuation_with_new_question_new_private(env):
+    sent, private, tg = env
+    a = _comment("fb_carretosgroup", "facebook", "Boa noite com quantos km se deve mudar o óleo da caixa?",
+                 author="António Costa", author_id="ant")
+    _comment("fb_carretosgroup", "facebook", "E quanto custa a revisão do C220?", author="António Costa",
+             author_id="ant", parent_id=_row(a)["external_id"])
+    assert len(private) == 2
+
+
+def test_other_brand_no_service_promise(env):
+    sent, private, tg = env
+    _comment("fb_carretosgroup", "facebook", "Na próxima revisão do Smart 453 vamos experimentar essa máquina")
+    pub = sent[-1][1]
+    _public_clean(pub)
+    assert "obrigado" in pub.lower() and "esperamos por si" not in pub.lower() and not private
+
+
+def test_other_brand_question_routes_to_whatsapp():
+    from carretos_social import comment_rule as cr
+    from carretos_social.config import accounts
+    res = {"intent": "pergunta", "categoria": "pergunta_simples", "confianca": "alta", "pergunta": True,
+           "reply": "Sim, fazemos a revisão do seu Smart!"}
+    p = cr.plan(accounts()["fb_carretosgroup"], res, text="Fazem a revisão do Smart fortwo?", author="Rui Lopes")
+    assert "fazemos" not in p["private"].lower() and "Smart" in p["private"] and "confirmamos" in p["private"]
+    q = cr.plan(accounts()["ig_carretosgroup"], res, text="Fazem a revisão do Smart fortwo?", author="rui_l")
+    assert "fazemos" not in q["public"].lower() and q["public"].endswith("Fale connosco no WhatsApp 211 45 46 46.")
+
+
+@pytest.mark.parametrize("acc_id,network,author", [("ig_carretosgroup", "instagram", "joao_s"),
+                                                   ("li_carretosgroup", "linkedin", ""),
+                                                   ("yt_carretosgroup", "youtube", "@joaos")])
+def test_other_networks_number_without_link(env, acc_id, network, author):
+    sent, private, tg = env
+    _comment(acc_id, network, "Quanto custa a revisão do C220?", author=author, author_id="x" + acc_id)
+    pub = sent[-1][1]
+    _public_clean(pub)
+    assert "Fale connosco no WhatsApp 211 45 46 46." in pub and "Depende do modelo e do historial" in pub
+    assert not private
+    if author:
+        assert pub.startswith("@")
+
+
+def test_private_failure_falls_back_to_number_and_alerts(env, monkeypatch):
+    sent, private, tg = env
+    from carretos_social import inbox
+
+    def boom(acc, row, text):
+        raise RuntimeError("(#10) This message is sent outside of allowed window")
+    monkeypatch.setattr(inbox, "_send_private", boom)
+    a = _comment("fb_carretosgroup", "facebook", "Boa noite com quantos km se deve mudar o óleo da caixa?")
+    pub = sent[-1][1]
+    _public_clean(pub)
+    assert pub.endswith("Fale connosco no WhatsApp 211 45 46 46.") and "privada" not in pub
+    assert any("A mensagem privada falhou" in t and "outside of allowed window" in t for t in tg)
+    assert "falhou" in _row(a)["note"] and not _row(a)["private_reply"]
+
+
+def test_old_comment_no_private():
+    from carretos_social import comment_rule as cr
+    from carretos_social.config import accounts
+    res = _ai("Boa noite com quantos km se deve mudar o óleo da caixa?")
+    p = cr.plan(accounts()["fb_carretosgroup"], res, text="óleo da caixa?", author="Ana", age_days=8)
+    assert not p["private"] and "7 dias" in p["private_why"] and "211 45 46 46" in p["public"]
+
+
+def test_instagram_private_after_meta_approval(monkeypatch):
+    from carretos_social import comment_rule as cr
+    from carretos_social.config import accounts
+    res = _ai("Boa noite com quantos km se deve mudar o óleo da caixa?")
+    p = cr.plan(accounts()["ig_carretosgroup"], res, text="óleo da caixa?", author="ana_c")
+    assert not p["private"] and "Meta" in p["private_why"]
+    monkeypatch.setenv("POUCOS_CANAIS_IG_PRIVADAS", "sim")
+    p = cr.plan(accounts()["ig_carretosgroup"], res, text="óleo da caixa?", author="ana_c")
+    assert p["private"] and "https://wa.me/message/X6VMXCYAK4XAF1" in p["private"]
+    assert p["public"].startswith("@ana_c ") and "privada" in p["public"]
+
+
+def test_complaint_goes_to_approval_and_approve_sends_private_first(env, monkeypatch):
+    sent, private, tg = env
+    from carretos_social import inbox
+    monkeypatch.setattr("carretos_social.content.ai.inbox_reply",
+                        lambda *a, **k: {"intent": "reclamacao", "categoria": "reclamacao", "confianca": "alta",
+                                         "pergunta": False, "alert": True,
+                                         "reply": "Lamentamos a situação. Fale com o assistente 24 horas: https://wa.me/x"})
+    a = _comment("fb_carretosgroup", "facebook", "Péssimo serviço, ninguém me respondeu")
+    r = _row(a)
+    assert r["status"] == "proposta" and not sent
+    _public_clean(r["reply"])
+    assert r["reply"].endswith("Fale connosco no WhatsApp 211 45 46 46.")
+    # pergunta com aprovação (confiança baixa): ao aprovar sai primeiro a privada e depois a pública
+    monkeypatch.setattr("carretos_social.content.ai.inbox_reply",
+                        lambda *a, **k: {"intent": "pergunta", "categoria": "duvida_tecnica", "confianca": "baixa",
+                                         "pergunta": True, "reply": "Depende do motor."})
+    b = _comment("fb_carretosgroup", "facebook", "A caixa dá esticões, o que pode ser?", author_id="z")
+    rb = _row(b)
+    assert rb["status"] == "proposta" and rb["private_reply"] and "privada" in rb["reply"]
+    monkeypatch.setattr(inbox, "comment_exists", lambda acc, row: True)
+    monkeypatch.setattr(inbox, "already_answered", lambda acc, row: False)
+    inbox.approve(b)
+    assert private[-1][1] == rb["private_reply"] and sent[-1][1] == rb["reply"]
+    assert _row(b)["private_reply"] == rb["private_reply"]
+
+
+def test_messenger_reply_after_private_is_followup(env, monkeypatch):
+    sent, private, tg = env
+    from carretos_social import inbox, poucos_canais as pc
+    pc.set_enabled(True, by="teste")
+    monkeypatch.setattr(inbox, "sender_name", lambda acc, sid: "João Silva")
+    monkeypatch.setattr(inbox, "team_replied", lambda acc, row: False)
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda acc, text, instr, facts, prev:
+                        {"line": "Vemos isso consigo pelo WhatsApp.", "urgente": False})
+    _comment("fb_carretosgroup", "facebook", "Boa noite com quantos km se deve mudar o óleo da caixa?")
+    m = inbox.receive_items([{"account_id": "fb_carretosgroup", "network": "facebook", "kind": "message",
+                              "external_id": "m1", "author_id": "PSID-1", "author": "João Silva",
+                              "text": "É um C220 de 2016", "context": "", "own": "PAGE"}], background=False)[0]
+    r = _row(m)
+    assert r["category"] == "seguinte_ia" and "bem-vindo" not in (r["reply"] or "")
+    assert r["reply"].startswith("Olá João!")
+
+
+def test_simulator_shows_public_and_private_per_network():
+    from carretos_social import inbox
+    from carretos_social.config import accounts
+    import carretos_social.content.ai as ai
+    ai_orig = ai.inbox_reply
+    try:
+        ai.inbox_reply = lambda *a, **k: _ai("Boa noite com quantos km se deve mudar o óleo da caixa?")
+        import os
+        os.environ["SOCIAL_ANTHROPIC_API_KEY"] = "teste-sem-chamadas"
+        r = inbox.simulate(accounts()["fb_carretosgroup"], "comment", "Boa noite com quantos km se deve mudar o óleo da caixa?",
+                           "João Silva", "normal", 0)
+        assert r["private_reply"] and "privada" in r["reply"]
+        nets = {n["rede"]: n for n in r["redes"]}
+        assert nets["Facebook"]["private"] and not nets["Instagram"]["private"]
+        assert "211 45 46 46" in nets["Instagram"]["public"] and "211 45 46 46" in nets["LinkedIn"]["public"]
+        for n in r["redes"]:
+            _public_clean(n["public"])
+        r5 = inbox.simulate(accounts()["fb_carretosgroup"], "comment", "óleo da caixa?", "João Silva", "normal", 5)
+        assert not r5["private_reply"] and "máximo 5" in r5["private_why"]
+        r1 = inbox.simulate(accounts()["fb_carretosgroup"], "comment", "óleo da caixa?", "João Silva", "normal", 1)
+        assert "bem-vindo" not in r1["private_reply"]
+    finally:
+        ai.inbox_reply = ai_orig
+        os.environ.pop("SOCIAL_ANTHROPIC_API_KEY", None)
+
+
+def test_no_public_reply_ever_has_link_or_forbidden_words():
+    from carretos_social import comment_rule as cr
+    from carretos_social.config import accounts
+    texts = ["Boa noite com quantos km se deve mudar o óleo da caixa?", "E quanto custa a revisão do C220?",
+             "Já tenho há 6 anos marca MAHLE.", "é 7G", "Na próxima revisão do Smart 453 vamos experimentar essa máquina",
+             "Top!"]
+    for acc in accounts().values():
+        if acc.platform not in cr.COMMENT_PLATFORMS or not __import__("carretos_social.poucos_canais",
+                                                                      fromlist=["x"]).in_rule(acc):
+            continue
+        for t in texts:
+            for n in (0, 1, 5):
+                for cont in (False, True):
+                    p = cr.plan(acc, _ai(t), text=t, author="Maria Lopes", private_today=n, continuation=cont,
+                                thread_private=cont)
+                    _public_clean(p["public"])

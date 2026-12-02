@@ -1,0 +1,351 @@
+"""Respostas a COMENTÁRIOS nas contas da Carretos (Carretos Group, AURON, Carreto Clips): encaminhar para o WhatsApp
+sem o mostrar aos concorrentes (decisão do David, 02/12/2026).
+
+1. Nunca em comentários públicos: link do WhatsApp, «assistente», «agente», «bot», «automático», «24 horas», «24/7»,
+   «a qualquer hora».
+2. Comentário com PERGUNTA ou interesse:
+   a) Facebook (e Instagram quando a Meta aprovar instagram_manage_messages; ⚙ POUCOS_CANAIS_IG_PRIVADAS = sim):
+      pública curta sem link nem número («Enviámos-lhe mensagem privada…») + mensagem privada (Private Replies, 1 por
+      comentário, até 7 dias) com a resposta à pergunta + WhatsApp com o link curto da conta + «Equipa <marca>».
+      Da 2.ª privada à mesma pessoa no mesmo dia: sem boas-vindas e mais curta. Travão: 5 privadas por pessoa por dia;
+      depois só a pública curta e aviso no Telegram.
+   b) Instagram (até à aprovação), LinkedIn, YouTube, TikTok, ou privada impossível/falhada: pública curta com a
+      resposta + «Fale connosco no WhatsApp 211 45 46 46» (só o número).
+3. Sem pergunta (opinião, experiência, elogio): só agradecimento público curto.
+5. Continuação no mesmo fio: pergunta nova → nova privada; só informação e já houve privada → «Respondemos-lhe por
+   mensagem privada 🙂».
+6. Marcas que não são Mercedes-Benz (ex.: Smart): sem prometer serviço; se for pergunta, confirmamos no WhatsApp.
+7. Reclamações e temas sensíveis: continuam para aprovação (pública com o número, sem link).
+Este módulo só COMPÕE os textos; enviar é do inbox.
+"""
+from __future__ import annotations
+
+import os
+import random
+import re
+from datetime import datetime, timedelta
+
+from .config import Account
+
+NUMBER = "211 45 46 46"
+NUMBER_LINE = f"Fale connosco no WhatsApp {NUMBER}."
+MAX_PRIVATE_PER_DAY = 5
+PRIVATE_MAX_DAYS = 7
+QUESTION_CATS = {"pergunta_simples", "duvida_tecnica", "politica_pergunta"}
+SENSITIVE_CATS = {"reclamacao", "garantia_legal"}
+COMMENT_PLATFORMS = ("facebook_page", "instagram", "linkedin_org", "youtube", "tiktok")
+
+# o que nunca pode aparecer numa resposta pública (ponto 1)
+FORBIDDEN = re.compile(r"assistente|\bagentes?\b|\bbots?\b|autom[áa]tic|24\s*horas|\b24\s*h\b|24/7|a qualquer hora", re.I)
+_LINK = re.compile(r"https?://\S+|\bwa\.me/\S+|\bm\.me/\S+|\bwww\.\S+", re.I)
+_PHONE = re.compile(r"\+?\d[\d\s]{7,}\d")
+
+PUBLIC_PRIVATE = ("Olá {nome}! Enviámos-lhe mensagem privada com os detalhes e o contacto 🙂",
+                  "Olá {nome}! Já lhe enviámos mensagem privada com os detalhes e o contacto 🙂",
+                  "Obrigado pela pergunta, {nome}! Enviámos-lhe os detalhes e o contacto por mensagem privada 🙂",
+                  "{nome}, respondemos-lhe por mensagem privada, com os detalhes e o contacto 🙂")
+PUBLIC_LIMIT = ("Respondemos-lhe por mensagem privada 🙂", "Obrigado, {nome}! Respondemos-lhe por mensagem privada 🙂",
+                "{nome}, respondemos-lhe por mensagem privada 🙂")
+THANKS = ("Obrigado pela partilha, {nome}! 🙂", "Obrigado pelo comentário, {nome}! 🙂", "Obrigado por partilhar, {nome}! 🙂")
+INFO_AFTER_NUMBER = ("Obrigado, {nome}! Para confirmarmos, fale connosco no WhatsApp " + NUMBER + ".",)
+SECOND_HEADS = ("Olá {nome}!", "{nome}, sobre esta pergunta:", "De novo olá, {nome}!")
+SECOND_WA = ("WhatsApp {numero}, resposta na hora 👉 {link}", "Fale connosco no WhatsApp {numero} 👉 {link}")
+
+_OTHER_BRANDS = ("smart", "bmw", "audi", "volkswagen", "vw", "renault", "peugeot", "citroën", "citroen", "seat", "toyota",
+                 "opel", "ford", "fiat", "nissan", "kia", "hyundai", "volvo", "porsche", "skoda", "škoda", "tesla", "mini",
+                 "dacia", "honda", "mazda", "jeep", "land rover", "range rover", "lexus", "alfa romeo", "mitsubishi",
+                 "suzuki", "jaguar", "cupra", "ds", "chevrolet", "dodge", "iveco", "man", "scania", "daf")
+_QUESTION_RE = re.compile(r"\?|\bquanto\b|\bpre[çc]o|\bcusta|or[çc]amento|\bmarca[rç]|\bmarcação|\bfazem\b|\bfaz\b|"
+                          r"\bt[êe]m\b|\bintervalo|de quantos em quantos|com quantos|\bavaria|\bdiagn[óo]stic|"
+                          r"\bhor[áa]rio|\bonde ficam|\bmorada|\bconseguem|\bpodem\b|\bposso\b|\bgostava de saber|"
+                          r"\bqueria saber|\binformações|\binfo\b", re.I)
+
+
+# ------------------------------------------------------------------ peças
+def ig_private_enabled() -> bool:
+    """Instagram: Private Replies só quando a Meta aprovar instagram_manage_messages (⚙ POUCOS_CANAIS_IG_PRIVADAS)."""
+    return (os.environ.get("POUCOS_CANAIS_IG_PRIVADAS", "") or "").strip().lower() in ("sim", "1", "true", "yes", "on")
+
+
+def private_possible(acc: Account, age_days: float = 0, private_setting: bool = True) -> tuple[bool, str]:
+    """(pode enviar mensagem privada a partir deste comentário?, porquê não)."""
+    if acc.platform == "facebook_page":
+        pass
+    elif acc.platform == "instagram":
+        if not ig_private_enabled():
+            return False, "Instagram: as mensagens privadas a partir de comentários esperam pela aprovação da Meta " \
+                          "(instagram_manage_messages)"
+    else:
+        name = {"linkedin_org": "LinkedIn", "youtube": "YouTube", "tiktok": "TikTok"}.get(acc.platform, acc.platform)
+        return False, f"{name}: não há mensagens privadas a partir de comentários"
+    if not private_setting:
+        return False, "mensagens privadas desligadas nesta conta (Mensagens → conta)"
+    if age_days > PRIVATE_MAX_DAYS:
+        return False, f"o comentário tem mais de {PRIVATE_MAX_DAYS} dias (a Meta só deixa até 7 dias)"
+    return True, ""
+
+
+def public_name(acc: Account, author: str) -> tuple[str, str]:
+    """(prefixo @, primeiro nome) para a resposta pública: Instagram/TikTok/YouTube com @ → «@x»; Facebook/YouTube → o
+    primeiro nome; LinkedIn → nada (a API não dá o nome)."""
+    a = (author or "").strip()
+    if acc.platform.startswith("linkedin") or not a:
+        return "", ""
+    if acc.platform in ("instagram", "tiktok") or (acc.platform == "youtube" and a.startswith("@")):
+        handle = a.lstrip("@").split()[0] if a.lstrip("@") else ""
+        return (f"@{handle}" if handle else ""), ""
+    from .inbox import first_name
+    return "", first_name(a)
+
+
+def _fill(template: str, name: str) -> str:
+    if name:
+        t = template.replace("{nome}", name)
+    else:
+        t = template.replace(", {nome}", "").replace(" {nome}", "").replace("{nome}, ", "").replace("{nome}", "")
+    t = t.strip()
+    return t[:1].upper() + t[1:]
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\W+", " ", (s or "").lower()).strip()
+
+
+def _pick(options, name: str, at: str, avoid=(), rnd=None) -> str:
+    """Escolhe uma das formas (variar), evitando as já usadas nesta publicação; com @ à frente no Instagram."""
+    rnd = rnd or random
+    choices = [o for o in options if _norm(_fill(o, name)) not in {_norm(a) for a in avoid}] or list(options)
+    text = _fill(rnd.choice(choices), name)
+    if at:
+        text = f"{at} {text}"
+    return text
+
+
+def clean_public(text: str) -> str:
+    """Tira de um texto público links, números de telefone e frases com palavras proibidas (ponto 1)."""
+    if not text:
+        return ""
+    t = re.sub(r"\(?\s*diga que vem do [^).]*\)?", "", text, flags=re.I)
+    t = _LINK.sub("", t)
+    t = _PHONE.sub("", t)
+    parts = re.split(r"(?<=[.!?…])\s+", t.strip())
+    keep = [p for p in parts if re.search(r"[^\W\d_]", p) and not FORBIDDEN.search(p)]
+    out = " ".join(keep)
+    out = re.sub(r"\s+([.,!?])", r"\1", out)
+    out = re.sub(r"[:\-–—]\s*$", "", out.strip()).strip()
+    return re.sub(r"\s{2,}", " ", out)
+
+
+def public_ok(text: str) -> bool:
+    return not (text and (FORBIDDEN.search(text) or _LINK.search(text)))
+
+
+def answer_from(acc: Account, reply: str, author: str = "") -> str:
+    """A resposta da IA sem saudação, sem @/nome, sem links/números, sem frases proibidas e sem «WhatsApp»."""
+    from .inbox import _GREETING
+    t = (reply or "").strip()
+    a = (author or "").strip().lstrip("@")
+    if a:
+        t = re.sub(rf"^\s*@{re.escape(a)}\b[\s,:]*", "", t, flags=re.I)
+    t = re.sub(r"^\s*@\S+\s*", "", t)
+    t = _GREETING.sub("", t, count=1)
+    t = clean_public(t)
+    parts = [p for p in re.split(r"(?<=[.!?…])\s+", t) if p.strip() and "whatsapp" not in p.lower()]
+    t = " ".join(parts).strip()
+    return t[:1].upper() + t[1:]
+
+
+def other_brand(text: str, ai_value: str = "") -> str:
+    """Marca de carro que não é Mercedes-Benz (ex.: Smart), dita pela IA ou encontrada no texto."""
+    v = (ai_value or "").strip()
+    if v and "mercedes" not in v.lower():
+        return v
+    low = f" {(text or '').lower()} "
+    if "mercedes" in low or "classe " in low:
+        return ""
+    for b in _OTHER_BRANDS:
+        if re.search(rf"(?<![\w-]){re.escape(b)}(?![\w-])", low):
+            return "Smart" if b == "smart" else b.upper() if len(b) <= 3 else b.title()
+    return ""
+
+
+def is_question(res: dict, text: str) -> bool:
+    cat = res.get("categoria") or ""
+    if "pergunta" in res and isinstance(res.get("pergunta"), bool):
+        return res["pergunta"] and cat not in ("spam", "candidatura", "parceria")
+    if cat in QUESTION_CATS:
+        return True
+    return cat in ("incerto", "") and bool(_QUESTION_RE.search(text or ""))
+
+
+# ------------------------------------------------------------------ mensagem privada
+def private_text(acc: Account, author: str, answer: str, nth: int, mode: str = "novo", rnd=None) -> str:
+    """nth = n.º desta privada à pessoa hoje (1 = a primeira: com boas-vindas; seguintes: mais curtas)."""
+    from . import poucos_canais as pc
+    rnd = rnd or random
+    name = pc.customer_name(author)
+    line = answer.strip() or "Obrigado pela sua pergunta 🙂"
+    if nth <= 1:
+        head = pc.greeting(acc, name, mode)
+        return f"{head} {line}\n{pc.wa_line(acc)}\n{pc.signature(acc)}"
+    head = _fill(rnd.choice(SECOND_HEADS), name) if name else "Olá!"
+    wa = rnd.choice(SECOND_WA).replace("{numero}", NUMBER).replace("{link}", pc.whatsapp_link(acc))
+    return f"{head} {line}\n{wa}\n{pc.signature(acc)}"
+
+
+def _safe_line(line: str) -> str:
+    """A frase que vai na privada: sem €, links, números, desculpas nem promessas (como nas mensagens privadas)."""
+    from . import poucos_canais as pc
+    if not line:
+        return ""
+    if pc._bad_line(line) or pc.PROMISES.search(line):
+        return ""
+    return line
+
+
+# ------------------------------------------------------------------ plano
+def plan(acc: Account, res: dict, *, text: str, author: str = "", private_today: int = 0, continuation: bool = False,
+         thread_private: bool = False, thread_number: bool = False, age_days: float = 0, private_setting: bool = True,
+         avoid=(), mode: str = "novo", rnd=None) -> dict:
+    """O que sai para um comentário: {public, private, private_why, kind, limit_hit, fallback, other_brand}.
+    kind: pergunta_privada | pergunta_numero | limite | agradecimento | continuacao | sensivel | sem_resposta."""
+    cat = res.get("categoria") or "incerto"
+    at, name = public_name(acc, author)
+    out = {"public": "", "private": "", "private_why": "", "kind": "sem_resposta", "limit_hit": False, "fallback": "",
+           "other_brand": other_brand(text, res.get("outra_marca") or "")}
+    if res.get("intent") == "spam" or cat == "spam" or not (res.get("reply") or "").strip():
+        out["private_why"] = "sem resposta"
+        return out
+    if res.get("intent") in ("candidatura", "parceria"):
+        out.update(public=clean_public(res["reply"]) or res["reply"], kind=res["intent"],
+                   private_why="candidatura/parceria: resposta fixa, sem mensagem privada")
+        return out
+    answer = answer_from(acc, res.get("reply") or "", author)
+    brand_other = out["other_brand"]
+    if brand_other:
+        answer = f"Sobre o {brand_other}, confirmamos consigo no WhatsApp se conseguimos ajudar."
+    question = is_question(res, text)
+    if cat in SENSITIVE_CATS:
+        body = answer or "Lamentamos a situação."
+        out.update(kind="sensivel", public=_join_public(at, name, body, number=True),
+                   private_why="reclamação/tema sensível: vai para aprovação, sem mensagem privada")
+        return out
+    if not question:
+        if continuation and thread_private:
+            out.update(kind="continuacao", public=_pick(PUBLIC_LIMIT[1:], name, at, avoid, rnd),
+                       private_why="continuação no mesmo fio, só informação: já houve mensagem privada")
+        elif continuation and thread_number:
+            out.update(kind="continuacao", public=_pick(INFO_AFTER_NUMBER, name, at, avoid, rnd),
+                       private_why="continuação no mesmo fio, só informação")
+        elif cat in QUESTION_CATS or brand_other or cat in ("incerto",):
+            out.update(kind="agradecimento", public=_pick(THANKS, name, at, avoid, rnd),
+                       private_why="comentário sem pergunta: só agradecimento")
+        else:
+            body = clean_public(answer_from(acc, res.get("reply") or "", author)) or _fill(THANKS[1], "")
+            out.update(kind="agradecimento", public=_join_public(at, name, body, number=False),
+                       private_why="comentário sem pergunta: só agradecimento")
+        return out
+    # com pergunta
+    can, why = private_possible(acc, age_days, private_setting)
+    fallback = _join_public(at, name, answer or "Obrigado pela pergunta!", number=True)
+    out["fallback"] = fallback
+    if not can:
+        out.update(kind="pergunta_numero", public=fallback, private_why=why)
+        return out
+    if private_today >= MAX_PRIVATE_PER_DAY:
+        out.update(kind="limite", public=_pick(PUBLIC_LIMIT, name, at, avoid, rnd), limit_hit=True,
+                   private_why=f"já foram {private_today} mensagens privadas a esta pessoa hoje (máximo "
+                               f"{MAX_PRIVATE_PER_DAY}): só resposta pública e aviso no Telegram")
+        return out
+    line = answer if brand_other else _safe_line(answer)
+    out.update(kind="pergunta_privada", public=_pick(PUBLIC_PRIVATE, name, at, avoid, rnd),
+               private=private_text(acc, author, line, private_today + 1, mode, rnd),
+               private_why=f"{private_today + 1}.ª mensagem privada a esta pessoa hoje")
+    return out
+
+
+def _join_public(at: str, name: str, body: str, number: bool) -> str:
+    body = clean_public(body).strip()
+    if body and body[-1] not in ".!?…🙂":
+        body += "."
+    head = at or (f"Olá {name}!" if name else "")
+    text = " ".join(x for x in (head, body, NUMBER_LINE if number else "") if x)
+    return text.strip()
+
+
+# ------------------------------------------------------------------ registo (base de dados)
+def private_count_today(conn, acc_id: str, author_id: str) -> int:
+    if not author_id:
+        return 0
+    day = datetime.now().strftime("%Y-%m-%d")
+    return conn.execute("SELECT COUNT(*) FROM private_replies WHERE account_id=? AND author_id=? AND ok=1 AND sent_at>=?",
+                        (acc_id, author_id, day)).fetchone()[0]
+
+
+def had_private_before(conn, acc_id: str, author_id: str) -> bool:
+    if not author_id:
+        return False
+    from . import poucos_canais as pc
+    limit = (datetime.now() - timedelta(days=30 * pc.welcome_months())).isoformat(timespec="seconds")
+    return bool(conn.execute("SELECT 1 FROM private_replies WHERE account_id=? AND author_id=? AND ok=1 AND sent_at>=?",
+                             (acc_id, author_id, limit)).fetchone())
+
+
+def thread_state(conn, acc_id: str, row) -> tuple[bool, bool, bool]:
+    """(continuação no mesmo fio?, já houve privada nesse fio?, já houve resposta com o número?)"""
+    parent = row["parent_id"] if "parent_id" in row.keys() else None
+    if not parent:
+        return False, False, False
+    prior = conn.execute("SELECT id, reply FROM inbox WHERE account_id=? AND kind='comment' AND id<? AND status='respondido' "
+                         "AND (external_id=? OR parent_id=?) AND (author_id=? OR ?='')",
+                         (acc_id, row["id"], parent, parent, row["author_id"] or "", row["author_id"] or "")).fetchall()
+    if not prior:
+        return False, False, False
+    ids = [r["id"] for r in prior]
+    priv = conn.execute(f"SELECT 1 FROM private_replies WHERE ok=1 AND inbox_id IN ({','.join('?' * len(ids))})",
+                        ids).fetchone()
+    number = any(re.sub(r"\D", "", r["reply"] or "").find("211454646") >= 0 for r in prior)
+    return True, bool(priv), number
+
+
+def record_private(conn, acc_id: str, item_id: int, author_id: str, recipient_id: str, text: str, ok: bool,
+                   error: str = "") -> None:
+    conn.execute("INSERT INTO private_replies (account_id, inbox_id, author_id, recipient_id, text, ok, error, sent_at) "
+                 "VALUES (?,?,?,?,?,?,?,?)", (acc_id, item_id, author_id or "", recipient_id or "", text, 1 if ok else 0,
+                                             error[:500], datetime.now().isoformat(timespec="seconds")))
+
+
+def private_recipient_since(conn, acc_id: str, recipient_id: str, since: str) -> str | None:
+    """Última privada (Private Reply) enviada a esta pessoa no Messenger desde `since` (para a regra «Poucos canais»)."""
+    if not recipient_id:
+        return None
+    r = conn.execute("SELECT sent_at FROM private_replies WHERE account_id=? AND recipient_id=? AND ok=1 AND sent_at>=? "
+                     "ORDER BY id DESC LIMIT 1", (acc_id, recipient_id, since)).fetchone()
+    return r["sent_at"] if r else None
+
+
+def private_texts_to(conn, acc_id: str, recipient_id: str) -> list[str]:
+    if not recipient_id:
+        return []
+    return [r["text"] for r in conn.execute("SELECT text FROM private_replies WHERE account_id=? AND recipient_id=? AND ok=1",
+                                            (acc_id, recipient_id))]
+
+
+def age_days(created_at: str) -> float:
+    try:
+        return (datetime.now() - datetime.fromisoformat(created_at[:19])).total_seconds() / 86400
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def plan_for_row(conn, acc: Account, row, res: dict, avoid=()) -> dict:
+    from .inbox import account_settings
+    author_id = row["author_id"] or ""
+    cont, tpriv, tnum = thread_state(conn, acc.id, row)
+    n = private_count_today(conn, acc.id, author_id)
+    mode = "volta" if had_private_before(conn, acc.id, author_id) else "novo"
+    p = plan(acc, res, text=row["text"] or "", author=row["author"] or "", private_today=n, continuation=cont,
+             thread_private=tpriv, thread_number=tnum, age_days=age_days(row["created_at"] or ""),
+             private_setting=bool(account_settings(acc.id).get("private", True)), avoid=avoid, mode=mode)
+    p["continuation"] = cont
+    return p

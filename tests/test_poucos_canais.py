@@ -106,23 +106,25 @@ def test_comments_group_spam_and_cycles(rule, monkeypatch):
     b = _item("fb_carretosgroup", "facebook", "comment", "Alguém conhece?", author="Rui", context="GROUP_9")
     assert _row(b)["status"] == "aviso" and not sent
     monkeypatch.setattr(inbox, "in_fb_group", lambda acc, row: False)
-    # sem ciclos: comentário que responde a uma resposta da própria conta não sai sozinho
+    # continuação do cliente no fio da nossa resposta: responde-se (02/12/2026), sem link no comentário
     inbox.save_account_settings("fb_carretosgroup", mode="simples")
     from carretos_social.db import connect
     with connect() as conn:
         conn.execute("UPDATE inbox SET reply_id='OURS' WHERE id=?", (b,))
-    monkeypatch.setattr(inbox, "compose", lambda *a, **k: {"intent": "pergunta", "categoria": "elogio",
+    monkeypatch.setattr(inbox, "compose", lambda *a, **k: {"intent": "elogio", "categoria": "elogio",
                                                             "reply": "Obrigado, Rui!", "private_reply": "", "confianca": "alta"})
     c = _item("fb_carretosgroup", "facebook", "comment", "Obrigado!", author_id="rui", author="Rui",
               parent_id="OURS", context="PAGE_1")
-    assert _row(c)["status"] == "proposta" and "ciclos" in _row(c)["note"]
-    # a resposta aos comentários leva sempre o WhatsApp
-    assert "https://wa.me/message/DZWX5EZATYSWF1" in _row(c)["reply"]
-    # 1 resposta automática por pessoa e publicação em 24 h
-    d = _item("fb_carretosgroup", "facebook", "comment", "Top!", author_id="ana", author="Ana", context="PAGE_2")
-    assert _row(d)["status"] == "respondido"
+    assert _row(c)["status"] == "respondido"
+    assert "wa.me" not in _row(c)["reply"] and "211" not in _row(c)["reply"]
+    # sem ciclos: no máximo 6 respostas automáticas à mesma pessoa na mesma publicação por dia
+    monkeypatch.setattr(inbox, "compose", lambda acc, kind, text, *a, **k: {
+        "intent": "elogio", "categoria": "elogio", "reply": f"Obrigado ({text})", "private_reply": "", "confianca": "alta"})
+    for i in range(6):
+        d = _item("fb_carretosgroup", "facebook", "comment", f"Top {i}!", author_id="ana", author="Ana", context="PAGE_2")
+        assert _row(d)["status"] == "respondido"
     e = _item("fb_carretosgroup", "facebook", "comment", "Mesmo top!", author_id="ana", author="Ana", context="PAGE_2")
-    assert _row(e)["status"] == "proposta" and "24 h" in _row(e)["note"]
+    assert _row(e)["status"] == "proposta" and "ciclos" in _row(e)["note"]
 
 
 def test_shop_facts_mafra_not_open():

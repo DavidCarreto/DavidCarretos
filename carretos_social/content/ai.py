@@ -395,7 +395,7 @@ def dm_followup(acc: Account, text: str, instructions: str, link: str, marca: st
 
 
 def inbox_reply(acc: Account, kind: str, text: str, author: str, whatsapp: str, post_text: str = "",
-                avoid: list[str] | None = None) -> dict:
+                avoid: list[str] | None = None, rule: bool = False) -> dict:
     """Classificação (categorias a–q) e resposta a um comentário ou mensagem. Não envia nada: quem decide o que sai
     sozinho é carretos_social.autoreply.decide (na dúvida, aprovação)."""
     from ..autoreply import CATEGORIES
@@ -403,7 +403,8 @@ def inbox_reply(acc: Account, kind: str, text: str, author: str, whatsapp: str, 
                    "categoria": {"type": "string", "enum": list(CATEGORIES)},
                    "confianca": {"type": "string", "enum": ["alta", "baixa"]},
                    "post_leve": {"type": "boolean"}, "elogiado": STR,
-                   "reply": STR, "private_reply": STR, "alert": {"type": "boolean"}, "lang": STR})
+                   "reply": STR, "private_reply": STR, "alert": {"type": "boolean"}, "lang": STR,
+                   "pergunta": {"type": "boolean"}, "outra_marca": STR})
     where = "comentário público numa publicação" if kind == "comment" else "mensagem privada (DM)"
     personal = (getattr(acc, "voice", "") == "pessoal")
     voice = ("""
@@ -469,7 +470,22 @@ reply (máximo 2 frases, ~250 carateres; nunca repitas a mesma frase; varia o te
   24h). Nunca expliques a política de aceitação em privado.
 Não comeces com saudação nem com o nome/@ da pessoa: o sistema acrescenta-os.
 {('Não repitas nem parafraseies estas respostas já dadas nesta publicação: ' + ' | '.join(avoid)) if avoid else ''}
-private_reply: vazio. alert: true se for reclamação, problema sério, urgência ou algo que o David deva ver."""
+private_reply: vazio. alert: true se for reclamação, problema sério, urgência ou algo que o David deva ver.
+pergunta: true se o texto faz uma pergunta ou mostra interesse num serviço (preço, intervalos, avaria, marcação,
+"quanto custa", "fazem…?"); false para opiniões, experiências, elogios ou só informação (ex.: "já tenho uma MAHLE há
+6 anos", "é 7G").
+outra_marca: se o carro de que fala NÃO for Mercedes-Benz (ex.: Smart, BMW), o nome dessa marca; senão vazio."""
+    if rule and kind == "comment":
+        prompt += """
+
+REGRAS DESTA CONTA PARA COMENTÁRIOS (sobrepõem-se às de cima):
+- NUNCA escrevas links, números de telefone, "WhatsApp", "assistente", "agente", "bot", "automático", "24 horas",
+  "24/7" nem "a qualquer hora": o sistema acrescenta o contacto certo.
+- pergunta_simples / duvida_tecnica / politica_pergunta: reply = UMA frase curta e útil sobre a pergunta, sem
+  preços, prazos, quilometragens, disponibilidade nem diagnósticos (ex.: "O intervalo depende do modelo e da caixa,
+  confirmamos consigo para o seu carro.").
+- reclamacao / garantia_legal: lamenta a situação numa frase, sem link nem número, sem pedir desculpa.
+- Se outra_marca não estiver vazio: não prometas serviço nem digas que fazem; responde com educação."""
     return _ask(prompt, schema, max_tokens=2000, effort="low")
 
 

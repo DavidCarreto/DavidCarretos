@@ -53,6 +53,19 @@ CREATE TABLE IF NOT EXISTS post_history (
     note TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_post_history ON post_history(post_id, id);
+CREATE TABLE IF NOT EXISTS private_replies (    -- mensagens privadas enviadas a partir de comentários (Private Replies)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT,
+    inbox_id INTEGER,
+    author_id TEXT,                              -- quem comentou (travão de 5 por pessoa por dia)
+    recipient_id TEXT,                           -- id da pessoa no Messenger (as respostas seguem a regra «Poucos canais»)
+    text TEXT,
+    ok INTEGER,
+    error TEXT,
+    sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_private_replies ON private_replies(account_id, author_id, sent_at);
+
 CREATE TABLE IF NOT EXISTS tg_avisos (          -- avisos de publicação já enviados à equipa (não repetir)
     post_id INTEGER NOT NULL,
     kind TEXT NOT NULL,
@@ -215,6 +228,7 @@ MIGRATIONS = [  # colunas acrescentadas depois (ALTER TABLE é ignorado se já e
     "ALTER TABLE inbox ADD COLUMN category TEXT",         # categoria das respostas automáticas (autoreply.CATEGORIES)
     "ALTER TABLE inbox ADD COLUMN reply_id TEXT",         # id da resposta publicada (para a poder apagar)
     "ALTER TABLE inbox ADD COLUMN parent_id TEXT",        # comentário a que este responde (para não entrar em ciclos)
+    "ALTER TABLE inbox ADD COLUMN reply_fallback TEXT",   # resposta pública com o número, se a mensagem privada falhar
     "ALTER TABLE user_accounts ADD COLUMN can_reply INTEGER",   # responder a comentários/mensagens (NULL = como «aprovar»)
     "ALTER TABLE users ADD COLUMN can_manage_team INTEGER",     # «Gerir a equipa» sem acesso total
     "ALTER TABLE users ADD COLUMN telegram_chat_id TEXT",       # Telegram da pessoa (avisos e «✓ Aprovar»)

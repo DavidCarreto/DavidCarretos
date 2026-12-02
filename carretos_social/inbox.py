@@ -495,8 +495,12 @@ def compose(acc: Account, kind: str, text: str, author: str = "", post_text: str
     if os.environ.get("SOCIAL_ANTHROPIC_API_KEY"):
         try:
             from .content.ai import inbox_reply
+            from .poucos_canais import in_rule
             try:
-                res = inbox_reply(acc, kind, text, author, wa, post_text=post_text, avoid=avoid)
+                if kind == "comment" and in_rule(acc):
+                    res = inbox_reply(acc, kind, text, author, wa, post_text=post_text, avoid=avoid, rule=True)
+                else:
+                    res = inbox_reply(acc, kind, text, author, wa, post_text=post_text, avoid=avoid)
             except TypeError:                         # versões/simulações antigas sem os parâmetros novos
                 res = inbox_reply(acc, kind, text, author, wa)
         except Exception as exc:  # noqa: BLE001
@@ -712,23 +716,93 @@ def sender_name(acc: Account, sender_id: str) -> str:
     return name
 
 
+def _apply_comment_plan(acc: Account, row, res: dict) -> dict:
+    """Troca a resposta da IA pelo que a regra dos comentários manda sair (pública + privada). Devolve o plano."""
+    from . import comment_rule as cr
+    avoid = _previous_replies(row["context"] or "", acc.id)
+    with connect() as conn:
+        plan = cr.plan_for_row(conn, acc, row, res, avoid=avoid)
+    res["reply"], res["private_reply"], res["reply_fallback"] = plan["public"], plan["private"], plan["fallback"]
+    res["regra_comentario"], res["private_why"] = plan["kind"], plan["private_why"]
+    if plan["kind"] == "continuacao" and res.get("categoria") in ("incerto", "neutro", "elogio", "pergunta_simples",
+                                                                  "duvida_tecnica"):
+        res["categoria"], res["confianca"] = "neutro", "alta"     # «é 7G» depois da nossa resposta: responde também
+    res["repetida"] = bool(plan["public"]) and any(_norm(plan["public"]) == _norm(a) for a in avoid)
+    return plan
+
+
+def _send_private(acc: Account, row, text: str) -> str:
+    """Private Reply da Meta (1 por comentário, até 7 dias). Devolve o id da pessoa no Messenger (recipient_id)."""
+    from .http import request
+    from .meta_connect import graph
+    from .poucos_canais import fix_links
+    r = request("POST", f"{graph()}/me/messages", json={
+        "recipient": {"comment_id": row["external_id"]}, "message": {"text": fix_links(acc, text, "message")}},
+        params={"access_token": acc.secret("access_token_env")})
+    try:
+        return str((r.json() or {}).get("recipient_id") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _send_comment_rule(acc: Account, row, res: dict, item_id: int) -> tuple[str, dict]:
+    """Comentários da Carretos: primeiro a mensagem privada (se houver); se falhar, a resposta pública passa a ser a
+    do número (sem link). Depois a resposta pública. Fica tudo registado (private_replies)."""
+    from . import comment_rule as cr
+    info = {"private_sent": "", "private_error": ""}
+    priv = (res.get("private_reply") or "").strip()
+    if priv:
+        try:
+            rid, ok, err = _send_private(acc, row, priv), True, ""
+        except Exception as exc:  # noqa: BLE001
+            rid, ok, err = "", False, str(exc)[:300] or type(exc).__name__
+        with connect() as conn:
+            cr.record_private(conn, acc.id, item_id, row["author_id"] or "", rid, priv, ok, err)
+        if ok:
+            info["private_sent"] = priv
+        else:
+            info["private_error"] = err
+            res["reply"] = res.get("reply_fallback") or res.get("reply") or ""
+            res["private_reply"] = ""
+    if not cr.public_ok(res.get("reply") or ""):
+        res["reply"] = cr.clean_public(res["reply"])          # última proteção: nada de link/«assistente»/«24 horas»
+    return _send(acc, row, {"reply": res["reply"], "private_reply": ""}), info
+
+
+def _notify_private_limit(acc: Account, row, item_id: int) -> None:
+    from .comment_rule import MAX_PRIVATE_PER_DAY
+    rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
+    ok, err = True, ""
+    try:
+        _tg("\n".join([_head("✋", f"{MAX_PRIVATE_PER_DAY} mensagens privadas hoje à mesma pessoa", acc, row), *_body(row),
+                       "Já não sai mais nenhuma privada hoje: só resposta pública curta. Convém ver pessoalmente."]),
+            buttons=[("🔗 Ver", _view_link(row, item_id))])
+    except Exception as exc:  # noqa: BLE001
+        ok, err = False, str(exc)
+    _log_aviso(item_id, acc.name, rede, f"travão: {MAX_PRIVATE_PER_DAY} privadas hoje à mesma pessoa", ok, err)
+
+
+MAX_AUTO_PER_PERSON_POST = 6   # sem ciclos: mais do que isto à mesma pessoa na mesma publicação, no mesmo dia → aprovação
+
+
 def _no_auto_reason(acc: Account, row) -> str:
-    """Comentários (regra «Poucos canais»): motivos para NÃO responder sozinho (vai para aprovação).
-    - responde a uma resposta da própria conta (sem ciclos);
-    - já houve 1 resposta automática a esta pessoa nesta publicação nas últimas 24 h."""
+    """Comentários (contas da Carretos): motivos para NÃO responder sozinho (vai para aprovação).
+    - responde a um comentário escrito pela própria conta;
+    - já houve 6 respostas automáticas a esta pessoa nesta publicação hoje (sem ciclos com outras automações).
+    Continuações do cliente no mesmo fio respondem-se (decisão do David, 02/12/2026)."""
     parent = row["parent_id"] if "parent_id" in row.keys() else None
     with connect() as conn:
-        if parent and conn.execute("SELECT 1 FROM inbox WHERE account_id=? AND reply_id=?", (acc.id, parent)).fetchone():
-            return "responde a uma resposta da própria conta (sem ciclos): espera aprovação"
         if parent and conn.execute("SELECT 1 FROM inbox WHERE account_id=? AND external_id=? AND status='ignorado' "
                                    "AND note LIKE 'escrito pela própria conta%'", (acc.id, parent)).fetchone():
             return "responde a um comentário da própria conta (sem ciclos): espera aprovação"
-        since = (datetime.now() - timedelta(hours=24)).isoformat(timespec="seconds")
-        if row["author_id"] and conn.execute(
-                "SELECT 1 FROM inbox WHERE account_id=? AND author_id=? AND context=? AND kind='comment' AND id<>? "
-                "AND approved_via='auto' AND replied_at >= ?",
-                (acc.id, row["author_id"], row["context"] or "", row["id"], since)).fetchone():
-            return "já houve 1 resposta automática a esta pessoa nesta publicação nas últimas 24 h: espera aprovação"
+        day = datetime.now().strftime("%Y-%m-%d")
+        n = conn.execute("SELECT COUNT(*) FROM inbox WHERE account_id=? AND author_id=? AND context=? AND kind='comment' "
+                         "AND id<>? AND approved_via='auto' AND replied_at >= ?",
+                         (acc.id, row["author_id"] or "", row["context"] or "", row["id"], day)).fetchone()[0] \
+            if row["author_id"] else 0
+        if n >= MAX_AUTO_PER_PERSON_POST:
+            return (f"já houve {n} respostas automáticas a esta pessoa nesta publicação hoje (sem ciclos): "
+                    "espera aprovação")
     return ""
 
 
@@ -788,6 +862,8 @@ def team_replied(acc: Account, row) -> bool:
         ours = {(r["reply"] or "").strip() for r in conn.execute(
             "SELECT reply FROM inbox WHERE account_id=? AND author_id=? AND kind='message' AND reply IS NOT NULL",
             (acc.id, row["author_id"] or ""))}
+        from .comment_rule import private_texts_to
+        ours |= {t.strip() for t in private_texts_to(conn, acc.id, row["author_id"] or "")}   # Private Replies do Studio
     mine = own_ids() | {str(acc.secret("page_id_env") or ""), str(acc.secret("user_id_env") or "")}
     try:
         data = request("GET", f"{graph()}/me/conversations", retries=1, params={
@@ -916,9 +992,10 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
                   context=row["context"] or "")
     intent = res.get("intent")
     no_auto = ""
-    if row["kind"] == "comment" and pc.enabled() and pc.in_rule(acc):
-        if res.get("reply") and intent not in ("candidatura", "parceria", "spam") and res.get("categoria") != "spam":
-            res["reply"] = pc.ensure_whatsapp(acc, res["reply"])
+    plan = None
+    if row["kind"] == "comment" and pc.in_rule(acc):
+        # comentários das contas da Carretos: pública sem link + mensagem privada (ou o número) — comment_rule
+        plan = _apply_comment_plan(acc, row, res)
         no_auto = _no_auto_reason(acc, row)
     settings_acc = account_settings(acc.id)
     mode = settings_acc.get("mode", "propor")
@@ -938,8 +1015,16 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
             if limit_reached and why.startswith("limite"):
                 _notify_limit(acc, daily_limit(settings_acc))
             if action == "auto":
-                reply_id = _send(acc, row, res)
+                if plan is not None:
+                    reply_id, pinfo = _send_comment_rule(acc, row, res, item_id)
+                    res.update(pinfo)
+                else:
+                    reply_id = _send(acc, row, res)
                 via, note, auto_sent = "auto", f"respondido sozinho ({why})", True
+                if res.get("private_sent"):
+                    note += " · mensagem privada enviada"
+                elif res.get("private_error"):
+                    note += f" · a mensagem privada falhou ({res['private_error'][:150]}): resposta pública com o número"
             elif action == "registar":
                 status, note = "ignorado", why
             else:
@@ -958,9 +1043,12 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
         note = ((note + " · ") if note else "") + "o comentário tem telefone/email (não repetido na resposta)"
     with connect() as conn:
         conn.execute("UPDATE inbox SET intent=?, category=?, reply=?, private_reply=?, status=?, note=?, replied_at=?, "
-                     "approved_via=?, reply_id=? WHERE id=?",
-                     (res.get("intent"), res.get("categoria"), res.get("reply"), res.get("private_reply"), status, note,
-                      now() if status == "respondido" else None, via, reply_id, item_id))
+                     "approved_via=?, reply_id=?, reply_fallback=? WHERE id=?",
+                     (res.get("intent"), res.get("categoria"), res.get("reply"), res.get("private_reply") or None, status,
+                      note, now() if status == "respondido" else None, via, reply_id, res.get("reply_fallback") or None,
+                      item_id))
+    if plan is not None and plan.get("limit_hit"):
+        _notify_private_limit(acc, row, item_id)
     if auto_sent:
         _notify_auto(acc, row, res, item_id, deletable=bool(reply_id) and row["kind"] == "comment"
                      and acc.platform in ("facebook_page", "instagram", "youtube", "tiktok"))
@@ -1001,17 +1089,34 @@ def approve(item_id: int, text: str | None = None, user_id: int | None = None, v
             conn.execute("UPDATE inbox SET status='ignorado', note=? WHERE id=?",
                          ("já respondido por outra pessoa ou automação", item_id))
         raise ValueError("Já tinha sido respondido por outra pessoa: não enviei.")
-    # só sai o texto aprovado: nunca uma mensagem privada extra (com texto não revisto)
-    reply_id = _send(acc, row, {"reply": reply, "private_reply": ""})
+    from .poucos_canais import in_rule
+    pinfo = {"private_sent": "", "private_error": ""}
+    if row["kind"] == "comment" and in_rule(acc):
+        # contas da Carretos: sai a mensagem privada que estava na proposta (vista por quem aprova) e depois a pública;
+        # se a privada falhar, a pública passa a ser a do número (se o texto aprovado falava da mensagem privada)
+        fallback = row["reply_fallback"] if "reply_fallback" in row.keys() else ""
+        res = {"reply": reply, "private_reply": row["private_reply"] or "",
+               "reply_fallback": (fallback if (fallback and "privad" in reply.lower()) else reply)}
+        reply_id, pinfo = _send_comment_rule(acc, row, res, item_id)
+        reply = res["reply"]
+        if pinfo["private_error"]:
+            _tg("\n".join([_head("⚠️", "Mensagem privada falhou", acc, row), *_body(row, 200),
+                           f"Motivo: {_h(pinfo['private_error'][:300])}", f"Saiu no comentário: {_h(reply)}"]))
+    else:
+        # só sai o texto aprovado: nunca uma mensagem privada extra (com texto não revisto)
+        reply_id = _send(acc, row, {"reply": reply, "private_reply": ""})
     via = via if via in ("dashboard", "telegram") else "dashboard"
     who = ""
     with connect() as conn:
         if user_id:
             u = conn.execute("SELECT name, username FROM users WHERE id=?", (user_id,)).fetchone()
             who = (u["name"] or u["username"]) if u else f"utilizador {user_id}"
+        extra = (" · mensagem privada enviada" if pinfo["private_sent"] else
+                 f" · a mensagem privada falhou ({pinfo['private_error'][:150]})" if pinfo["private_error"] else "")
         conn.execute("UPDATE inbox SET reply=?, status='respondido', note=?, replied_at=?, approved_by=?, approved_via=?, "
-                     "reply_id=? WHERE id=?", (reply, f"aprovado por {who or '?'} ({'botão do Telegram' if via == 'telegram' else 'dashboard'})",
-                                               now(), user_id, via, reply_id or None, item_id))
+                     "reply_id=?, private_reply=? WHERE id=?",
+                     (reply, f"aprovado por {who or '?'} ({'botão do Telegram' if via == 'telegram' else 'dashboard'})" + extra,
+                      now(), user_id, via, reply_id or None, pinfo["private_sent"] or None, item_id))
     _log_aviso(item_id, acc.name, NETWORK_NAME.get(row["network"] or "", ""),
                f"resposta aprovada por {who or '?'} via {via} e enviada", True)
     return "respondido"
@@ -1240,6 +1345,8 @@ def _notify(acc: Account, row, res: dict, status: str, note, contacts: bool, ite
         lines.append("✍️ <b>Proposta:</b> ignorar (não responder)")
     else:
         lines.append(f"✍️ <b>Proposta:</b> {_h(res.get('reply'))}")
+        if res.get("private_reply") and row["kind"] == "comment":
+            lines.append(f"✉️ <b>Mensagem privada (sai antes, ao aprovar):</b>\n{_h(res['private_reply'])}")
     if status == "erro":
         lines.append(f"Erro: {_h(note)}")
     elif waiting and note and catkey:
@@ -1369,6 +1476,12 @@ def _notify_auto(acc: Account, row, res: dict, item_id: int, deletable: bool) ->
     else:
         head = _head("🤖", "Respondido sozinho", acc, row)
     lines = [head, *_body(row), f"↩️ {_h(res.get('reply'))}"]
+    if res.get("private_sent"):
+        lines.append(f"✉️ <b>Mensagem privada enviada:</b>\n{_h(res['private_sent'])}")
+    elif res.get("private_error"):
+        lines.append(f"⚠️ <b>A mensagem privada falhou</b> ({_h(res['private_error'][:300])}): respondido no comentário "
+                     "com o número.")
+        serious = True
     if serious:
         lines.append("👀 <b>Convém ver pessoalmente.</b>")
     elif cat == "elogio_equipa":
@@ -1821,7 +1934,7 @@ def maybe_send_poucos_canais_daily(local_now: datetime) -> bool:
     return True
 
 
-def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str = "primeira") -> dict:
+def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str = "primeira", privadas: int = 0) -> dict:
     """Simulador (Mensagens → Testar resposta): o que o Studio FARIA, sem enviar nada. Nas contas da regra «Poucos
     canais» mostra o comportamento da regra (mesmo que o interruptor ainda esteja desligado).
     situacao: primeira | repetir (24 h ou mais depois da última) | seguinte (mensagens) · normal | grupo | resposta (comentário a uma resposta da conta)."""
@@ -1867,12 +1980,39 @@ def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str
         return {**base, "categoria": "spam", "action": "📝 ignorado (sem proposta nem aviso)",
                 "why": "comentário vazio/só autocolante de uma conta de spam"}
     res = compose(acc, kind, text, author)
-    if kind == "comment" and rule and res.get("reply") and res.get("intent") not in ("candidatura", "parceria", "spam") \
-            and res.get("categoria") != "spam":
-        res["reply"] = pc.ensure_whatsapp(acc, res["reply"])
+    if kind == "comment" and rule:
+        return _simulate_comment_rule(acc, res, text, author, situacao, privadas, base)
     action, why = autoreply.decide(acc, kind, res)
-    if kind == "comment" and rule and situacao == "resposta" and action == "auto":
-        action, why = "aprovacao", "responde a uma resposta da própria conta (sem ciclos)"
     label = {"auto": "🤖 sai sozinho (no modo «Responder sozinho ao simples»)", "aprovacao": "✋ espera pela aprovação",
              "registar": "📝 só regista"}[action]
     return {**base, **res, "action": label, "why": why}
+
+
+def _simulate_comment_rule(acc: Account, res: dict, text: str, author: str, situacao: str, privadas: int,
+                           base: dict) -> dict:
+    """Simulador dos comentários das contas da Carretos: a resposta pública E a mensagem privada (ou porque não há),
+    nesta conta e nas outras redes da mesma marca, com «n.º de privadas já enviadas hoje a esta pessoa»."""
+    from . import autoreply, comment_rule as cr
+    from . import poucos_canais as pc
+    cont = situacao in ("continuacao", "continuacao_numero")
+    kw = dict(text=text, author=author, private_today=privadas, continuation=cont,
+              thread_private=situacao == "continuacao", thread_number=situacao == "continuacao_numero")
+    p = cr.plan(acc, res, **kw)
+    out = {**res, "reply": p["public"], "private_reply": p["private"], "private_why": p["private_why"],
+           "regra_comentario": p["kind"], "outra_marca": p["other_brand"]}
+    if p["kind"] == "continuacao" and out.get("categoria") in ("incerto", "neutro", "elogio", "pergunta_simples",
+                                                               "duvida_tecnica"):
+        out["categoria"], out["confianca"] = "neutro", "alta"
+    action, why = autoreply.decide(acc, "comment", out)
+    label = {"auto": "🤖 sai sozinho (no modo «Responder sozinho ao simples»)", "aprovacao": "✋ espera pela aprovação",
+             "registar": "📝 só regista"}[action]
+    if p["limit_hit"]:
+        label += " · ✋ aviso no Telegram (travão das 5 privadas por dia)"
+    others = []
+    for other in accounts().values():
+        if other.platform not in cr.COMMENT_PLATFORMS or not pc.in_rule(other) or pc.brand(other) != pc.brand(acc):
+            continue
+        q = cr.plan(other, res, **kw)
+        others.append({"conta": other.name, "rede": pc.network(other), "atual": other.id == acc.id,
+                       "public": q["public"], "private": q["private"], "private_why": q["private_why"]})
+    return {**base, **out, "action": label, "why": why, "redes": others, "privadas": privadas}

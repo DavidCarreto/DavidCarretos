@@ -2346,7 +2346,7 @@ def inbox_verify_token_copy(request: Request):
 
 @app.post("/mensagens/testar", response_class=HTMLResponse)
 def inbox_test(request: Request, conta: str = Form(...), tipo: str = Form("comment"), texto: str = Form(""),
-               quem: str = Form(""), situacao: str = Form("primeira"), anexo: str = Form("")):
+               quem: str = Form(""), situacao: str = Form("primeira"), anexo: str = Form(""), privadas: str = Form("0")):
     """Simulador: mostra o que o Studio faria. NUNCA envia nada."""
     from .. import inbox
     me = request.state.user
@@ -2358,7 +2358,8 @@ def inbox_test(request: Request, conta: str = Form(...), tipo: str = Form("comme
     kind = "message" if tipo == "message" else "comment"
     full = " ".join(x for x in (texto.strip(), {"foto": "[📷 foto]", "autocolante": "[autocolante]",
                                                 "partilha": "[🔗 partilha]"}.get(anexo, "")) if x)
-    res = inbox.simulate(acc, kind, full, quem, situacao)
+    n_priv = int(privadas) if privadas in ("0", "1", "5") else 0
+    res = inbox.simulate(acc, kind, full, quem, situacao, n_priv)
     cat = res.get("categoria") or ""
     page = inbox_page(request)
     page.context["test"] = {"conta": conta, "tipo": tipo, "texto": texto, "quem": quem, "platform": acc.platform,
@@ -3018,6 +3019,7 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("POUCOS_CANAIS_HORAS", "Poucos canais · horas até repetir a 1.ª mensagem (sem mensagens dessa pessoa; por omissão 24)", False),
     ("POUCOS_CANAIS_IA_INSTRUCOES", "Poucos canais · instruções da IA (a frase sobre o pedido, na 1.ª mensagem e nas seguintes; vazio = instruções aprovadas)", False),
     ("POUCOS_CANAIS_MESES_BOAS_VINDAS", "Poucos canais · meses até repetir as boas-vindas a quem volta (por omissão 6)", False),
+    ("POUCOS_CANAIS_IG_PRIVADAS", "Comentários do Instagram · enviar mensagem privada (Private Replies) — «sim» só depois de a Meta aprovar instagram_manage_messages", False),
     ("POUCOS_CANAIS_LEMBRETE", "Poucos canais · lembrete da 2.ª mensagem (quando a IA falha ou a resposta é recusada; {link} e {marca})", False),
     ("POUCOS_CANAIS_COMENTARIO", "Poucos canais · resposta-padrão aos comentários ({nome} e {whatsapp}; vazio = texto por omissão)", False),
     ("POUCOS_CANAIS_SAUDACAO", "Poucos canais · saudação do Messenger (máx. 160 caracteres; {{user_first_name}} = nome)", False),
@@ -3081,6 +3083,7 @@ KEY_FORMATS = {
     "POUCOS_CANAIS_LEMBRETE": (_re.compile(r"^(?=.*\{link\}).{20,400}$", _re.S), "o lembrete tem de ter {link} (até 400 caracteres)"),
     "POUCOS_CANAIS_IA_INSTRUCOES": (_re.compile(r"^.{40,3000}$", _re.S), "entre 40 e 3000 caracteres"),
     "POUCOS_CANAIS_MESES_BOAS_VINDAS": (_re.compile(r"^\d{1,2}$"), "um número de meses (ex.: 6)"),
+    "POUCOS_CANAIS_IG_PRIVADAS": (_re.compile(r"^(sim|não|nao)$", _re.I), "sim ou não"),
     "POUCOS_CANAIS_HORAS": (_re.compile(r"^\d{1,4}$"), "um número de horas (ex.: 24)"),
     "POUCOS_CANAIS_SAUDACAO": (_re.compile(r"^.{10,160}$", _re.S), "entre 10 e 160 caracteres"),
     "PARCERIAS_AVISOS_EMAILS": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(\s*,\s*[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),

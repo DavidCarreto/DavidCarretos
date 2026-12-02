@@ -239,6 +239,11 @@ def run_tests() -> None:
         try:
             author = "joao.silva" if acc.platform == "instagram" else "João Silva"
             res = compose(acc, kind, text, author, post_text=post, context=f"teste-{acc_id}")
+            from .poucos_canais import in_rule
+            if kind == "comment" and in_rule(acc):       # contas da Carretos: pública sem link + privada (comment_rule)
+                from .comment_rule import plan as comment_plan
+                p = comment_plan(acc, res, text=text, author=author)
+                res = {**res, "reply": p["public"] + (f"\n✉️ Privada: {p['private']}" if p["private"] else "")}
             action, why = decide(acc, kind, res)
         except Exception as exc:  # noqa: BLE001
             res, action, why = {"categoria": "?", "reply": ""}, "erro", str(exc)[:200]
