@@ -45,3 +45,17 @@ em €, link longo, ou IA a falhar/demorar mais de 15 s → sai o lembrete fixo 
 «obrigado»/«ok»/emoji/gosto/autocolante nem quando alguém da equipa já respondeu na conversa. Reclamações/urgências:
 resposta com desculpa e aviso com som. Depois das 3: só aviso. Cada resposta regista «IA n/3 nesta janela». Se a chave da
 IA falhar (créditos/expirada), aviso no Telegram uma vez por dia.
+
+## Mensagem em 3 partes, personalizada (decisões do David, 02/12/2026)
+1. **Saudação + frase da IA:** «Olá <primeiro nome>» (sem nome, ou nome de empresa/Página → «Olá»).
+   - 1.º contacto de sempre, ou passados **6 meses** (⚙ `POUCOS_CANAIS_MESES_BOAS_VINDAS`): boas-vindas —
+     Carretos Group: «bem-vindo/bem-vinda à Carretos Group, especialistas em Mercedes-Benz!» (o género pelo nome; o
+     David aceita errar); AURON: «bem-vindo/bem-vinda à AURON, a plataforma tecnológica do ramo automóvel!»;
+     Carreto Clips: «obrigado por acompanhar o Carreto Clips!».
+   - Volta antes dos 6 meses: «que bom voltar a falar consigo!». Mensagens seguintes e reclamações: só «Olá <Nome>!».
+   - A IA escreve só a frase sobre o pedido (repete o modelo do carro; nunca preços, prazos, diagnósticos, moradas,
+     promessas; sobre garantia nunca sim/não). Sem pergunta (só «olá», foto, autocolante): «Obrigado pela mensagem 🙂».
+2. «Fale connosco no WhatsApp 211 45 46 46, tem resposta na hora 👉 <link curto>».
+3. «Equipa Carretos Group» / «Equipa AURON» / «Equipa Carreto Clips».
+Se a IA falhar (ou a frase tiver €, links, números ou mais de 240 caracteres): 1.ª mensagem → a resposta fixa de sempre;
+seguintes → o lembrete fixo. Lançamento: todas as conversas do Messenger (opção A).

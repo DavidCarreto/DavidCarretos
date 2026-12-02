@@ -79,6 +79,9 @@ fichas:
 
   # ---------------- AURON ----------------
   - {chave: a-nome, marca: auron, secao: empresa, texto: "A marca chama-se AURON."}
+  # decisão do David a 02/12/2026 (boas-vindas nas mensagens privadas)
+  - {chave: a-apresentacao, marca: auron, secao: empresa, auto: true,
+     texto: "A AURON apresenta-se como plataforma tecnológica do ramo automóvel."}
   - {chave: a-plataforma, marca: auron, secao: empresa, texto: "O AURON é a plataforma da Carretos Group para saber o preço da revisão do Mercedes-Benz na hora."}
   - {chave: a-oficinas, marca: auron, secao: empresa, texto: "As revisões são feitas nas oficinas da Carretos Group."}
   - {chave: a-plano, marca: auron, secao: servicos, texto: "O AURON calcula o preço segundo o plano de manutenção oficial da Mercedes-Benz."}

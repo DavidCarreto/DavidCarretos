@@ -376,15 +376,17 @@ def fix_pending_links() -> int:
 AI_MAX_PER_WINDOW = 3
 AI_TIMEOUT = 15
 DEFAULT_AI_INSTRUCTIONS = (
-    "Lê a mensagem do cliente e responde em 1 a 3 frases, em português de Portugal, com o tom simpático e profissional "
-    "da marca.\n"
-    "Objetivo único: encaminhar para o WhatsApp, explicando que aí tem resposta na hora. Podes reconhecer o que o "
-    "cliente pediu ou pedir desculpa pela espera.\n"
-    "Inclui SEMPRE o link {link} e assina com {marca}.\n"
-    "NUNCA dês preços, prazos, diagnósticos, moradas novas nem promessas.\n"
-    "Não dês a entender que há um bot, um agente ou um sistema automático.\n"
-    "Varia a forma de escrever entre respostas da mesma conversa (não repitas a anterior).\n"
-    "Se for reclamação ou urgência, responde com tom de desculpa e encaminha na mesma.")
+    "Escreve UMA frase curta (no máximo 2) em português de Portugal sobre o que o cliente escreveu: simples, educada e "
+    "direta, com atenção à pessoa. Trata por «você» ou sem pronome.\n"
+    "Se o cliente disser o modelo do carro, repete-o (ex.: «o seu C220»).\n"
+    "Objetivo: mostrar que lemos o pedido e que a resposta concreta está no WhatsApp (a frase seguinte, posta pelo "
+    "Studio, tem o número e o link).\n"
+    "Perguntas técnicas (preço, garantia, correia, caixa automática, avarias): acolhe o tema e diz que depende do carro "
+    "e que tratamos disso com os dados dele. NUNCA dês preços, prazos, quilometragens, diagnósticos, moradas nem "
+    "promessas; sobre garantia nunca digas sim ou não.\n"
+    "Só podes afirmar factos da lista de FACTOS CONFIRMADOS (ex.: onde são as oficinas).\n"
+    "Reclamação ou urgência: pede desculpa com sinceridade.\n"
+    "Não dês a entender que há um bot, agente ou sistema automático. Sem emojis.")
 DEFAULT_REMINDER = ("Para lhe respondermos mais depressa, fale connosco no WhatsApp 👉 {link} — é lá que temos resposta na "
                     "hora, a qualquer hora ⚡ {marca}")
 _TRIVIAL = re.compile(r"^\s*(obrigad[oa]s?|muito obrigad[oa]|ok+|okay|okey|certo|está bem|ta bem|tá bem|"
@@ -418,7 +420,7 @@ def ai_replies_in_window(conn, acc_id: str, author_id: str) -> int:
     if not start:
         return 0
     return conn.execute("SELECT COUNT(*) FROM inbox WHERE account_id=? AND author_id=? AND kind='message' AND "
-                        "approved_via IN ('ia','lembrete') AND status='respondido' AND created_at >= ?",
+                        "category='seguinte_ia' AND status='respondido' AND created_at >= ?",
                         (acc_id, author_id, start)).fetchone()[0]
 
 
@@ -502,3 +504,136 @@ def notify_ai_key_problem(err: str) -> bool:
     _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"day": today}), encoding="utf-8")
     return True
+
+
+
+# ------------------------------------------------------------------ mensagem em 3 partes (decisão do David, 02/12/2026)
+# 1) saudação com o nome (+ boas-vindas no 1.º contacto ou passados 6 meses) + frase da IA sobre o pedido;
+# 2) «Fale connosco no WhatsApp 211 45 46 46, tem resposta na hora 👉 <link curto>»; 3) «Equipa <Marca>».
+WA_LINE = "Fale connosco no WhatsApp 211 45 46 46, tem resposta na hora 👉 {link}"
+DEFAULT_WELCOME_MONTHS = 6
+_BUSINESS_WORDS = ("lda", "unipessoal", " s.a", "auto", "center", "centre", "peças", "pieces", "pièces", "group", "grupo",
+                   "shop", "loja", "oficina", "garage", "garagem", "distribution", "motor", "cars", "rent", "stand",
+                   "comércio", "service", "store", "official", "oficial")
+_MASC_A = {"luca", "joshua", "nikita", "andrea", "garcia", "costa", "sasha", "elia", "mustafa", "jonah"}
+
+
+def welcome_months() -> int:
+    try:
+        return max(1, int(float(os.environ.get("POUCOS_CANAIS_MESES_BOAS_VINDAS", "") or DEFAULT_WELCOME_MONTHS)))
+    except ValueError:
+        return DEFAULT_WELCOME_MONTHS
+
+
+def customer_name(author: str) -> str:
+    """Primeiro nome do cliente; "" se não houver ou se parecer uma empresa/Página."""
+    a = (author or "").strip().lstrip("@")
+    low = f" {a.lower()} "
+    if not a or any(w in low for w in _BUSINESS_WORDS) or re.search(r"\d", a) or len(a.split()) > 4:
+        return ""
+    first = re.split(r"[\s._]+", a)[0]
+    if not first.isalpha() or len(first) < 2:
+        return ""
+    return first[:1].upper() + first[1:].lower()
+
+
+def welcome_word(name: str) -> str:
+    """«bem-vinda» se o nome parecer feminino (acaba em «a»), senão «bem-vindo» (o David aceita errar o género)."""
+    n = (name or "").lower()
+    return "bem-vinda" if n.endswith("a") and n not in _MASC_A else "bem-vindo"
+
+
+def returning_mode(conn, acc_id: str, author_id: str, item_id: int) -> str:
+    """«novo» (1.º contacto de sempre, ou passados 6 meses ⚙ desde a última mensagem) ou «volta»."""
+    r = conn.execute("SELECT created_at FROM inbox WHERE account_id=? AND author_id=? AND kind='message' AND id<? "
+                     "ORDER BY id DESC LIMIT 1", (acc_id, author_id or "", item_id)).fetchone()
+    if not r or not author_id:
+        return "novo"
+    limit = (datetime.now() - timedelta(days=30 * welcome_months())).isoformat(timespec="seconds")
+    return "novo" if r["created_at"] < limit else "volta"
+
+
+def greeting(acc: Account, name: str, mode: str, urgent: bool = False) -> str:
+    who = f"Olá {name}" if name else "Olá"
+    if urgent or mode == "seguinte":
+        return f"{who}!"
+    if mode == "volta":
+        return f"{who}, que bom voltar a falar consigo!"
+    b = brand(acc)
+    if b == "Carreto Clips":
+        return f"{who}, obrigado por acompanhar o Carreto Clips!"
+    if b == "AURON":
+        return f"{who}, {welcome_word(name)} à AURON, a plataforma tecnológica do ramo automóvel!"
+    return f"{who}, {welcome_word(name)} à Carretos Group, especialistas em Mercedes-Benz!"
+
+
+def signature(acc: Account) -> str:
+    return f"Equipa {brand(acc)}"
+
+
+def wa_line(acc: Account) -> str:
+    return WA_LINE.replace("{link}", whatsapp_link(acc))
+
+
+def _bad_line(line: str) -> str:
+    if not line or not line.strip():
+        return "frase vazia"
+    if len(line) > 240:
+        return "frase com mais de 240 caracteres"
+    if _EURO.search(line):
+        return "tem valores em €"
+    if re.search(r"https?://|wa\.me|www\.|\b\d{3}\s?\d{2,3}\s?\d{2}\s?\d{2}\b", line, re.I):
+        return "tem links ou números de telefone"
+    return ""
+
+
+def _ai_line(acc: Account, text: str, previous: list[str]) -> dict:
+    """{line, urgente, why, error}: a frase da IA (15 s) ou o motivo para não a usar."""
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as Timeout
+    from .config import facts_brand
+    from .content.ai import dm_line, verified_facts
+    try:
+        facts = verified_facts(facts_brand(acc.id), acc.id)
+    except Exception:  # noqa: BLE001
+        facts = []
+    ex = ThreadPoolExecutor(max_workers=1)
+    try:
+        res = ex.submit(dm_line, acc, text, ai_instructions(), facts, previous).result(timeout=AI_TIMEOUT) or {}
+    except Timeout:
+        return {"line": "", "urgente": False, "why": "a IA demorou mais de 15 s", "error": ""}
+    except Exception as exc:  # noqa: BLE001
+        return {"line": "", "urgente": False, "why": f"a IA falhou ({str(exc)[:120]})", "error": str(exc)}
+    finally:
+        ex.shutdown(wait=False)
+    line = re.sub(r"^\s*(olá|ola)[^!.,]*[!.,]\s*", "", (res.get("line") or "").strip(), flags=re.I)
+    bad = _bad_line(line)
+    return {"line": "" if bad else line, "urgente": bool(res.get("urgente")),
+            "why": f"frase da IA recusada: {bad}" if bad else "", "error": ""}
+
+
+def _assemble(acc: Account, head: str, line: str) -> str:
+    first = f"{head} {line}".strip() if line else head
+    return f"{first}\n{wa_line(acc)}\n{signature(acc)}"
+
+
+def compose_first(acc: Account, text: str, author: str, mode: str) -> dict:
+    """1.ª mensagem (Messenger): {reply, via: ia|simples|fixa, why, urgente, ai_error}. Sem pergunta (só «olá», foto,
+    autocolante): saudação + «Obrigado pela mensagem 🙂». Se a IA falhar → a resposta fixa de sempre."""
+    name = customer_name(author)
+    if is_trivial(text) or empty_text(re.sub(r"\b(ol[áa]|bom dia|boa tarde|boa noite|boas)\b", "", text or "", flags=re.I)):
+        return {"reply": _assemble(acc, greeting(acc, name, mode), "Obrigado pela mensagem 🙂"), "via": "simples",
+                "why": "mensagem sem pergunta", "urgente": False, "ai_error": ""}
+    r = _ai_line(acc, text, [])
+    if not r["line"]:
+        return {"reply": first_message_text(acc), "via": "fixa", "why": r["why"], "urgente": False, "ai_error": r["error"]}
+    return {"reply": _assemble(acc, greeting(acc, name, mode, urgent=r["urgente"]), r["line"]), "via": "ia", "why": "",
+            "urgente": r["urgente"], "ai_error": ""}
+
+
+def compose_followup(acc: Account, text: str, author: str, previous: list[str]) -> dict:
+    """Mensagem seguinte: «Olá <Nome>!» + frase da IA + WhatsApp + assinatura. Se a IA falhar → lembrete fixo."""
+    r = _ai_line(acc, text, previous)
+    if not r["line"]:
+        return {"reply": reminder_text(acc), "via": "lembrete", "why": r["why"], "urgente": False, "ai_error": r["error"]}
+    return {"reply": _assemble(acc, greeting(acc, customer_name(author), "seguinte"), r["line"]), "via": "ia", "why": "",
+            "urgente": r["urgente"], "ai_error": ""}

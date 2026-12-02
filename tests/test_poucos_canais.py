@@ -12,8 +12,8 @@ def rule(monkeypatch):
     monkeypatch.setattr(inbox, "sender_name", lambda acc, sid: "Eurico Vieira")
     monkeypatch.setattr(inbox, "fetch_post_text", lambda acc, ctx: "")
     monkeypatch.setattr(inbox, "team_replied", lambda acc, row: False)
-    monkeypatch.setattr("carretos_social.content.ai.dm_followup", lambda acc, text, instr, link, marca, prev:
-                        {"reply": f"Obrigado pela mensagem! Fale connosco no WhatsApp, tem resposta na hora: {link} {marca}",
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda acc, text, instr, facts, prev:
+                        {"line": "Percebemos o seu pedido, tratamos disso com os dados do seu carro.",
                          "urgente": "reclama" in text.lower()})
     pc.set_enabled(True, by="teste")
     return sent, tg
@@ -50,8 +50,10 @@ def test_messenger_first_photo_second_and_instagram(rule):
     sent, tg = rule
     a = _item("fb_carretosgroup", "facebook", "message", "Bom dia, quanto custa a revisão?", author_id="p1")
     r = _row(a)
-    assert r["status"] == "respondido" and r["category"] == "primeira_mensagem" and r["approved_via"] == "fixa"
-    assert sent[-1][2].startswith("Olá! Obrigado pela mensagem") and "https://wa.me/message/DZWX5EZATYSWF1" in sent[-1][2]
+    assert r["status"] == "respondido" and r["category"] == "primeira_mensagem" and r["approved_via"] == "ia"
+    assert sent[-1][2] == ("Olá Eurico, bem-vindo à Carretos Group, especialistas em Mercedes-Benz! Percebemos o seu pedido, "
+                           "tratamos disso com os dados do seu carro.\nFale connosco no WhatsApp 211 45 46 46, tem resposta "
+                           "na hora 👉 https://wa.me/message/DZWX5EZATYSWF1\nEquipa Carretos Group")
     # 2.ª mensagem da mesma pessoa: a IA encaminha para o WhatsApp (02/12/2026)
     n = len(sent)
     b = _item("fb_carretosgroup", "facebook", "message", "É para um C220 de 2018", author_id="p1")
@@ -146,10 +148,15 @@ def test_simulator(rule):
     from carretos_social import inbox
     from carretos_social.config import accounts
     s = inbox.simulate(accounts()["fb_auron"], "message", "[📷 foto]", "Jorge Alberto", "primeira")
-    assert "resposta fixa" in s["action"] and "https://wa.me/message/NGDIGOBTYOLQC1" in s["reply"]
+    assert "saudação simples" in s["action"] and s["reply"].startswith("Olá Jorge, bem-vindo à AURON, a plataforma tecnológica")
+    assert "Obrigado pela mensagem 🙂" in s["reply"] and "NGDIGOBTYOLQC1" in s["reply"] and s["reply"].endswith("Equipa AURON")
+    s = inbox.simulate(accounts()["fb_carretoclips"], "message", "Quanto custa a revisão?", "Marta Reis", "repetir")
+    assert s["reply"].startswith("Olá Marta, que bom voltar a falar consigo! Percebemos") and s["reply"].endswith("Equipa Carreto Clips")
+    s = inbox.simulate(accounts()["fb_carretoclips"], "message", "Olá, tenho uma dúvida sobre o GLA", "Rui", "regresso")
+    assert s["reply"].startswith("Olá Rui, obrigado por acompanhar o Carreto Clips!")
     assert "sem resposta" in inbox.simulate(accounts()["fb_auron"], "message", "ok", "J", "seg2")["action"]
-    s2 = inbox.simulate(accounts()["fb_auron"], "message", "E o preço?", "J", "seg2")
-    assert "resposta da IA" in s2["action"] and "NGDIGOBTYOLQC1" in s2["reply"]
+    s2 = inbox.simulate(accounts()["fb_auron"], "message", "E o preço?", "Joana", "seg2")
+    assert "resposta da IA" in s2["action"] and s2["reply"].startswith("Olá Joana! Percebemos") and "NGDIGOBTYOLQC1" in s2["reply"]
     assert "só aviso" in inbox.simulate(accounts()["fb_auron"], "message", "E o preço?", "J", "seg5")["action"]
     assert "nada enviado" in inbox.simulate(accounts()["ig_auron"], "message", "olá", "j", "primeira")["action"]
     assert "Grupo" in inbox.simulate(accounts()["fb_carretosgroup"], "comment", "x", "R", "grupo")["why"]
@@ -205,7 +212,7 @@ def test_repeat_first_message_after_24h(rule, monkeypatch):
     e = _item("fb_carretosgroup", "facebook", "message", "ok", author_id="w1")           # só 0 h desde a última
     assert _row(e)["status"] == "aviso"
     s = inbox.simulate(accounts()["fb_auron"], "message", "olá", "J", "repetir")
-    assert "resposta fixa" in s["action"] and "2 dias ou mais depois da última" in s["why"]
+    assert "1.ª mensagem" in s["action"] and "2 dias ou mais depois da última" in s["why"]
 
 
 def test_new_default_text_and_multiline_config(client_admin=None):
@@ -291,7 +298,7 @@ def test_followup_ai_flow(rule, monkeypatch):
     ids = [_item("fb_carretoclips", "facebook", "message", t, author_id="f1")
            for t in ("Olá", "Quanto custa?", "Para um GLA", "E amanhã?", "Está aí?")]
     rows = [_row(i) for i in ids]
-    assert rows[0]["approved_via"] == "fixa"
+    assert rows[0]["approved_via"] == "ia" and rows[0]["reply"].startswith("Olá, bem-vindo à Carretos") is False
     assert [r["approved_via"] for r in rows[1:4]] == ["ia", "ia", "ia"]
     assert all("https://wa.me/message/SIWCQMV2LKOAN1" in r["reply"] for r in rows[1:4])
     assert "3/3" in rows[3]["note"]
@@ -300,12 +307,13 @@ def test_followup_ai_flow(rule, monkeypatch):
     with connect() as conn:
         conn.execute("UPDATE inbox SET created_at=? WHERE author_id='f1'", (old,))
     again = _row(_item("fb_carretoclips", "facebook", "message", "Bom dia de novo", author_id="f1"))
-    assert again["approved_via"] == "fixa" and again["category"] == "primeira_mensagem"
+    assert again["category"] == "primeira_mensagem" and "que bom voltar a falar consigo" in again["reply"]
 
 
 def test_followup_no_reply_cases_and_fallbacks(rule, monkeypatch):
     sent, tg = rule
     from carretos_social import inbox, poucos_canais as pc
+    from carretos_social.config import accounts
     _item("fb_auron", "facebook", "message", "Olá", author_id="g1")
     n = len(sent)
     assert _row(_item("fb_auron", "facebook", "message", "obrigado!", author_id="g1"))["status"] == "aviso"
@@ -314,16 +322,14 @@ def test_followup_no_reply_cases_and_fallbacks(rule, monkeypatch):
     r = _row(_item("fb_auron", "facebook", "message", "E então?", author_id="g1"))
     assert r["status"] == "aviso" and "equipa" in r["note"] and len(sent) == n
     monkeypatch.setattr(inbox, "team_replied", lambda acc, row: False)
-    # IA sem link → lembrete fixo
-    monkeypatch.setattr("carretos_social.content.ai.dm_followup", lambda *a: {"reply": "Fale connosco no WhatsApp!", "urgente": False})
+    # frase da IA com um link → lembrete fixo
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "Veja em https://exemplo.pt", "urgente": False})
     r = _row(_item("fb_auron", "facebook", "message", "Preço?", author_id="g1"))
-    assert r["approved_via"] == "lembrete" and r["reply"] == pc.reminder_text(__import__("carretos_social.config", fromlist=["x"]).accounts()["fb_auron"])
-    assert "NGDIGOBTYOLQC1" in r["reply"] and r["reply"].endswith("AURON") and "sem o link" in r["note"]
-    # IA com € → lembrete fixo
-    monkeypatch.setattr("carretos_social.content.ai.dm_followup",
-                        lambda acc, t, i, link, marca, p: {"reply": f"A revisão custa 150 € {link}", "urgente": False})
-    r = _row(_item("fb_auron", "facebook", "message", "Quanto?", author_id="g2b") )
-    # (g2b é 1.ª mensagem → fixa); a seguinte apanha o €
+    assert r["approved_via"] == "lembrete" and r["reply"] == pc.reminder_text(accounts()["fb_auron"]) and "links" in r["note"]
+    # frase da IA com € → lembrete fixo (seguinte) / resposta fixa (1.ª mensagem)
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "A revisão custa 150 €.", "urgente": False})
+    first = _row(_item("fb_auron", "facebook", "message", "Quanto custa?", author_id="g2b"))
+    assert first["approved_via"] == "fixa" and first["reply"] == pc.first_message_text(accounts()["fb_auron"])
     r = _row(_item("fb_auron", "facebook", "message", "Quanto mesmo?", author_id="g2b"))
     assert r["approved_via"] == "lembrete" and "€" in r["note"] and "€" not in r["reply"]
     # IA falha → lembrete fixo e aviso da chave (uma vez por dia)
@@ -331,18 +337,16 @@ def test_followup_no_reply_cases_and_fallbacks(rule, monkeypatch):
     monkeypatch.setattr("carretos_social.notify.send", lambda text, **k: notes.append(text))
     def boom(*a):
         raise RuntimeError("Error code: 400 - Your credit balance is too low to access the Anthropic API")
-    monkeypatch.setattr("carretos_social.content.ai.dm_followup", boom)
-    r = _row(_item("fb_auron", "facebook", "message", "Olá?", author_id="g2b"))
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", boom)
+    r = _row(_item("fb_auron", "facebook", "message", "Olá? Há novidades?", author_id="g2b"))
     assert r["approved_via"] == "lembrete" and "falhou" in r["note"]
-    _item("fb_auron", "facebook", "message", "Olá?", author_id="g3")
-    _item("fb_auron", "facebook", "message", "Olá outra vez?", author_id="g3")
+    _item("fb_auron", "facebook", "message", "Bom dia, quanto custa?", author_id="g3")
+    _item("fb_auron", "facebook", "message", "Olá outra vez, e então?", author_id="g3")
     assert len([x for x in notes if "chave da IA" in x]) == 1
-    # reclamação: a IA responde e o aviso toca
-    monkeypatch.setattr("carretos_social.content.ai.dm_followup", lambda acc, t, i, link, marca, p:
-                        {"reply": f"Lamentamos muito. Fale connosco no WhatsApp: {link} {marca}", "urgente": True})
-    _item("fb_auron", "facebook", "message", "Olá", author_id="g4")
-    r = _row(_item("fb_auron", "facebook", "message", "Quero reclamar do serviço!", author_id="g4"))
-    assert r["approved_via"] == "ia" and "Reclamação" in tg[-1]
+    # reclamação: a IA pede desculpa, sem boas-vindas, e o aviso toca
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "Lamentamos muito o sucedido.", "urgente": True})
+    r = _row(_item("fb_carretosgroup", "facebook", "message", "Quero reclamar do serviço!", author_id="g4", author="Rita Gomes"))
+    assert r["reply"].startswith("Olá Rita! Lamentamos muito") and "bem-vind" not in r["reply"]
 
 
 def test_ai_reply_checks():

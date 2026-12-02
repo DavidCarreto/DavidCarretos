@@ -366,6 +366,20 @@ Escreve:
 INTENTS = ["pergunta", "preco", "marcacao", "elogio", "candidatura", "parceria", "reclamacao", "spam", "outro"]
 
 
+def dm_line(acc: Account, text: str, instructions: str, facts: list[str], previous: list[str]) -> dict:
+    """Regra «Poucos canais»: UMA frase curta sobre o que o cliente escreveu (a saudação, o WhatsApp e a assinatura
+    são postos pelo Studio). {"line", "urgente"}. Não envia nada."""
+    schema = _obj({"line": STR, "urgente": {"type": "boolean"}})
+    prev = "\n".join(f"- {p}" for p in previous[-3:]) or "(nenhuma)"
+    fx = "\n".join(f"- {f}" for f in facts[:40]) or "(nenhum)"
+    prompt = (f"{instructions}\n\nFACTOS CONFIRMADOS (os únicos que podes afirmar):\n{fx}\n\n"
+              f"Frases já enviadas a este cliente (não repitas a forma de escrever):\n{prev}\n\n"
+              f"Mensagem do cliente:\n«{text[:1500]}»\n\n"
+              "Devolve JSON: line (só a frase, sem «Olá», sem nome, sem link, sem número, sem assinatura) e urgente "
+              "(true se for reclamação, urgência ou cliente insatisfeito).")
+    return _ask(prompt, schema, max_tokens=800, effort="low")
+
+
 def dm_followup(acc: Account, text: str, instructions: str, link: str, marca: str, previous: list[str]) -> dict:
     """Regra «Poucos canais»: resposta curta a uma mensagem privada seguinte à 1.ª, só para encaminhar para o WhatsApp.
     {"reply", "urgente"}. Não envia nada (a proteção e o envio são do inbox)."""

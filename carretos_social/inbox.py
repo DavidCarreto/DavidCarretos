@@ -743,16 +743,25 @@ def _process_dm_rule(acc: Account, row, item_id: int, first: bool) -> str:
     if first and not ig:
         other = answered_elsewhere(acc, row)
         if other is None:
-            text = pc.first_message_text(acc)
+            with connect() as conn:
+                mode = pc.returning_mode(conn, acc.id, row["author_id"] or "", item_id)
+            res = pc.compose_first(acc, row["text"] or "", row["author"] or "", mode)
+            if res.get("ai_error") and pc.ai_key_problem(res["ai_error"]):
+                pc.notify_ai_key_problem(res["ai_error"])
+            text = res["reply"]
+            label = {"ia": "personalizada pela IA", "simples": "saudação simples", "fixa": "resposta fixa"}[res["via"]]
             try:
                 rid = _send(acc, row, {"reply": text})
-                status, note = "respondido", "1.ª mensagem: resposta fixa (WhatsApp 24 h)"
+                status = "respondido"
+                note = f"1.ª mensagem ({'boas-vindas' if mode == 'novo' else 'cliente que volta'}): {label}" + \
+                    (f" ({res['why']})" if res["via"] == "fixa" and res["why"] else "")
             except Exception as exc:  # noqa: BLE001
-                rid, status, note = None, "erro", f"1.ª mensagem: a resposta fixa falhou: {exc}"
+                rid, status, note = None, "erro", f"1.ª mensagem: o envio falhou: {exc}"
             with connect() as conn:
                 conn.execute("UPDATE inbox SET intent='mensagem', category='primeira_mensagem', reply=?, status=?, note=?, "
-                             "replied_at=?, approved_via='fixa', reply_id=? WHERE id=?",
-                             (text, status, note, now() if status == "respondido" else None, rid, item_id))
+                             "replied_at=?, approved_via=?, reply_id=? WHERE id=?",
+                             (text, status, note, now() if status == "respondido" else None,
+                              "fixa" if res["via"] == "fixa" else "ia", rid, item_id))
             _notify_first(acc, row, item_id, text, status == "respondido", note)
             return status
         note, cat = "1.ª mensagem já respondida fora do Studio: só aviso", "primeira_mensagem"
@@ -820,7 +829,7 @@ def _process_dm_followup(acc: Account, row, item_id: int) -> str:
         return _aviso(f"já houve {used} respostas da IA nesta janela de 24 h: sem resposta automática (resposta humana)")
     if team_replied(acc, row):
         return _aviso("alguém da equipa já respondeu nesta conversa: sem resposta automática")
-    res = pc.ai_followup(acc, text, prev)
+    res = pc.compose_followup(acc, text, row["author"] or "", prev)
     if res.get("ai_error") and pc.ai_key_problem(res["ai_error"]):
         pc.notify_ai_key_problem(res["ai_error"])
     n = used + 1
@@ -1817,11 +1826,18 @@ def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str
             if situacao in ("primeira", "repetir"):
                 return {**base, "categoria": "primeira_mensagem_ig", "action": "📝 nada enviado pelo Studio · aviso no Telegram",
                         "why": "a 1.ª mensagem é respondida pela regra automática da Meta (Business Suite)"}
-        if situacao in ("primeira", "repetir"):
-            return {**base, "categoria": "primeira_mensagem", "reply": pc.first_message_text(acc),
-                    "action": "📲 resposta fixa (sem IA, sem aprovação) · aviso no Telegram sem som",
-                    "why": f"1.ª mensagem da conversa, ou {pc.repeat_label()} ou mais depois da última mensagem dessa pessoa; "
-                           "também só com fotos/anexos/autocolante"}
+        if situacao in ("primeira", "repetir", "regresso"):
+            mode = "volta" if situacao == "repetir" else "novo"
+            res = pc.compose_first(acc, text, author, mode)
+            label = {"ia": "📲 1.ª mensagem personalizada pela IA", "simples": "📲 1.ª mensagem (saudação simples)",
+                     "fixa": "📲 resposta fixa"}[res["via"]]
+            return {**base, "categoria": "primeira_mensagem", "reply": res["reply"], "alert": res.get("urgente"),
+                    "action": label + " · sem aprovação · aviso no Telegram sem som",
+                    "why": ({"primeira": "1.º contacto de sempre: boas-vindas",
+                             "repetir": f"volta a escrever ({pc.repeat_label()} ou mais depois da última, menos de "
+                                        f"{pc.welcome_months()} meses): «que bom voltar a falar consigo»",
+                             "regresso": f"volta a escrever passados {pc.welcome_months()} meses ou mais: boas-vindas outra vez"}
+                            [situacao]) + (f" · {res['why']}" if res["why"] else "")}
         n = {"seguinte": 2, "seg2": 2, "seg3": 3, "seg4": 4, "seg5": 5}.get(situacao, 2)
         if pc.is_trivial(text):
             return {**base, "categoria": "seguinte_trivial", "action": "📝 sem resposta (só registo)",
@@ -1829,7 +1845,7 @@ def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str
         if n - 1 > pc.AI_MAX_PER_WINDOW:
             return {**base, "categoria": "depois_primeira", "action": "✉️ só aviso no Telegram (toca)",
                     "why": f"já houve {pc.AI_MAX_PER_WINDOW} respostas da IA nesta janela de {pc.repeat_label()}: resposta humana"}
-        res = pc.ai_followup(acc, text, [])
+        res = pc.compose_followup(acc, text, author, [])
         return {**base, "categoria": "seguinte_ia", "reply": res["reply"], "alert": res.get("urgente"),
                 "action": ("💬 resposta da IA" if res["via"] == "ia" else "💬 lembrete fixo") +
                           f" ({n - 1}/{pc.AI_MAX_PER_WINDOW} nesta janela)" + (" · aviso com som (reclamação/urgência)"

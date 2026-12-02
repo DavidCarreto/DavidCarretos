@@ -1920,6 +1920,7 @@ def inbox_page(request: Request, ok: str = "", erro: str = ""):
         "meta_sw": inbox.meta_switch(),
         "pc_state": __import__("carretos_social.poucos_canais", fromlist=["x"]).state(),
         "pc_repeat": __import__("carretos_social.poucos_canais", fromlist=["x"]).repeat_label(),
+        "pc_welcome": __import__("carretos_social.poucos_canais", fromlist=["x"]).welcome_months(),
         "li_pending": __import__("carretos_social.linkedin_mail", fromlist=["x"]).pending_open(),
         "li_alerts": __import__("carretos_social.linkedin_mail", fromlist=["x"]).alerts_log(20) if me.is_admin else []})
 
@@ -2774,7 +2775,8 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
        "carretoclips": "Carreto Clips"}[a.split("_", 1)[1]] + f" ({ {'fb': 'Facebook', 'ig': 'Instagram', 'tt': 'TikTok', 'yt': 'YouTube'}[a[:2]] })", False)
       for a in __import__("carretos_social.poucos_canais", fromlist=["x"]).LINK_ACCOUNTS],
     ("POUCOS_CANAIS_HORAS", "Poucos canais · horas até repetir a 1.ª mensagem (sem mensagens dessa pessoa; por omissão 24)", False),
-    ("POUCOS_CANAIS_IA_INSTRUCOES", "Poucos canais · instruções da IA nas mensagens seguintes ({link} e {marca}; vazio = instruções aprovadas)", False),
+    ("POUCOS_CANAIS_IA_INSTRUCOES", "Poucos canais · instruções da IA (a frase sobre o pedido, na 1.ª mensagem e nas seguintes; vazio = instruções aprovadas)", False),
+    ("POUCOS_CANAIS_MESES_BOAS_VINDAS", "Poucos canais · meses até repetir as boas-vindas a quem volta (por omissão 6)", False),
     ("POUCOS_CANAIS_LEMBRETE", "Poucos canais · lembrete da 2.ª mensagem (quando a IA falha ou a resposta é recusada; {link} e {marca})", False),
     ("POUCOS_CANAIS_COMENTARIO", "Poucos canais · resposta-padrão aos comentários ({nome} e {whatsapp}; vazio = texto por omissão)", False),
     ("POUCOS_CANAIS_SAUDACAO", "Poucos canais · saudação do Messenger (máx. 160 caracteres; {{user_first_name}} = nome)", False),
@@ -2837,6 +2839,7 @@ KEY_FORMATS = {
        for a in __import__("carretos_social.poucos_canais", fromlist=["x"]).LINK_ACCOUNTS},
     "POUCOS_CANAIS_LEMBRETE": (_re.compile(r"^(?=.*\{link\}).{20,400}$", _re.S), "o lembrete tem de ter {link} (até 400 caracteres)"),
     "POUCOS_CANAIS_IA_INSTRUCOES": (_re.compile(r"^.{40,3000}$", _re.S), "entre 40 e 3000 caracteres"),
+    "POUCOS_CANAIS_MESES_BOAS_VINDAS": (_re.compile(r"^\d{1,2}$"), "um número de meses (ex.: 6)"),
     "POUCOS_CANAIS_HORAS": (_re.compile(r"^\d{1,4}$"), "um número de horas (ex.: 24)"),
     "POUCOS_CANAIS_SAUDACAO": (_re.compile(r"^.{10,160}$", _re.S), "entre 10 e 160 caracteres"),
     "PARCERIAS_AVISOS_EMAILS": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(\s*,\s*[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),
