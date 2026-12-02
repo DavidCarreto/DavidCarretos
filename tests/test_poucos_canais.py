@@ -375,3 +375,39 @@ def test_ai_never_apologizes(rule, monkeypatch):
     r = _row(_item("fb_carretosgroup", "facebook", "message", "Continuo à espera!", author_id="z1", author="Rui"))
     assert r["approved_via"] == "ia" and r["reply"].startswith("Olá Rui! Lamentamos a situação")
     assert pc.check_ai_reply(accounts()["fb_carretosgroup"], f"As nossas desculpas {pc.whatsapp_link(accounts()['fb_carretosgroup'])}")
+
+
+def test_no_promises_retry_and_complaint_sound(rule, monkeypatch):
+    sent, tg = rule
+    from carretos_social import inbox, poucos_canais as pc
+    from carretos_social.config import accounts
+    silent = []
+    monkeypatch.setattr(inbox, "_tg", lambda text, buttons=None, silent=False: (tg.append(text), silent_log.append(silent)))
+    silent_log = silent
+    assert "NUNCA prometas prazos" in pc.ai_instructions() and "quilometragem" in pc.ai_instructions()
+    # 1.º contacto, reclamação: 1.ª tentativa com prazo → gera de novo → sem prazos; aviso COM som
+    calls = []
+    def gen(acc, text, instr, facts, prev):
+        calls.append(instr)
+        return ({"line": "Lamentamos a situação, vamos resolver hoje.", "urgente": True} if len(calls) == 1
+                else {"line": "Lamentamos a situação, falamos consigo pelo WhatsApp.", "urgente": True})
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", gen)
+    r = _row(_item("fb_carretosgroup", "facebook", "message", "Estou muito insatisfeita com o serviço, ninguém me responde!",
+                   author_id="y1", author="Rita Gomes"))
+    first = r["reply"].split("\n")[0]
+    assert len(calls) == 2 and "ATENÇÃO" in calls[1] and r["approved_via"] == "ia"
+    assert first == "Olá Rita! Lamentamos a situação, falamos consigo pelo WhatsApp." and not pc.PROMISES.search(first)
+    assert silent_log[-1] is False and "Reclamação/urgência na 1.ª mensagem" in tg[-1]
+    # 2.ª mensagem: promete prazo duas vezes → lembrete fixo
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "Tratamos disso de imediato.", "urgente": True})
+    r = _row(_item("fb_carretosgroup", "facebook", "message", "Continuo à espera, isto é inadmissível!", author_id="y1", author="Rita Gomes"))
+    assert r["approved_via"] == "lembrete" and "duas vezes" in r["note"] and silent_log[-1] is False
+    # «Qual o preço da revisão?»: «sem surpresas»/«na hora» na 1.ª linha → gera de novo
+    seq = iter([{"line": "Calculamos o valor exato na hora, sem surpresas.", "urgente": False},
+                {"line": "O preço depende do seu carro, vemos isso com os dados dele.", "urgente": False}])
+    monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: next(seq))
+    r = _row(_item("fb_carretosgroup", "facebook", "message", "Qual o preço da revisão?", author_id="y2", author="Marta"))
+    line1 = r["reply"].split("\n")[0]
+    assert "sem surpresas" not in line1 and "na hora" not in line1 and line1.endswith("vemos isso com os dados dele.")
+    assert "tem resposta na hora" in r["reply"].split("\n")[1]                         # só na frase fixa
+    assert pc.PROMISES.search("a quilometragem do carro") and not pc.PROMISES.search("com os dados do carro")

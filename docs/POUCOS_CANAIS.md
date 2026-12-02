@@ -59,3 +59,8 @@ IA falhar (créditos/expirada), aviso no Telegram uma vez por dia.
 3. «Equipa Carretos Group» / «Equipa AURON» / «Equipa Carreto Clips».
 Se a IA falhar (ou a frase tiver €, links, números ou mais de 240 caracteres): 1.ª mensagem → a resposta fixa de sempre;
 seguintes → o lembrete fixo. Lançamento: todas as conversas do Messenger (opção A).
+
+**Sem promessas (02/12/2026):** a frase da IA não pode prometer prazos nem ações («já a seguir», «de imediato», «na hora»,
+«hoje», «vamos resolver», «calculamos o valor exato», «sem surpresas»…) nem usar «quilometragem» («com os dados do
+carro»). Se tiver, a IA gera de novo uma vez; se repetir, sai o texto fixo. A única referência a rapidez é a frase fixa
+«tem resposta na hora». Reclamação/urgência na 1.ª mensagem: aviso no Telegram com som.

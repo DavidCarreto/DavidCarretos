@@ -762,7 +762,7 @@ def _process_dm_rule(acc: Account, row, item_id: int, first: bool) -> str:
                              "replied_at=?, approved_via=?, reply_id=? WHERE id=?",
                              (text, status, note, now() if status == "respondido" else None,
                               "fixa" if res["via"] == "fixa" else "ia", rid, item_id))
-            _notify_first(acc, row, item_id, text, status == "respondido", note)
+            _notify_first(acc, row, item_id, text, status == "respondido", note, urgent=bool(res.get("urgente")))
             return status
         note, cat = "1.ª mensagem já respondida fora do Studio: só aviso", "primeira_mensagem"
     elif first and ig:
@@ -1287,19 +1287,25 @@ def _conversation_link(acc: Account) -> str:
     return "https://business.facebook.com/latest/inbox/all" + (f"?asset_id={pid}" if pid else "")
 
 
-def _notify_first(acc: Account, row, item_id: int, text: str, ok_sent: bool, note: str) -> None:
-    """1.ª mensagem do Messenger respondida com o texto fixo (sem som)."""
+def _notify_first(acc: Account, row, item_id: int, text: str, ok_sent: bool, note: str, urgent: bool = False) -> None:
+    """1.ª mensagem do Messenger respondida (sem som; reclamação/urgência ou falha: com som)."""
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
-    head = _head("📲", "1.ª mensagem → WhatsApp" if ok_sent else "1.ª mensagem: a resposta fixa FALHOU", acc, row,
-                 "resposta fixa" if ok_sent else "")
-    lines = [head, *_body(row, 400)] + ([] if ok_sent else [f"⚠️ {_h(note)}"])
+    if urgent and ok_sent:
+        head = _head("⚠️", "Reclamação/urgência na 1.ª mensagem · respondida com o WhatsApp", acc, row, "")
+    else:
+        head = _head("📲", "1.ª mensagem → WhatsApp" if ok_sent else "1.ª mensagem: o envio FALHOU", acc, row,
+                     "resposta enviada" if ok_sent else "")
+    lines = [head, *_body(row, 400), *([f"↩️ {_h(text)}"] if ok_sent else [f"⚠️ {_h(note)}"])]
+    if urgent and ok_sent:
+        lines.append("👀 <b>Convém ver pessoalmente.</b>")
     ok, err = True, ""
     try:
         _tg("\n".join(lines), buttons=[("💬 Abrir a conversa", _conversation_link(acc)), ("🔗 Ver", _view_link(row, item_id))],
-            silent=ok_sent)
+            silent=ok_sent and not urgent)
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)
-    _log_aviso(item_id, acc.name, rede, "1.ª mensagem → WhatsApp (resposta fixa)" if ok_sent else "1.ª mensagem: erro", ok, err)
+    _log_aviso(item_id, acc.name, rede, ("1.ª mensagem: reclamação/urgência" if urgent else "1.ª mensagem → WhatsApp")
+               if ok_sent else "1.ª mensagem: erro", ok, err)
 
 
 def _notify_followup(acc: Account, row, item_id: int, res: dict, ok_sent: bool, note: str) -> None:

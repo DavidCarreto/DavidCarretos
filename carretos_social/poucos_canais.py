@@ -385,8 +385,12 @@ DEFAULT_AI_INSTRUCTIONS = (
     "e que tratamos disso com os dados dele. NUNCA dês preços, prazos, quilometragens, diagnósticos, moradas nem "
     "promessas; sobre garantia nunca digas sim ou não.\n"
     "Só podes afirmar factos da lista de FACTOS CONFIRMADOS (ex.: onde são as oficinas).\n"
-    "Reclamação ou urgência: lamenta a situação e dá seguimento (encaminha). NUNCA peças desculpa nem assumas culpa ou "
-    "responsabilidade (nada de «pedimos desculpa», «as nossas desculpas», «foi um erro nosso»).\n"
+    "Reclamação ou urgência: lamenta a situação e encaminha para o WhatsApp, sem comprometer prazos. NUNCA peças "
+    "desculpa nem assumas culpa ou responsabilidade (nada de «pedimos desculpa», «as nossas desculpas», «foi um erro "
+    "nosso»).\n"
+    "NUNCA prometas prazos nem ações: nada de «já a seguir», «de imediato», «na hora», «hoje», «vamos resolver», "
+    "«calculamos o valor exato», «sem surpresas». A rapidez só é referida pelo Studio, na frase seguinte.\n"
+    "Não uses a palavra «quilometragem»: diz «com os dados do carro».\n"
     "Não dês a entender que há um bot, agente ou sistema automático. Sem emojis.")
 DEFAULT_REMINDER = ("Para lhe respondermos mais depressa, fale connosco no WhatsApp 👉 {link} — é lá que temos resposta na "
                     "hora, a qualquer hora ⚡ {marca}")
@@ -592,6 +596,19 @@ def _bad_line(line: str) -> str:
     return ""
 
 
+# promessas de prazo ou de ação e palavras a evitar (decisão do David, 02/12/2026): geram de novo uma vez; se repetir,
+# sai o texto fixo. A única referência a rapidez é a frase fixa «tem resposta na hora» da 2.ª linha.
+PROMISES = re.compile(r"já a seguir|de imediato|imediatamente|\bna hora\b|\bhoje\b|ainda hoje|vamos resolver|resolvemos já|"
+                      r"vamos tratar já|calcul\w* o valor|valor exato|sem surpresas|em breve|dentro de|até amanhã|"
+                      r"\bamanhã\b|garantimos|prometemos|quilometragem", re.I)
+_COMPLAINT = re.compile(r"insatisfeit|reclam|inadmiss|vergonha|ninguém (me )?respond|péssim|horrível|burla|indign|"
+                        r"lament[áa]vel|abus|furios|revoltad", re.I)
+
+
+def looks_like_complaint(text: str) -> bool:
+    return bool(_COMPLAINT.search(text or ""))
+
+
 # a IA nunca pede desculpa nem assume nada (decisão do David, 02/12/2026): só lamenta e dá seguimento
 ADMITS = re.compile(r"desculp|perdão|perdoe|lapso nosso|erro nosso|culpa (é )?nossa|a nossa culpa|assumimos|"
                     r"responsabilizamo|foi falha nossa|falha da nossa parte", re.I)
@@ -606,19 +623,30 @@ def _ai_line(acc: Account, text: str, previous: list[str]) -> dict:
         facts = verified_facts(facts_brand(acc.id), acc.id)
     except Exception:  # noqa: BLE001
         facts = []
-    ex = ThreadPoolExecutor(max_workers=1)
-    try:
-        res = ex.submit(dm_line, acc, text, ai_instructions(), facts, previous).result(timeout=AI_TIMEOUT) or {}
-    except Timeout:
-        return {"line": "", "urgente": False, "why": "a IA demorou mais de 15 s", "error": ""}
-    except Exception as exc:  # noqa: BLE001
-        return {"line": "", "urgente": False, "why": f"a IA falhou ({str(exc)[:120]})", "error": str(exc)}
-    finally:
-        ex.shutdown(wait=False)
-    line = re.sub(r"^\s*(olá|ola)[^!.,]*[!.,]\s*", "", (res.get("line") or "").strip(), flags=re.I)
-    bad = _bad_line(line)
-    return {"line": "" if bad else line, "urgente": bool(res.get("urgente")),
-            "why": f"frase da IA recusada: {bad}" if bad else "", "error": ""}
+    complaint = looks_like_complaint(text)
+    instr = ai_instructions()
+    for attempt in (1, 2):               # com promessas de prazo/ação: gera de novo uma vez
+        ex = ThreadPoolExecutor(max_workers=1)
+        try:
+            res = ex.submit(dm_line, acc, text, instr, facts, previous).result(timeout=AI_TIMEOUT) or {}
+        except Timeout:
+            return {"line": "", "urgente": complaint, "why": "a IA demorou mais de 15 s", "error": ""}
+        except Exception as exc:  # noqa: BLE001
+            return {"line": "", "urgente": complaint, "why": f"a IA falhou ({str(exc)[:120]})", "error": str(exc)}
+        finally:
+            ex.shutdown(wait=False)
+        line = re.sub(r"^\s*(olá|ola)[^!.,]*[!.,]\s*", "", (res.get("line") or "").strip(), flags=re.I)
+        urgent = bool(res.get("urgente")) or complaint
+        bad = _bad_line(line)
+        promise = PROMISES.search(line or "")
+        if not bad and not promise:
+            return {"line": line, "urgente": urgent, "why": "", "error": ""}
+        if bad:
+            return {"line": "", "urgente": urgent, "why": f"frase da IA recusada: {bad}", "error": ""}
+        if attempt == 1:
+            instr = instr + f"\n\nATENÇÃO: a frase anterior tinha «{promise.group(0)}». Escreve outra SEM prazos, promessas nem essa expressão."
+    return {"line": "", "urgente": urgent, "why": f"frase da IA recusada duas vezes: promessa de prazo/ação («{promise.group(0)}»)",
+            "error": ""}
 
 
 def _assemble(acc: Account, head: str, line: str) -> str:
@@ -635,7 +663,7 @@ def compose_first(acc: Account, text: str, author: str, mode: str) -> dict:
                 "why": "mensagem sem pergunta", "urgente": False, "ai_error": ""}
     r = _ai_line(acc, text, [])
     if not r["line"]:
-        return {"reply": first_message_text(acc), "via": "fixa", "why": r["why"], "urgente": False, "ai_error": r["error"]}
+        return {"reply": first_message_text(acc), "via": "fixa", "why": r["why"], "urgente": r["urgente"], "ai_error": r["error"]}
     return {"reply": _assemble(acc, greeting(acc, name, mode, urgent=r["urgente"]), r["line"]), "via": "ia", "why": "",
             "urgente": r["urgente"], "ai_error": ""}
 
@@ -644,6 +672,6 @@ def compose_followup(acc: Account, text: str, author: str, previous: list[str]) 
     """Mensagem seguinte: «Olá <Nome>!» + frase da IA + WhatsApp + assinatura. Se a IA falhar → lembrete fixo."""
     r = _ai_line(acc, text, previous)
     if not r["line"]:
-        return {"reply": reminder_text(acc), "via": "lembrete", "why": r["why"], "urgente": False, "ai_error": r["error"]}
+        return {"reply": reminder_text(acc), "via": "lembrete", "why": r["why"], "urgente": r["urgente"], "ai_error": r["error"]}
     return {"reply": _assemble(acc, greeting(acc, customer_name(author), "seguinte"), r["line"]), "via": "ia", "why": "",
             "urgente": r["urgente"], "ai_error": ""}
