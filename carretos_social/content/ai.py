@@ -366,6 +366,20 @@ Escreve:
 INTENTS = ["pergunta", "preco", "marcacao", "elogio", "candidatura", "parceria", "reclamacao", "spam", "outro"]
 
 
+def dm_followup(acc: Account, text: str, instructions: str, link: str, marca: str, previous: list[str]) -> dict:
+    """Regra «Poucos canais»: resposta curta a uma mensagem privada seguinte à 1.ª, só para encaminhar para o WhatsApp.
+    {"reply", "urgente"}. Não envia nada (a proteção e o envio são do inbox)."""
+    schema = _obj({"reply": STR, "urgente": {"type": "boolean"}})
+    prev = "\n".join(f"- {p}" for p in previous[-3:]) or "(nenhuma)"
+    prompt = (f"{instructions.replace('{link}', link).replace('{marca}', marca)}\n\n"
+              f"Link curto oficial desta conta (usa EXATAMENTE este): {link}\nAssinatura: {marca}\n"
+              f"Respostas já enviadas nesta conversa (não repitas a forma de escrever):\n{prev}\n\n"
+              f"Mensagem do cliente:\n«{text[:1500]}»\n\n"
+              "Devolve JSON: reply (a resposta, 1 a 3 frases + link + assinatura) e urgente (true se for reclamação, "
+              "urgência ou cliente insatisfeito).")
+    return _ask(prompt, schema, max_tokens=1500, effort="low")
+
+
 def inbox_reply(acc: Account, kind: str, text: str, author: str, whatsapp: str, post_text: str = "",
                 avoid: list[str] | None = None) -> dict:
     """Classificação (categorias a–q) e resposta a um comentário ou mensagem. Não envia nada: quem decide o que sai

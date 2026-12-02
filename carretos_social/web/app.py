@@ -2774,6 +2774,8 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
        "carretoclips": "Carreto Clips"}[a.split("_", 1)[1]] + f" ({ {'fb': 'Facebook', 'ig': 'Instagram', 'tt': 'TikTok', 'yt': 'YouTube'}[a[:2]] })", False)
       for a in __import__("carretos_social.poucos_canais", fromlist=["x"]).LINK_ACCOUNTS],
     ("POUCOS_CANAIS_HORAS", "Poucos canais · horas até repetir a 1.ª mensagem (sem mensagens dessa pessoa; por omissão 24)", False),
+    ("POUCOS_CANAIS_IA_INSTRUCOES", "Poucos canais · instruções da IA nas mensagens seguintes ({link} e {marca}; vazio = instruções aprovadas)", False),
+    ("POUCOS_CANAIS_LEMBRETE", "Poucos canais · lembrete da 2.ª mensagem (quando a IA falha ou a resposta é recusada; {link} e {marca})", False),
     ("POUCOS_CANAIS_COMENTARIO", "Poucos canais · resposta-padrão aos comentários ({nome} e {whatsapp}; vazio = texto por omissão)", False),
     ("POUCOS_CANAIS_SAUDACAO", "Poucos canais · saudação do Messenger (máx. 160 caracteres; {{user_first_name}} = nome)", False),
     ("INBOX_SPAM_AUTORES", "Respostas · contas de spam cujos comentários vazios são ignorados (separadas por vírgula)", False),
@@ -2833,6 +2835,8 @@ KEY_FORMATS = {
     "POUCOS_CANAIS_TEXTO": (_re.compile(r"^(?=.*(\{link\}|wa\.me/)).{40,900}$", _re.S), "o texto tem de ter {link} (ou um link wa.me)"),
     **{f"WA_LINK_{a.upper()}": (_re.compile(r"^https://wa\.me/message/[A-Za-z0-9]+$"), "um link curto do WhatsApp (https://wa.me/message/…)")
        for a in __import__("carretos_social.poucos_canais", fromlist=["x"]).LINK_ACCOUNTS},
+    "POUCOS_CANAIS_LEMBRETE": (_re.compile(r"^(?=.*\{link\}).{20,400}$", _re.S), "o lembrete tem de ter {link} (até 400 caracteres)"),
+    "POUCOS_CANAIS_IA_INSTRUCOES": (_re.compile(r"^.{40,3000}$", _re.S), "entre 40 e 3000 caracteres"),
     "POUCOS_CANAIS_HORAS": (_re.compile(r"^\d{1,4}$"), "um número de horas (ex.: 24)"),
     "POUCOS_CANAIS_SAUDACAO": (_re.compile(r"^.{10,160}$", _re.S), "entre 10 e 160 caracteres"),
     "PARCERIAS_AVISOS_EMAILS": (_re.compile(r"^[^@\s,]+@[^@\s,]+\.[a-z]{2,}(\s*,\s*[^@\s,]+@[^@\s,]+\.[a-z]{2,})*$", _re.I),
@@ -2943,7 +2947,7 @@ async def config_save(request: Request):
         value = str(form.get(key, "")).strip()
         if key == "SMTP_PASSWORD":
             value = value.replace(" ", "")                    # o Gmail mostra-a em blocos de 4 com espaços
-        multiline = key in ("POUCOS_CANAIS_TEXTO", "POUCOS_CANAIS_COMENTARIO")
+        multiline = key in __import__("carretos_social.poucos_canais", fromlist=["x"]).MULTILINE
         if multiline:
             value = value.replace("\r\n", "\n").replace("\r", "\n")
         if not value:

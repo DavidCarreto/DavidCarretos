@@ -36,3 +36,12 @@ dashboard é corrigida uma vez (`config/conhecimento.yaml → correcoes`).
 ## Vigilância
 Às 21:35 (com a regra ligada): resumo do dia (1.ªs mensagens para o WhatsApp por conta e canal; mensagens «depois da 1.ª»
 a precisar de resposta humana) e aviso dos comentários à espera de aprovação há mais de 24 h.
+
+## Mensagens seguintes à 1.ª (02/12/2026)
+Dentro da janela de 24 h (depois da 1.ª mensagem), a IA responde no máximo **3 vezes por conversa** para encaminhar
+para o WhatsApp (instruções em ⚙ `POUCOS_CANAIS_IA_INSTRUCOES`; sempre com o link curto e a assinatura da marca; nunca
+preços, prazos, diagnósticos, moradas ou promessas). Proteção: sem o link curto certo, mais de 400 caracteres, valores
+em €, link longo, ou IA a falhar/demorar mais de 15 s → sai o lembrete fixo (⚙ `POUCOS_CANAIS_LEMBRETE`). Não responde a
+«obrigado»/«ok»/emoji/gosto/autocolante nem quando alguém da equipa já respondeu na conversa. Reclamações/urgências:
+resposta com desculpa e aviso com som. Depois das 3: só aviso. Cada resposta regista «IA n/3 nesta janela». Se a chave da
+IA falhar (créditos/expirada), aviso no Telegram uma vez por dia.

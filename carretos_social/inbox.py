@@ -760,12 +760,83 @@ def _process_dm_rule(acc: Account, row, item_id: int, first: bool) -> str:
         note, cat = ("Instagram: a 1.ª mensagem é respondida pela regra automática da Meta (Business Suite); o Studio "
                      "não envia nada"), "primeira_mensagem_ig"
     else:
-        note, cat = "depois da 1.ª mensagem: precisa de resposta humana (sem resposta automática)", "depois_primeira"
+        return _process_dm_followup(acc, row, item_id)
     with connect() as conn:
         conn.execute("UPDATE inbox SET intent='mensagem', category=?, status='aviso', note=? WHERE id=?",
                      (cat, note, item_id))
     _notify_dm_rule(acc, row, item_id, cat)
     return "aviso"
+
+
+def team_replied(acc: Account, row) -> bool:
+    """Alguém da equipa respondeu nesta conversa (uma mensagem da Página/conta que não foi enviada pelo Studio) desde
+    o início da janela atual? Na dúvida (sem acesso à conversa): False."""
+    from . import poucos_canais as pc
+    from .http import request
+    from .meta_connect import graph
+    with connect() as conn:
+        start = pc.window_start(conn, acc.id, row["author_id"] or "") or ""
+        ours = {(r["reply"] or "").strip() for r in conn.execute(
+            "SELECT reply FROM inbox WHERE account_id=? AND author_id=? AND kind='message' AND reply IS NOT NULL",
+            (acc.id, row["author_id"] or ""))}
+    mine = own_ids() | {str(acc.secret("page_id_env") or ""), str(acc.secret("user_id_env") or "")}
+    try:
+        data = request("GET", f"{graph()}/me/conversations", retries=1, params={
+            "platform": "instagram" if acc.platform == "instagram" else "messenger", "user_id": row["author_id"],
+            "access_token": acc.secret("access_token_env"), "fields": "messages.limit(15){from,created_time,message}"}).json()
+    except Exception:  # noqa: BLE001
+        return False
+    for conv in data.get("data", []):
+        for m in (conv.get("messages") or {}).get("data", []):
+            when = str(m.get("created_time") or "")[:19]
+            if str((m.get("from") or {}).get("id", "")) in mine and (m.get("message") or "").strip() not in ours \
+                    and (not start or when >= start[:19]):
+                return True
+    return False
+
+
+def _process_dm_followup(acc: Account, row, item_id: int) -> str:
+    """Mensagem seguinte à 1.ª (dentro das 24 h): a IA responde, no máximo 3 vezes por janela, só para encaminhar
+    para o WhatsApp (proteção: sem o link certo, com €, > 400 caracteres ou IA em falha → lembrete fixo). Não responde
+    a «obrigado»/«ok»/emoji/autocolante nem quando alguém da equipa já respondeu."""
+    from . import poucos_canais as pc
+    text = row["text"] or ""
+    with connect() as conn:
+        used = pc.ai_replies_in_window(conn, acc.id, row["author_id"] or "")
+        prev = pc.previous_replies(conn, acc.id, row["author_id"] or "")
+
+    def _aviso(note: str, cat: str = "depois_primeira", silent: bool = False) -> str:
+        with connect() as conn:
+            conn.execute("UPDATE inbox SET intent='mensagem', category=?, status='aviso', note=? WHERE id=?",
+                         (cat, note, item_id))
+        if silent:
+            _log_aviso(item_id, acc.name, NETWORK_NAME.get(row["network"] or "", ""), "mensagem seguinte (só registo)", True)
+        else:
+            _notify_dm_rule(acc, row, item_id, cat)
+        return "aviso"
+    if pc.is_trivial(text):
+        return _aviso("mensagem seguinte só com «obrigado»/«ok»/emoji/autocolante: sem resposta", "seguinte_trivial", silent=True)
+    if used >= pc.AI_MAX_PER_WINDOW:
+        return _aviso(f"já houve {used} respostas da IA nesta janela de 24 h: sem resposta automática (resposta humana)")
+    if team_replied(acc, row):
+        return _aviso("alguém da equipa já respondeu nesta conversa: sem resposta automática")
+    res = pc.ai_followup(acc, text, prev)
+    if res.get("ai_error") and pc.ai_key_problem(res["ai_error"]):
+        pc.notify_ai_key_problem(res["ai_error"])
+    n = used + 1
+    note = (f"resposta da IA {n}/{pc.AI_MAX_PER_WINDOW} nesta janela" if res["via"] == "ia"
+            else f"lembrete fixo {n}/{pc.AI_MAX_PER_WINDOW} nesta janela ({res['why']})")
+    try:
+        rid = _send(acc, row, {"reply": res["reply"]})
+        status = "respondido"
+    except Exception as exc:  # noqa: BLE001
+        rid, status, note = None, "erro", f"{note} · o envio falhou: {exc}"
+    with connect() as conn:
+        conn.execute("UPDATE inbox SET intent='mensagem', category='seguinte_ia', reply=?, status=?, note=?, replied_at=?, "
+                     "approved_via=?, reply_id=?, private_reply=NULL WHERE id=?",
+                     (res["reply"], status, note, now() if status == "respondido" else None, res["via"], rid, item_id))
+    _notify_followup(acc, row, item_id, res, status == "respondido", note)
+    return status
 
 
 def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
@@ -1219,6 +1290,26 @@ def _notify_first(acc: Account, row, item_id: int, text: str, ok_sent: bool, not
     _log_aviso(item_id, acc.name, rede, "1.ª mensagem → WhatsApp (resposta fixa)" if ok_sent else "1.ª mensagem: erro", ok, err)
 
 
+def _notify_followup(acc: Account, row, item_id: int, res: dict, ok_sent: bool, note: str) -> None:
+    """Mensagem seguinte respondida pela IA (ou com o lembrete fixo). Reclamações/urgências: com som."""
+    rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
+    urgent = bool(res.get("urgente")) or not ok_sent
+    title = ("⚠️", "Reclamação/urgência · respondida com o WhatsApp") if res.get("urgente") else \
+        ("💬", "Mensagem seguinte · respondida com o WhatsApp")
+    if not ok_sent:
+        title = ("⚠️", "Mensagem seguinte · o envio FALHOU")
+    lines = [_head(title[0], title[1], acc, row, note), *_body(row, 500), f"↩️ {_h(res.get('reply'))}"]
+    if res.get("urgente"):
+        lines.append("👀 <b>Convém ver pessoalmente.</b>")
+    ok, err = True, ""
+    try:
+        _tg("\n".join(lines), buttons=[("💬 Abrir a conversa", _conversation_link(acc)), ("🔗 Ver", _view_link(row, item_id))],
+            silent=not urgent)
+    except Exception as exc:  # noqa: BLE001
+        ok, err = False, str(exc)
+    _log_aviso(item_id, acc.name, rede, f"mensagem seguinte ({'IA' if res.get('via') == 'ia' else 'lembrete fixo'})", ok, err)
+
+
 def _notify_dm_rule(acc: Account, row, item_id: int, cat: str) -> None:
     """Mensagem privada na regra «Poucos canais» que não leva resposta automática: aviso (toca), com o nome, a conta,
     o texto/anexos e o botão para abrir a conversa."""
@@ -1641,7 +1732,7 @@ def poucos_canais_summary_text(day: str) -> str:
         rows = conn.execute("SELECT account_id, network, category, status FROM inbox WHERE kind='message' AND "
                             "created_at >= ? AND created_at < ?", (day, day + "T99")).fetchall()
     names = {a.id: a.name for a in accounts().values()}
-    first, human, meta_ig = {}, {}, {}
+    first, human, meta_ig, ia = {}, {}, {}, {}
     for r in rows:
         key = names.get(r["account_id"], r["account_id"] or "?")
         if r["category"] == "primeira_mensagem" and r["status"] == "respondido":
@@ -1650,12 +1741,15 @@ def poucos_canais_summary_text(day: str) -> str:
             meta_ig[key] = meta_ig.get(key, 0) + 1
         elif r["category"] == "depois_primeira":
             human[key] = human.get(key, 0) + 1
+        elif r["category"] == "seguinte_ia" and r["status"] == "respondido":
+            ia[key] = ia.get(key, 0) + 1
     fmt = lambda d: "; ".join(f"{k} {v}" for k, v in sorted(d.items(), key=lambda x: -x[1])) or "nenhuma"  # noqa: E731
     return "\n".join([
         f"📊 <b>Poucos canais · {day}</b>",
         f"📲 1.ªs mensagens enviadas para o WhatsApp pelo Studio (Messenger): <b>{sum(first.values())}</b> · {fmt(first)}",
         f"📲 1.ªs mensagens no Instagram (respondidas pela Meta): <b>{sum(meta_ig.values())}</b> · {fmt(meta_ig)}",
-        f"✋ Mensagens depois da 1.ª (precisam de resposta humana): <b>{sum(human.values())}</b> · {fmt(human)}",
+        f"💬 Mensagens seguintes respondidas (IA ou lembrete): <b>{sum(ia.values())}</b> · {fmt(ia)}",
+        f"✋ Mensagens que precisam de resposta humana: <b>{sum(human.values())}</b> · {fmt(human)}",
     ])
 
 
@@ -1720,17 +1814,27 @@ def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str
             "alert": False, "error": None}
     if kind == "message" and rule:
         if acc.platform == "instagram":
-            act = ("📝 nada enviado pelo Studio · aviso no Telegram", "a 1.ª mensagem é respondida pela regra automática "
-                   "da Meta (Business Suite)" if situacao in ("primeira", "repetir") else "depois da 1.ª mensagem: resposta humana")
-            return {**base, "categoria": "primeira_mensagem_ig" if situacao in ("primeira", "repetir") else "depois_primeira",
-                    "action": act[0], "why": act[1]}
+            if situacao in ("primeira", "repetir"):
+                return {**base, "categoria": "primeira_mensagem_ig", "action": "📝 nada enviado pelo Studio · aviso no Telegram",
+                        "why": "a 1.ª mensagem é respondida pela regra automática da Meta (Business Suite)"}
         if situacao in ("primeira", "repetir"):
             return {**base, "categoria": "primeira_mensagem", "reply": pc.first_message_text(acc),
                     "action": "📲 resposta fixa (sem IA, sem aprovação) · aviso no Telegram sem som",
                     "why": f"1.ª mensagem da conversa, ou {pc.repeat_label()} ou mais depois da última mensagem dessa pessoa; "
                            "também só com fotos/anexos/autocolante"}
-        return {**base, "categoria": "depois_primeira", "action": "✉️ só aviso no Telegram (toca)",
-                "why": f"menos de {pc.repeat_label()} depois da última mensagem desta pessoa: precisa de resposta humana"}
+        n = {"seguinte": 2, "seg2": 2, "seg3": 3, "seg4": 4, "seg5": 5}.get(situacao, 2)
+        if pc.is_trivial(text):
+            return {**base, "categoria": "seguinte_trivial", "action": "📝 sem resposta (só registo)",
+                    "why": "só «obrigado»/«ok»/emoji/gosto/autocolante"}
+        if n - 1 > pc.AI_MAX_PER_WINDOW:
+            return {**base, "categoria": "depois_primeira", "action": "✉️ só aviso no Telegram (toca)",
+                    "why": f"já houve {pc.AI_MAX_PER_WINDOW} respostas da IA nesta janela de {pc.repeat_label()}: resposta humana"}
+        res = pc.ai_followup(acc, text, [])
+        return {**base, "categoria": "seguinte_ia", "reply": res["reply"], "alert": res.get("urgente"),
+                "action": ("💬 resposta da IA" if res["via"] == "ia" else "💬 lembrete fixo") +
+                          f" ({n - 1}/{pc.AI_MAX_PER_WINDOW} nesta janela)" + (" · aviso com som (reclamação/urgência)"
+                                                                               if res.get("urgente") else " · aviso sem som"),
+                "why": res["why"] or f"{n}.ª mensagem em menos de {pc.repeat_label()}: a IA encaminha para o WhatsApp"}
     if kind == "comment" and rule and situacao == "grupo" and acc.platform == "facebook_page":
         return {**base, "action": "✉️ só aviso", "why": "comentário num Grupo do Facebook: nunca responde nem propõe"}
     if kind == "comment" and rule and pc.is_empty_spam(author, text):

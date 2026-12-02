@@ -11,6 +11,10 @@ def rule(monkeypatch):
     monkeypatch.setattr(inbox, "answered_elsewhere", lambda acc, row: None)
     monkeypatch.setattr(inbox, "sender_name", lambda acc, sid: "Eurico Vieira")
     monkeypatch.setattr(inbox, "fetch_post_text", lambda acc, ctx: "")
+    monkeypatch.setattr(inbox, "team_replied", lambda acc, row: False)
+    monkeypatch.setattr("carretos_social.content.ai.dm_followup", lambda acc, text, instr, link, marca, prev:
+                        {"reply": f"Obrigado pela mensagem! Fale connosco no WhatsApp, tem resposta na hora: {link} {marca}",
+                         "urgente": "reclama" in text.lower()})
     pc.set_enabled(True, by="teste")
     return sent, tg
 
@@ -48,11 +52,12 @@ def test_messenger_first_photo_second_and_instagram(rule):
     r = _row(a)
     assert r["status"] == "respondido" and r["category"] == "primeira_mensagem" and r["approved_via"] == "fixa"
     assert sent[-1][2].startswith("Olá! Obrigado pela mensagem") and "https://wa.me/message/DZWX5EZATYSWF1" in sent[-1][2]
-    # 2.ª mensagem da mesma pessoa: só aviso (sem resposta automática)
+    # 2.ª mensagem da mesma pessoa: a IA encaminha para o WhatsApp (02/12/2026)
     n = len(sent)
     b = _item("fb_carretosgroup", "facebook", "message", "É para um C220 de 2018", author_id="p1")
-    assert _row(b)["status"] == "aviso" and _row(b)["category"] == "depois_primeira" and len(sent) == n
-    assert "precisar de resposta" in tg[-1]
+    assert _row(b)["status"] == "respondido" and _row(b)["category"] == "seguinte_ia" and _row(b)["approved_via"] == "ia"
+    assert len(sent) == n + 1 and "https://wa.me/message/DZWX5EZATYSWF1" in sent[-1][2]
+    n += 1
     # mensagem só com foto (caso Eurico Vieira 30/11): agora conta e recebe o texto fixo
     from carretos_social import inbox
     payload = {"object": "page", "entry": [{"id": "PAGE", "messaging": [{
@@ -142,7 +147,10 @@ def test_simulator(rule):
     from carretos_social.config import accounts
     s = inbox.simulate(accounts()["fb_auron"], "message", "[📷 foto]", "Jorge Alberto", "primeira")
     assert "resposta fixa" in s["action"] and "https://wa.me/message/NGDIGOBTYOLQC1" in s["reply"]
-    assert "só aviso" in inbox.simulate(accounts()["fb_auron"], "message", "ok", "J", "seguinte")["action"]
+    assert "sem resposta" in inbox.simulate(accounts()["fb_auron"], "message", "ok", "J", "seg2")["action"]
+    s2 = inbox.simulate(accounts()["fb_auron"], "message", "E o preço?", "J", "seg2")
+    assert "resposta da IA" in s2["action"] and "NGDIGOBTYOLQC1" in s2["reply"]
+    assert "só aviso" in inbox.simulate(accounts()["fb_auron"], "message", "E o preço?", "J", "seg5")["action"]
     assert "nada enviado" in inbox.simulate(accounts()["ig_auron"], "message", "olá", "j", "primeira")["action"]
     assert "Grupo" in inbox.simulate(accounts()["fb_carretosgroup"], "comment", "x", "R", "grupo")["why"]
     assert "ignorado" in inbox.simulate(accounts()["fb_carretosgroup"], "comment", "", "autodistribution", "normal")["action"]
@@ -155,7 +163,8 @@ def test_daily_summary_and_stale(rule):
     _item("fb_carretoclips", "facebook", "message", "mais uma", author_id="q1")
     day = _row(1)["created_at"][:10]
     t = inbox.poucos_canais_summary_text(day)
-    assert "WhatsApp pelo Studio (Messenger): <b>1</b>" in t and "resposta humana): <b>1</b>" in t
+    assert "WhatsApp pelo Studio (Messenger): <b>1</b>" in t and "(IA ou lembrete): <b>1</b>" in t
+    assert "precisam de resposta humana: <b>0</b>" in t
     with connect() as conn:
         conn.execute("INSERT INTO inbox(account_id, network, kind, external_id, author, text, status, created_at) "
                      "VALUES ('fb_auron','facebook','comment','old1','Zé','Preço?','proposta','2026-01-01T10:00:00')")
@@ -180,7 +189,7 @@ def test_repeat_first_message_after_24h(rule, monkeypatch):
     from carretos_social.db import connect
     a = _item("fb_carretosgroup", "facebook", "message", "Olá", author_id="w1")
     assert _row(a)["status"] == "respondido" and len(sent) == 1
-    b = _item("fb_carretosgroup", "facebook", "message", "Ainda aí?", author_id="w1")    # seguidas: só aviso
+    b = _item("fb_carretosgroup", "facebook", "message", "Obrigado", author_id="w1")     # «obrigado»: sem resposta
     assert _row(b)["status"] == "aviso" and len(sent) == 1
     old = (datetime.now() - timedelta(hours=25)).isoformat(timespec="seconds")
     with connect() as conn:
@@ -193,7 +202,7 @@ def test_repeat_first_message_after_24h(rule, monkeypatch):
     # janela editável em ⚙
     monkeypatch.setenv("POUCOS_CANAIS_HORAS", "48")
     assert pc.repeat_hours() == 48 and pc.repeat_label() == "2 dias"
-    e = _item("fb_carretosgroup", "facebook", "message", "Bom dia", author_id="w1")      # só 0 h desde a última
+    e = _item("fb_carretosgroup", "facebook", "message", "ok", author_id="w1")           # só 0 h desde a última
     assert _row(e)["status"] == "aviso"
     s = inbox.simulate(accounts()["fb_auron"], "message", "olá", "J", "repetir")
     assert "resposta fixa" in s["action"] and "2 dias ou mais depois da última" in s["why"]
@@ -271,3 +280,77 @@ def test_old_config_text_and_pending_links_migrated(monkeypatch, tmp_path):
     with connect() as conn:
         assert conn.execute("SELECT reply FROM inbox WHERE external_id='c1'").fetchone()[0] == \
             "Fale connosco: https://wa.me/message/SIWCQMV2LKOAN1"
+
+
+
+def test_followup_ai_flow(rule, monkeypatch):
+    """1.ª → fixa; 2.ª, 3.ª, 4.ª → IA com link; 5.ª → nada; ≥24 h → fixa de novo."""
+    sent, tg = rule
+    from datetime import datetime, timedelta
+    from carretos_social.db import connect
+    ids = [_item("fb_carretoclips", "facebook", "message", t, author_id="f1")
+           for t in ("Olá", "Quanto custa?", "Para um GLA", "E amanhã?", "Está aí?")]
+    rows = [_row(i) for i in ids]
+    assert rows[0]["approved_via"] == "fixa"
+    assert [r["approved_via"] for r in rows[1:4]] == ["ia", "ia", "ia"]
+    assert all("https://wa.me/message/SIWCQMV2LKOAN1" in r["reply"] for r in rows[1:4])
+    assert "3/3" in rows[3]["note"]
+    assert rows[4]["status"] == "aviso" and rows[4]["reply"] is None and len(sent) == 4
+    old = (datetime.now() - timedelta(hours=25)).isoformat(timespec="seconds")
+    with connect() as conn:
+        conn.execute("UPDATE inbox SET created_at=? WHERE author_id='f1'", (old,))
+    again = _row(_item("fb_carretoclips", "facebook", "message", "Bom dia de novo", author_id="f1"))
+    assert again["approved_via"] == "fixa" and again["category"] == "primeira_mensagem"
+
+
+def test_followup_no_reply_cases_and_fallbacks(rule, monkeypatch):
+    sent, tg = rule
+    from carretos_social import inbox, poucos_canais as pc
+    _item("fb_auron", "facebook", "message", "Olá", author_id="g1")
+    n = len(sent)
+    assert _row(_item("fb_auron", "facebook", "message", "obrigado!", author_id="g1"))["status"] == "aviso"
+    assert _row(_item("fb_auron", "facebook", "message", "👍", author_id="g1"))["status"] == "aviso"
+    monkeypatch.setattr(inbox, "team_replied", lambda acc, row: True)                  # a equipa já respondeu
+    r = _row(_item("fb_auron", "facebook", "message", "E então?", author_id="g1"))
+    assert r["status"] == "aviso" and "equipa" in r["note"] and len(sent) == n
+    monkeypatch.setattr(inbox, "team_replied", lambda acc, row: False)
+    # IA sem link → lembrete fixo
+    monkeypatch.setattr("carretos_social.content.ai.dm_followup", lambda *a: {"reply": "Fale connosco no WhatsApp!", "urgente": False})
+    r = _row(_item("fb_auron", "facebook", "message", "Preço?", author_id="g1"))
+    assert r["approved_via"] == "lembrete" and r["reply"] == pc.reminder_text(__import__("carretos_social.config", fromlist=["x"]).accounts()["fb_auron"])
+    assert "NGDIGOBTYOLQC1" in r["reply"] and r["reply"].endswith("AURON") and "sem o link" in r["note"]
+    # IA com € → lembrete fixo
+    monkeypatch.setattr("carretos_social.content.ai.dm_followup",
+                        lambda acc, t, i, link, marca, p: {"reply": f"A revisão custa 150 € {link}", "urgente": False})
+    r = _row(_item("fb_auron", "facebook", "message", "Quanto?", author_id="g2b") )
+    # (g2b é 1.ª mensagem → fixa); a seguinte apanha o €
+    r = _row(_item("fb_auron", "facebook", "message", "Quanto mesmo?", author_id="g2b"))
+    assert r["approved_via"] == "lembrete" and "€" in r["note"] and "€" not in r["reply"]
+    # IA falha → lembrete fixo e aviso da chave (uma vez por dia)
+    notes = []
+    monkeypatch.setattr("carretos_social.notify.send", lambda text, **k: notes.append(text))
+    def boom(*a):
+        raise RuntimeError("Error code: 400 - Your credit balance is too low to access the Anthropic API")
+    monkeypatch.setattr("carretos_social.content.ai.dm_followup", boom)
+    r = _row(_item("fb_auron", "facebook", "message", "Olá?", author_id="g2b"))
+    assert r["approved_via"] == "lembrete" and "falhou" in r["note"]
+    _item("fb_auron", "facebook", "message", "Olá?", author_id="g3")
+    _item("fb_auron", "facebook", "message", "Olá outra vez?", author_id="g3")
+    assert len([x for x in notes if "chave da IA" in x]) == 1
+    # reclamação: a IA responde e o aviso toca
+    monkeypatch.setattr("carretos_social.content.ai.dm_followup", lambda acc, t, i, link, marca, p:
+                        {"reply": f"Lamentamos muito. Fale connosco no WhatsApp: {link} {marca}", "urgente": True})
+    _item("fb_auron", "facebook", "message", "Olá", author_id="g4")
+    r = _row(_item("fb_auron", "facebook", "message", "Quero reclamar do serviço!", author_id="g4"))
+    assert r["approved_via"] == "ia" and "Reclamação" in tg[-1]
+
+
+def test_ai_reply_checks():
+    from carretos_social import poucos_canais as pc
+    from carretos_social.config import accounts
+    acc = accounts()["fb_carretosgroup"]
+    link = pc.whatsapp_link(acc)
+    assert pc.check_ai_reply(acc, f"Fale connosco: {link} CARRETOS GROUP") == ""
+    assert pc.check_ai_reply(acc, "Fale connosco: https://wa.me/message/OUTRO") == "sem o link curto certo"
+    assert pc.check_ai_reply(acc, f"{link} " + "x" * 400) == "mais de 400 caracteres"
+    assert pc.check_ai_reply(acc, f"Custa 120 euros {link}") == "tem valores em €"
