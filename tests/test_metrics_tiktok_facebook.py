@@ -253,3 +253,23 @@ def test_facebook_lifetime_rows_and_zero_followers(monkeypatch):
     for bad in ("post_impressions_unique", "post_impressions_organic_unique", "post_impressions",
                 "total_video_views_unique"):
         assert bad not in asked
+
+
+def test_home_hides_accounts_without_metrics_api(monkeypatch, tmp_path):
+    import sys
+    sys.path.insert(0, "tests")
+    from fastapi.testclient import TestClient
+    from test_users import _login, _setup_admin
+    import carretos_social.web.app as app_mod
+    monkeypatch.setenv("SETUP_CODE", "codigo-teste")
+    monkeypatch.setenv("DICTATION_PRELOAD", "0")
+    monkeypatch.setattr(app_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(app_mod, "ROOT", tmp_path)
+    monkeypatch.setattr(app_mod.jobs, "start_worker", lambda: None)
+    cl = TestClient(app_mod.app)
+    _setup_admin(cl)
+    _login(cl, "david", "segredo123")
+    page = cl.get("/").text
+    table = page.split("Comparação entre redes", 1)[1].split("Desempenho (30 dias)", 1)[0]
+    assert "/metricas/atualizar/fb_davidcarreto" not in table and "/metricas/atualizar/fb_carretosgroup" in table
+    assert "Perfis pessoais do Facebook não têm métricas disponíveis (limitação da Meta)." in table

@@ -34,6 +34,7 @@
    <form method="post" action="/metricas/atualizar/{{ a.id }}" style="display:inline"><button class="btn" style="min-height:26px;font-size:11px;padding:0 8px">Atualizar agora</button></form></td></tr>
  {% endfor %}
 </table>
+{% if no_api_profile %}<p class="muted" style="font-size:12px;margin:8px 0 0">Perfis pessoais do Facebook não têm métricas disponíveis (limitação da Meta).</p>{% endif %}
 </div>
 <h2>Desempenho (30 dias)</h2>
 {% for g, reps in report_groups %}

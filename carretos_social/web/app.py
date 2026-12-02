@@ -354,15 +354,19 @@ def home(request: Request):
             f"SELECT * FROM posts WHERE scheduled_at >= ? AND status IN ('approved','draft') AND {where} "
             f"ORDER BY scheduled_at LIMIT 12", [datetime.now().isoformat(), *params])]
         running = conn.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0]
-        compare = []
+        from ..analytics.connectors import FETCHERS
+        compare, no_api = [], []
         for r in report:
+            if accounts()[r["account_id"]].platform not in FETCHERS:     # ex.: perfil pessoal do Facebook
+                no_api.append(r["account_id"])
+                continue
             if r.get("followers") is None:
                 f = conn.execute("SELECT followers FROM account_stats WHERE account_id=? ORDER BY day DESC LIMIT 1",
                                  (r["account_id"],)).fetchone()
                 r["followers"] = f["followers"] if f else None
             compare.append(r)
     from ..analytics.analyzer import sync_status
-    return _render(request, "home.html", {"report_groups": report_groups, "drafts": drafts_n, "compare": compare,
+    return _render(request, "home.html", {"report_groups": report_groups, "drafts": drafts_n, "compare": compare, "no_api_profile": any(accounts()[i].platform == "facebook_profile" for i in no_api),
                                           "mstatus": sync_status(), "next_groups": _group_posts(nxt),
                                           "running": running, "page": "home"})
 
