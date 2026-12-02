@@ -91,8 +91,29 @@ def _loop() -> None:
             print("vigilância do dashboard:", exc, flush=True)
 
 
+def can_restart() -> bool:
+    """O servidor deixa o utilizador da app reiniciar o carretos-web sem palavra-passe? (sudoers da instalação)"""
+    try:
+        r = subprocess.run(["sudo", "-n", "-l", "/usr/bin/systemctl", "restart", "carretos-web"],
+                           timeout=15, capture_output=True)
+        return r.returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def start() -> None:
-    if _STATE["thread"] is None and UNIT.exists():
-        t = threading.Thread(target=_loop, name="vigia-dashboard", daemon=True)
-        t.start()
-        _STATE["thread"] = t
+    if _STATE["thread"] is not None:
+        return
+    if not UNIT.exists():
+        print("Vigilância do dashboard: inativa (o serviço carretos-web não está instalado nesta máquina).", flush=True)
+        return
+    t = threading.Thread(target=_loop, name="vigia-dashboard", daemon=True)
+    t.start()
+    _STATE["thread"] = t
+    ok = can_restart()
+    print("Vigilância do dashboard ATIVA: verifica o /login a cada minuto; 3 falhas seguidas → reinicia o "
+          "carretos-web e avisa no Telegram." + ("" if ok else " ⚠ ATENÇÃO: sem permissão para reiniciar o "
+                                                            "carretos-web (sudo): só vai avisar."), flush=True)
+    if not ok:
+        _safe(_alert, "⚠️ Vigilância do Studio: o servidor não deixa reiniciar o dashboard sozinho (permissão sudo). "
+                      "Se ficar bloqueado, só chega o aviso.")
