@@ -1841,7 +1841,8 @@ def simulate(acc: Account, kind: str, text: str, author: str = "", situacao: str
             label = {"ia": "📲 1.ª mensagem personalizada pela IA", "simples": "📲 1.ª mensagem (saudação simples)",
                      "fixa": "📲 resposta fixa"}[res["via"]]
             return {**base, "categoria": "primeira_mensagem", "reply": res["reply"], "alert": res.get("urgente"),
-                    "action": label + " · sem aprovação · aviso no Telegram sem som",
+                    "action": label + " · sem aprovação · " + ("aviso no Telegram COM som (reclamação/urgência)"
+                                                               if res.get("urgente") else "aviso no Telegram sem som"),
                     "why": ({"primeira": "1.º contacto de sempre: boas-vindas",
                              "repetir": f"volta a escrever ({pc.repeat_label()} ou mais depois da última, menos de "
                                         f"{pc.welcome_months()} meses): «que bom voltar a falar consigo»",
