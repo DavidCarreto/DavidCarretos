@@ -167,15 +167,22 @@ CLOSE_WORDS = re.compile(r"\b(close[ -]?ups?|headshots?|portraits?|face|faces|se
                          r"half[ -]body|medium shot|detail)\b", re.I)
 
 
+def strip_close(text: str) -> str:
+    """Tira palavras de plano fechado (ex.: «engine close up»), que contrariam o corpo inteiro."""
+    return re.sub(r"\s+,", ",", re.sub(r"\s{2,}", " ", CLOSE_WORDS.sub("", text))).strip(" ,")
+
+
 def prompt_for(scene: str, framing: str | None = None) -> str:
     check_request(scene)
     scene = scene.strip().rstrip(".")
-    if (framing or DEFAULT_FRAMING) == "corpo" and "full body" not in scene.lower():
-        # palavras de plano fechado da cena (ex.: «engine close up») contrariavam o corpo inteiro
-        scene = re.sub(r"\s+,", ",", re.sub(r"\s{2,}", " ", CLOSE_WORDS.sub("", scene))).strip(" ,")
-    # cenas que já dizem o enquadramento (ex.: as de teste) não levam outro
-    frame = "" if any(w in scene.lower() for w in ("full body", "close-up", "medium shot", "medium-long", "portrait"))\
-        else f"{framing_text(framing)}, "
+    if (framing or DEFAULT_FRAMING) == "corpo":
+        # corpo inteiro: SEMPRE o texto do enquadramento (sapatos visíveis), mesmo que a cena diga «full body»
+        scene = strip_close(scene)
+        frame = f"{framing_text(framing)}, "
+    else:
+        # cenas que já dizem o enquadramento (ex.: as de teste) não levam outro
+        frame = "" if any(w in scene.lower() for w in ("full body", "close-up", "medium shot", "medium-long",
+                                                       "portrait")) else f"{framing_text(framing)}, "
     # o enquadramento vem ANTES da cena (o FLUX dá mais peso ao início do pedido)
     return f"{frame}photo of {TRIGGER}, a portuguese man, {scene}, {safe_text()}"
 

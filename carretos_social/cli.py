@@ -886,6 +886,7 @@ def _create_for(conn, acc, *, topic: str = "", post_id: int | None = None, story
     res = create_video(sb, out_dir, size=(w, h), handle=acc.handle,
                        narration=speaks, narrator=acc.narrator,
                        music="auto" if music else None, own_only=own_only,
+                       target_seconds=seconds if (use_ai and not storyboard_file) else None,
                        max_seconds=strategy()["render"].get(acc.platform, {}).get("max_seconds"))
     voice_info = {"locucao": _voice_used(acc.narrator) if speaks else "sem locução",
                   "fundos": {"do_david": res.get("own_scenes", 0), "banco_imagens": len(res.get("stock_sources") or []),

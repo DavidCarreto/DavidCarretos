@@ -390,14 +390,37 @@ Regras:
 - Usa variedade: "list" para passos/sinais, "stat" para um número (só números reais ou genéricos e \
 verdadeiros; nunca inventes estatísticas da empresa; o n.º de oficinas só pelos FACTOS CONFIRMADOS), "text" para ideias, \
 "quote" para lições de liderança, "media" quando a imagem fala por si.
-- voiceover: frases curtas e naturais para ser lido em voz alta; ~2,6 palavras por segundo no total.
+- voiceover: frases curtas e naturais para ser lido em voz alta. DURAÇÃO PEDIDA: {seconds} s → a soma das \
+narrações de todas as cenas tem {target_words(seconds)} palavras (±10 %); conta-as antes de responder.
 - title: texto no ecrã (máx. 8 palavras; no "hook" pode repetir a frase). body/kicker opcionais (vazio se não usar).
 - items: só em "list" (2–4 itens, máx. 5 palavras cada). value: só em "stat" (ex.: "5", "90%").
 - highlight: 1–2 palavras do title a destacar a azul.
 - visual: palavras-chave EM INGLÊS para procurar o fundo (ex.: "mercedes engine close up", \
 "mechanic workshop"); dá prioridade a estes ficheiros reais do David se fizerem sentido: {library or []}
 - caption, hashtags e cover_text (máx. 5 palavras) prontos a publicar."""
-    return guard_numbers(_ask(prompt, STORYBOARD_SCHEMA, effort="high"))
+    sb = _ask(prompt, STORYBOARD_SCHEMA, effort="high")
+    want, got = target_words(seconds), voiceover_words(sb)
+    if got < want * 0.85 or got > want * 1.2:
+        # a duração pedida conta (±2 s): uma nova tentativa a ajustar só o comprimento da narração
+        fix = (f"{prompt}\n\nEste storyboard tem {got} palavras de narração, mas para ~{seconds} s precisa de "
+               f"{want} (±10 %). {'Acrescenta' if got < want else 'Corta'} frases (podes juntar ou tirar cenas) sem "
+               f"inventar factos e devolve o storyboard completo:\n{json.dumps(sb, ensure_ascii=False)}")
+        sb2 = _ask(fix, STORYBOARD_SCHEMA, effort="high")
+        if abs(voiceover_words(sb2) - want) < abs(got - want):
+            sb = sb2
+    return guard_numbers(sb)
+
+
+SPOKEN_WPS = 2.6 * 1.08        # palavras por segundo da narração (velocidade 1,08 do create_video)
+
+
+def target_words(seconds: float) -> int:
+    """Palavras de narração para a duração pedida (desconta ~0,35 s de pausa por cena, ~6 cenas)."""
+    return max(8, round((float(seconds) - 2.0) * SPOKEN_WPS))
+
+
+def voiceover_words(sb: dict) -> int:
+    return sum(len((s.get("voiceover") or "").split()) for s in sb.get("scenes") or [])
 
 
 MONTAGE_SCHEMA = _obj({

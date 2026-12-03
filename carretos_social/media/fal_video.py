@@ -13,6 +13,7 @@ custo registado depois.
 from __future__ import annotations
 
 import math
+import re
 import os
 import subprocess
 from datetime import datetime
@@ -28,10 +29,13 @@ PER_SECOND = {KLING_V3: 0.112, KLING_FALLBACK: 0.07, LIPSYNC: 0.115,
               "fal-ai/kling-video/ai-avatar/v2/standard": 0.0562}
 NEGATIVE = ("speeding, fast driving, racing, drifting, motion blur from speed, reckless driving, other people, crowd, "
             "celebrity, logos, brand badges, car emblems, Mercedes-Benz star emblem, text, watermark, distorted face, extra fingers, low quality")
+NEGATIVE_BODY = ", cropped feet, feet out of frame, cut-off legs, close-up, zoom in, camera push-in, walking towards camera"
 MAX_LIPSYNC = 15
 TRIGGER_DESC = "The man"
 LIPSYNC_FRAMINGS = ("americano", "meio", "rosto")      # corpo inteiro: a boca fica pequena e o lip-sync nota-se menos
-MOTION = {"corpo": "full body visible from head to toe, natural walking and gestures",
+MOTION = {"corpo": ("static locked-off camera, wide full-length shot, full body visible from head to toe in every "
+                    "frame, both shoes and the floor always visible, he stays in place at the same distance from the "
+                    "camera, small natural gestures, no walking towards the camera, no zoom, no camera movement"),
           "americano": "visible from the knees up, natural gestures",
           "meio": "visible from the waist up, natural hand gestures",
           "rosto": "head and shoulders, subtle natural head movement"}
@@ -72,7 +76,7 @@ def strip_audio(src: Path, dest: Path) -> Path:
 
 
 def clip(image_url: str, prompt: str, seconds: float, out: Path, *, session=None, download=None,
-         ref: str = "") -> tuple[Path, float, str]:
+         ref: str = "", negative: str = NEGATIVE) -> tuple[Path, float, str]:
     """Clipe image-to-video sem áudio. Devolve (ficheiro, custo, modelo)."""
     rosto.check_request(prompt)
     model = video_model()
@@ -81,7 +85,7 @@ def clip(image_url: str, prompt: str, seconds: float, out: Path, *, session=None
     fal.check_budget(est)
     payload = {"prompt": f"{prompt.strip().rstrip('.')}. Calm, natural movement, realistic, stable camera.",
                "image_url": image_url, "start_image_url": image_url, "duration": str(secs), "aspect_ratio": "9:16",
-               "negative_prompt": NEGATIVE,
+               "negative_prompt": negative,
                "cfg_scale": 0.5, "generate_audio": False}
     try:
         res = fal.run_queue(model, payload, max_wait=1800, session=session)
@@ -112,6 +116,14 @@ def estimate_words(text: str) -> float:
 
 
 # ------------------------------------------------------------------ estimativas (mostradas antes de gerar)
+def standing(visual: str) -> str:
+    """Corpo inteiro: de pé, sem nada à frente das pernas (secretária, volante), para os sapatos se verem."""
+    v = re.sub(r"\bin the driver'?s seat of\b|\bbehind the wheel of\b|\binside\b", "beside", visual, flags=re.I)
+    v = re.sub(r"\bat (a|the) desk\b", r"beside \1 desk", v, flags=re.I)
+    v = re.sub(r"\b(sitting|seated|sits)\b", "standing", v, flags=re.I)
+    return re.sub(r"\bhands resting on the steering wheel\b", "one hand resting on the car roof", v, flags=re.I)
+
+
 def narration_plan(seconds: int) -> tuple[int, int]:
     """(n.º de clipes, segundos por clipe): os mesmos na estimativa e na geração (o custo real bate certo)."""
     n = max(1, math.ceil(seconds / 6))
@@ -175,12 +187,16 @@ def narration_video(acc, topic: str, seconds: int, out_dir: Path, *, storyboard:
     for gi, group in enumerate(groups):
         visual = next((s.get("fal_scene") or s.get("visual") for s in group if s.get("fal_scene") or s.get("visual")),
                       topic)
+        if framing == "corpo":
+            visual = standing(visual)            # sentado (secretária, volante) esconde as pernas e os pés
         scene_txt = (f"he stands in a car repair workshop, {visual}" if "workshop" not in visual
                      and "office" not in visual and "stage" not in visual else visual)
         imgs, urls, c1 = rosto.generate([scene_txt], tmp, width=1088, height=1920, kind="imagem do vídeo",
                                         session=session, download=download, framing=framing)
-        path, c2, model = clip(urls[0], f"{TRIGGER_DESC} {scene_txt}, {MOTION.get(framing, MOTION['corpo'])}",
-                               per, tmp / f"clipe_{gi + 1}.mp4", session=session, download=download)
+        motion_txt = rosto.strip_close(scene_txt) if framing == "corpo" else scene_txt
+        path, c2, model = clip(urls[0], f"{MOTION.get(framing, MOTION['corpo'])}, {TRIGGER_DESC} {motion_txt}",
+                               per, tmp / f"clipe_{gi + 1}.mp4", session=session, download=download,
+                               negative=NEGATIVE + (NEGATIVE_BODY if framing == "corpo" else ""))
         cost += c1 + c2
         steps.append(f"clipe {gi + 1}: {model.split('/')[-3] if model.count('/') >= 3 else model}, cena «{scene_txt[:60]}»")
         start = 0.0

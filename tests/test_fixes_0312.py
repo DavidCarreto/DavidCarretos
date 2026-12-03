@@ -155,3 +155,63 @@ def test_config_cap_two_decimals(client, monkeypatch):  # noqa: F811
     _login(client, "david", "segredo123")
     page = client.get("/configurar").text
     assert "4.65 USD" in page and "Teto mensal: <b>5 USD" not in page
+
+
+# ------------------------------------------------------------------ afinações depois do 67c3490
+def test_full_body_every_clip_keeps_feet(falenv, monkeypatch):  # noqa: F811
+    from carretos_social.config import account
+    from carretos_social.media import fal_video
+    monkeypatch.setattr("requests.get", lambda *a, **k: type("R", (), {"content": b"lora"})())
+    _trained(falenv)
+    _elevenlabs(monkeypatch)
+    sb = {"title": "R", "caption": "c", "hashtags": [], "scenes": [
+        {"type": "hook", "title": "A", "voiceover": "Arriscar faz parte do caminho.", "visual": "full body walking"},
+        {"type": "text", "title": "B", "voiceover": "O medo não paga contas.",
+         "visual": "sitting at a desk, close-up of hands"},
+        {"type": "cta", "title": "C", "voiceover": "Segue para mais.", "visual": "sitting in the driver's seat of a car"}]}
+    fake = FakeFal()
+    fal_video.narration_video(account("ig_davidcarreto"), "risco", 18, falenv / "out", storyboard=sb, session=fake,
+                              download=_download_factory(falenv), framing="corpo",
+                              make_video=lambda sb, out, **kw: {"video": "v.mp4", "cover_frame": None})
+    imgs = [c[2]["prompt"] for c in fake.calls if c[0] == "POST" and "flux-lora" in c[1] and "trainer" not in c[1]]
+    kling = [c[2] for c in fake.calls if c[0] == "POST" and "kling" in c[1]]
+    assert len(imgs) == len(kling) == 3
+    assert all(p.startswith("wide full-length shot") and "shoes" in p for p in imgs)       # todos, também o 2.º
+    assert all("sitting" not in p and "close-up" not in p for p in imgs)
+    assert all("no camera movement" in k["prompt"] and "cropped feet" in k["negative_prompt"] for k in kling)
+
+
+def test_requested_duration_padding():
+    from carretos_social.media.creator import pad_durations
+    d = pad_durations([3.0] * 7, 30)                  # 21 s de voz para 30 s pedidos
+    assert abs(sum(d) - 30) <= 2
+    assert pad_durations([5.0] * 6, 30) == [5.0] * 6   # já certo: não mexe
+    assert pad_durations([3.0], None) == [3.0]
+
+
+def test_storyboard_retries_when_too_short(monkeypatch):
+    from carretos_social.config import account
+    from carretos_social.content import ai
+    short = {"title": "t", "caption": "c", "hashtags": [], "cover_text": "x",
+             "scenes": [{"type": "hook", "voiceover": " ".join(["palavra"] * 50)}]}
+    right = {**short, "scenes": [{"type": "hook", "voiceover": " ".join(["palavra"] * ai.target_words(30))}]}
+    prompts = []
+
+    def ask(prompt, schema, **kw):
+        prompts.append(prompt)
+        return json_copy(short if len(prompts) == 1 else right)
+    monkeypatch.setattr(ai, "_ask", ask)
+    sb = ai.storyboard(account("ig_davidcarreto"), "liderança", 30)
+    assert len(prompts) == 2 and f"{ai.target_words(30)} palavras" in prompts[0]
+    assert ai.voiceover_words(sb) == ai.target_words(30)
+
+
+def json_copy(d):
+    import json
+    return json.loads(json.dumps(d))
+
+
+def test_create_for_passes_requested_duration():
+    import inspect
+    from carretos_social import cli
+    assert "target_seconds=seconds" in inspect.getsource(cli._create_for)

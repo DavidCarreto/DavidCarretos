@@ -355,12 +355,30 @@ def _subtitle_segments(scene: dict, offset: float, speech: float) -> list[dict]:
     return [{"start": out[0]["start"], "end": out[-1]["end"], "text": text, "words": out}]
 
 
+MAX_PAUSE = 1.5            # pausa máxima acrescentada a cada cena para chegar à duração pedida
+
+
+def pad_durations(durations: list[float], target: float | None) -> list[float]:
+    """Se a soma ficar mais de 1 s abaixo do pedido, reparte a diferença pelas cenas (máx. MAX_PAUSE cada)."""
+    if not target or not durations:
+        return list(durations)
+    missing = float(target) - sum(durations)
+    if missing <= 1.0:
+        return list(durations)
+    add = min(MAX_PAUSE, missing / len(durations))
+    return [round(d + add, 3) for d in durations]
+
+
 def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int] = (1080, 1920), handle: str = "",
                  narration: bool = True, voice_speed: float = 1.08, subtitles: bool = True,
                  music: str | None = "auto", stock_footage: bool = True, max_seconds: float | None = None,
-                 narrator: str | None = None, own_only: bool = False, subs_top: bool = False) -> dict:
-    """own_only=True (contas pessoais do David): fundos só das fotos/vídeos reais dele, nunca bancos de imagens."""
-    """Constrói o vídeo final a partir de um storyboard. Devolve caminhos e metadados."""
+                 narrator: str | None = None, own_only: bool = False, subs_top: bool = False,
+                 target_seconds: float | None = None) -> dict:
+    """Constrói o vídeo final a partir de um storyboard. Devolve caminhos e metadados.
+
+    own_only=True (contas pessoais do David): fundos só das fotos/vídeos reais dele, nunca bancos de imagens.
+    target_seconds: duração pedida; se a narração ficar curta, as cenas ganham pausas (até 1,5 s cada) para chegar
+    a ±2 s do pedido."""
     W, H = size
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -374,6 +392,7 @@ def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int]
     own_count = 0
     stock_sources: list[dict] = []
     from .video_editor import _EMOJI
+    voiced: list[tuple[Path, float, float]] = []
     for i, scene in enumerate(storyboard["scenes"]):
         scene.setdefault("type", "text")
         # a fonte Inter não tem emojis (apareciam como quadrados): só no ecrã; a legenda do post mantém-nos
@@ -391,6 +410,10 @@ def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int]
             on_screen = " ".join([scene.get("title", ""), scene.get("body", ""), *scene.get("items", [])])
             voice.silence(float(scene.get("seconds") or max(2.5, len(on_screen.split()) / 2.5 + 1.0)), wav)
         duration = max(speech + 0.35, float(scene.get("seconds", 0) or 0), 1.6 if speech else voice.duration(wav))
+        voiced.append((wav, speech, duration))
+    durations = pad_durations([d for _, _, d in voiced], target_seconds)
+    for i, scene in enumerate(storyboard["scenes"]):
+        wav, speech, duration = voiced[i][0], voiced[i][1], durations[i]
 
         bg, has_media = None, False
         query = scene.get("visual") or scene.get("footage_query") or ""

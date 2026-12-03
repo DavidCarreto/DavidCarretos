@@ -50,3 +50,8 @@ página «🧑 O meu rosto» (`/rosto`); comandos `rosto-treinar`, `rosto-testar
 - **Legendas**: nunca 24/7, «a qualquer hora», «sem esperas» (frases retiradas automaticamente); números que não
   estejam nos FACTOS CONFIRMADOS saem do ecrã e ficam `[PREENCHER: confirmar «…»]` na legenda (bloqueia a aprovação).
 - ⚙: teto mensal com 2 casas decimais.
+- (afinação) **Corpo inteiro em todos os planos**: o texto do enquadramento (sapatos e chão visíveis) vai sempre no
+  início de cada imagem, mesmo quando a cena já diz «full body»; cenas sentadas (secretária, volante) passam a «de pé
+  ao lado»; o Kling recebe câmara fixa, sem zoom, sem andar para a câmara, e negativo «pés cortados».
+- (afinação) **Duração pedida (±2 s)**: o guião pede o n.º de palavras certo para a duração e é refeito uma vez se
+  ficar curto/longo; se a voz ainda ficar curta, as cenas ganham pausas (até 1,5 s cada).
