@@ -533,7 +533,7 @@ FACE_PLAN_SCHEMA = _obj({
 })
 
 
-def face_post_plan(acc: Account, topic: str, kind: str = "carrossel", n: int = 6) -> dict:
+def face_post_plan(acc: Account, topic: str, kind: str = "carrossel", n: int = 6, framing: str = "corpo") -> dict:
     """Texto e cenas de uma imagem/carrossel com o rosto do David (fal.ai). kind: imagem | carrossel."""
     n = 1 if kind == "imagem" else max(5, min(7, n))
     prompt = f"""{_account_line(acc)}
@@ -544,6 +544,7 @@ slides: exatamente {n} item(s), por ordem.
 - texto: frase no ecrã em português de Portugal (slide 1 = gancho, máx. 9 palavras; restantes máx. 18 palavras;
   {'último = conclusão ou chamada à ação; ' if n > 1 else ''}sem emojis). Só factos da base de conhecimento.
 - cena: descrição EM INGLÊS da foto do David nesse slide (cenário, pose, roupa, luz), coerente com o texto.
+  Enquadramento pedido: {'corpo inteiro (o David visível da cabeça aos pés, a andar, de pé ou em ação)' if framing == 'corpo' else 'plano americano (dos joelhos para cima)' if framing == 'americano' else 'meio corpo' if framing == 'meio' else 'rosto e ombros'}.
   Regras obrigatórias da cena: o David é a ÚNICA pessoa; nada de outras pessoas reais nem celebridades; nada de
   logótipos ou marcas visíveis; carros SEMPRE parados ou estacionados (nunca velocidade, corridas ou condução
   perigosa); cenários possíveis: oficina, escritório, palco, reunião vazia, rua calma, dentro de um carro parado.

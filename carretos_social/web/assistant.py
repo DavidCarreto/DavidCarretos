@@ -268,7 +268,7 @@ def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = Fa
 
 def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 10, slides: int = 6,
                   modo: str = "narracao", frase: str = "", confirmado: bool = False,
-                  outra_conta_pedida: bool = False) -> str:
+                  outra_conta_pedida: bool = False, enquadramento: str = "") -> str:
     """Lógica de criar_com_rosto (também usada por criar_carrossel)."""
     from ..media import fal, fal_video, rosto
     if conta not in accounts():
@@ -310,6 +310,8 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 10, sli
     args = ["--account", conta, "--kind", tipo, "--topic", tema, "--seconds", str(segundos), "--slides", str(slides),
             "--mode", "lipsync" if modo == "lipsync" else "narracao"]
     args += (["--phrase", frase] if frase else []) + (["--explicit"] if outra_conta_pedida else [])
+    if enquadramento in rosto.FRAMING:
+        args += ["--framing", "americano" if (modo == "lipsync" and enquadramento == "corpo") else enquadramento]
     job = jobs.enqueue("rosto-criar", args, f"{tipo.capitalize()} com o rosto: {(tema or frase)[:50]}", user_id=_me().id)
     return f"Tarefa #{job} criada (custo estimado {usd:.2f} USD): aparece em 'Para aprovar' com o custo real."
 
@@ -318,7 +320,7 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 10, sli
 @beta_tool
 def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 10, slides: int = 6,
                     modo: str = "narracao", frase: str = "", confirmado: bool = False,
-                    outra_conta_pedida: bool = False) -> str:
+                    outra_conta_pedida: bool = False, enquadramento: str = "") -> str:
     """Imagem, carrossel ou vídeo com o ROSTO do David gerado no fal.ai (pago). Primeiro chama SEM confirmado para
     obter o custo estimado e mostra-o ao David; só com «sim» chama com confirmado=true.
 
@@ -332,8 +334,11 @@ def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 10, s
         frase: no lip-sync, a frase curta em português que o David diz.
         confirmado: true só depois de o David aceitar o custo.
         outra_conta_pedida: true só se o David pediu explicitamente uma conta que não é pessoal.
+        enquadramento: corpo (corpo inteiro, por omissão) | americano (dos joelhos para cima; por omissão no
+            lip-sync) | meio (meio corpo) | rosto. No lip-sync o corpo inteiro passa a plano americano.
     """
-    return rosto_request(conta, tipo, tema, segundos, slides, modo, frase, confirmado, outra_conta_pedida)
+    return rosto_request(conta, tipo, tema, segundos, slides, modo, frase, confirmado, outra_conta_pedida,
+                         enquadramento)
 
 @beta_tool
 def listar_videos_gravados(dias: int = 30) -> str:
@@ -393,8 +398,9 @@ O que fazes e quanto custa (aproximado):
   (incluídos no plano) e da IA de texto (cêntimos). Ferramenta criar_video.
 - Vídeos gravados pelo David: som original (voz real, sem locução por cima), legendas automáticas em português,
   cortes do início/fim mortos, formato Reel/Short/TikTok: sem custo externo. Ferramenta editar_video_gravado.
-- Imagens, carrosséis (5–7 slides) e vídeos com o ROSTO do David gerado por IA no fal.ai (precisa do rosto treinado
-  em «🧑 O meu rosto»): imagem ~0,04–0,08 USD cada; vídeo com narração ~1,2 USD por 10 s (clipes Kling SEM som +
+- Imagens, carrosséis (5–7 slides) e vídeos com o David gerado por IA no fal.ai, do rosto ao CORPO INTEIRO
+  (corpo inteiro por omissão; no lip-sync, plano americano, dos joelhos para cima; precisa do modelo treinado em
+  «🧑 O meu rosto», com pelo menos 5 fotos de corpo inteiro para o corpo e a roupa saírem parecidos): imagem ~0,04–0,08 USD cada; vídeo com narração ~1,2 USD por 10 s (clipes Kling SEM som +
   voz ElevenLabs por cima); o David a falar para a câmara (lip-sync, até 15 s) ~1,2 USD por 10 s. Mostra SEMPRE o
   custo estimado antes e só gera com confirmação (criar_com_rosto). Teto mensal do fal.ai no ⚙ (60 USD por omissão).
 - Carrosséis de texto com a identidade visual da conta: só a IA de texto (cêntimos). criar_carrossel.

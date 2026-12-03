@@ -1394,7 +1394,9 @@ def _rosto_ctx():
     last_a = next((m for m in made if m["mode"] == "narracao"), None)
     last_b = next((m for m in made if m["mode"] == "lipsync"), None)
     return {"st": st, "photos": [p.name for p in rosto.photos()], "min": rosto.MIN_PHOTOS, "max": rosto.MAX_PHOTOS,
-            "train_cost": rosto.train_cost(), "test_cost": rosto.image_estimate(4, 1024, 1280),
+            "body": [p.name for p in rosto.body_photos()], "min_body": rosto.MIN_BODY_PHOTOS,
+            "framings": {k: v[0] for k, v in rosto.FRAMING.items()},
+            "train_cost": rosto.train_cost(), "test_cost": rosto.image_estimate(len(rosto.TEST_SCENES), 1024, 1280),
             "est_a": fal_video.estimate_narration(10), "est_b": fal_video.estimate_lipsync(10),
             "est_img": rosto.image_estimate(1), "est_car": rosto.image_estimate(6), "fal": fal.status(),
             "personal": rosto.PERSONAL, "made": made, "last_a": last_a, "last_b": last_b,
@@ -1422,14 +1424,15 @@ def rosto_file(request: Request, pasta: str, nome: str):
 
 
 @app.post("/rosto/fotos")
-async def rosto_upload(request: Request, fotos: list[UploadFile] = File(...)):
+async def rosto_upload(request: Request, fotos: list[UploadFile] = File(...), tipo: str = Form("rosto")):
     from urllib.parse import quote
     from ..media import rosto
     if not request.state.user.is_admin:
         return _forbidden()
     files = [(f.filename or "foto.jpg", await f.read()) for f in fotos if f.filename]
-    n, errors = rosto.add_photos(files)
-    msg = f"✓ {n} foto(s) guardada(s). Total: {len(rosto.photos())}."
+    n, errors = rosto.add_photos(files, body=tipo == "corpo")
+    msg = (f"✓ {n} foto(s) {'de corpo inteiro ' if tipo == 'corpo' else ''}guardada(s). Total: {len(rosto.photos())} "
+           f"({len(rosto.body_photos())} de corpo inteiro).")
     return RedirectResponse(f"/rosto?msg={quote(msg)}" + (f"&erro={quote('; '.join(errors)[:600])}" if errors else ""), 303)
 
 
@@ -1469,17 +1472,18 @@ def rosto_test(request: Request):
     if not rosto.ready():
         return RedirectResponse(f"/rosto?erro={quote('Primeiro treina o rosto.')}", 303)
     try:
-        fal.check_budget(rosto.image_estimate(4, 1024, 1280))
+        fal.check_budget(rosto.image_estimate(len(rosto.TEST_SCENES), 1024, 1280))
     except fal.FalError as exc:
         return RedirectResponse(f"/rosto?erro={quote(str(exc))}", 303)
-    job = jobs.enqueue("rosto-testar", [], "Testar o meu rosto (4 imagens)", user_id=me.id)
-    return RedirectResponse(f"/rosto?msg={quote(f'4 imagens de teste na fila (tarefa #{job}).')}#testes", 303)
+    n = len(rosto.TEST_SCENES)
+    job = jobs.enqueue("rosto-testar", [], f"Testar o meu rosto ({n} imagens)", user_id=me.id)
+    return RedirectResponse(f"/rosto?msg={quote(f'{n} imagens de teste na fila (tarefa #{job}).')}#testes", 303)
 
 
 @app.post("/rosto/criar")
 def rosto_create(request: Request, conta: str = Form(...), tipo: str = Form(...), tema: str = Form(""),
                  segundos: int = Form(10), slides: int = Form(6), frase: str = Form(""), modo: str = Form("narracao"),
-                 outra_conta: str = Form("")):
+                 outra_conta: str = Form(""), enquadramento: str = Form("")):
     from urllib.parse import quote
     from ..media import fal, fal_video, rosto
     me = request.state.user
@@ -1500,6 +1504,8 @@ def rosto_create(request: Request, conta: str = Form(...), tipo: str = Form(...)
         return RedirectResponse(f"/rosto?erro={quote(str(exc))}", 303)
     args = ["--account", conta, "--kind", tipo, "--topic", tema, "--seconds", str(segundos), "--slides", str(slides),
             "--mode", modo] + (["--phrase", frase] if frase else []) + (["--explicit"] if explicit else [])
+    if enquadramento in rosto.FRAMING:
+        args += ["--framing", enquadramento]
     label = {"imagem": "Imagem", "carrossel": "Carrossel", "video": "Vídeo"}.get(tipo, tipo)
     job = jobs.enqueue("rosto-criar", args, f"{label} com o rosto: {(tema or frase)[:50]}", user_id=me.id)
     return RedirectResponse(f"/rosto?msg={quote(f'Na fila (tarefa #{job}); custo estimado {est:.2f} USD. Aparece em «Para aprovar».')}", 303)

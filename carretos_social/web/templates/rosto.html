@@ -8,14 +8,17 @@
 Gasto do fal.ai este mês: <b>{{ '%.2f'|format(fal.spent) }} de {{ '%.0f'|format(fal.cap) }} USD</b>{% if fal.blocked %} · <b style="color:var(--danger-text)">bloqueado (teto atingido)</b>{% endif %}.</p>
 
 <div class="card" id="fotos" style="margin-bottom:12px">
-<b>1. Fotos (só tuas): {{ photos|length }} de {{ min }}–{{ max }}</b>
-<p class="muted" style="font-size:12px;margin:4px 0 8px">Rosto bem visível, ângulos e luz variados, sem óculos de sol, sem mais ninguém na foto. JPG, PNG, WEBP ou HEIC, pelo menos 512 px.</p>
+<b>1. Fotos (só tuas): {{ photos|length }} de {{ min }}–{{ max }} · {{ body|length }} de corpo inteiro</b>
+<p class="muted" style="font-size:12px;margin:4px 0 8px">Rosto bem visível, ângulos e luz variados, sem óculos de sol, sem mais ninguém na foto. JPG, PNG, WEBP ou HEIC, pelo menos 512 px.
+Para os vídeos de corpo inteiro, junta pelo menos {{ min_body }} fotos de corpo inteiro (de pé, de frente e de lado, com a roupa que queres ver nos vídeos).</p>
+{% if body|length < min_body %}<p class="fmt-line ajustar" style="margin:0 0 8px">⚠ Só {{ body|length }} foto(s) de corpo inteiro: com menos de {{ min_body }}, o corpo e a roupa saem inventados. Carrega-as escolhendo «Corpo inteiro» abaixo.</p>{% endif %}
 {% if photos %}<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px;margin-bottom:8px">
 {% for p in photos %}<form method="post" action="/rosto/fotos/{{ p }}/apagar" style="position:relative">
-<img src="/rosto/ficheiro/fotos/{{ p }}" alt="" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover">
+<img src="/rosto/ficheiro/fotos/{{ p }}" alt="" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover">{% if p in body %}<span class="pill st-idea" style="position:absolute;left:2px;bottom:4px;font-size:10px">corpo</span>{% endif %}
 <button class="btn" title="Retirar" style="position:absolute;top:2px;right:2px;min-height:22px;padding:0 6px;font-size:11px">✕</button></form>{% endfor %}
 </div>{% endif %}
 {% if photos|length < max %}<form method="post" action="/rosto/fotos" enctype="multipart/form-data">
+<select name="tipo"><option value="rosto">Rosto / meio corpo</option><option value="corpo">Corpo inteiro</option></select>
 <input type="file" name="fotos" accept="image/*" multiple required>
 <button class="btn">⬆ Carregar fotos</button></form>{% endif %}
 </div>
@@ -31,8 +34,8 @@ Gasto do fal.ai este mês: <b>{{ '%.2f'|format(fal.spent) }} de {{ '%.0f'|format
 
 <div class="card" id="testes" style="margin-bottom:12px">
 <b>3. Testar o meu rosto</b>
-<p class="muted" style="font-size:12px;margin:4px 0 8px">4 imagens: {{ scenes|join(', ') }}.</p>
-<form method="post" action="/rosto/testar" data-confirm="Gerar 4 imagens de teste? Custo estimado: {{ '%.2f'|format(test_cost) }} USD.">
+<p class="muted" style="font-size:12px;margin:4px 0 8px">{{ scenes|length }} imagens: {{ scenes|join(', ') }}.</p>
+<form method="post" action="/rosto/testar" data-confirm="Gerar {{ scenes|length }} imagens de teste? Custo estimado: {{ '%.2f'|format(test_cost) }} USD.">
 <button class="btn" {{ 'disabled' if not st.lora_url }}>🖼 Testar o meu rosto (~{{ '%.2f'|format(test_cost) }} USD)</button></form>
 {% for t in (st.tests or [])[:3] %}<p style="margin:10px 0 4px"><b>{{ t.stamp[6:8] }}/{{ t.stamp[4:6] }} {{ t.stamp[9:11] }}:{{ t.stamp[11:13] }}</b> · custo real {{ '%.4f'|format(t.cost) }} USD</p>
 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px">
@@ -52,6 +55,9 @@ Gasto do fal.ai este mês: <b>{{ '%.2f'|format(fal.spent) }} de {{ '%.0f'|format
  <option value="imagem">Imagem única (~{{ '%.2f'|format(est_img) }} USD)</option></select>
 <label>Vídeo · modo</label><select name="modo"><option value="narracao">(a) Narração por cima das cenas</option>
  <option value="lipsync">(b) Eu a falar para a câmara (lip-sync, até 15 s, ~{{ '%.2f'|format(est_b.usd_total) }} USD por 10 s)</option></select>
+<label>Enquadramento</label><select name="enquadramento"><option value="">Automático (corpo inteiro; plano americano no lip-sync)</option>
+ {% for k, lbl in framings.items() %}<option value="{{ k }}">{{ lbl }}</option>{% endfor %}</select>
+<p class="muted" style="font-size:11px;margin:0">No lip-sync (tu a falar para a câmara), o corpo inteiro passa a plano americano: de longe a boca fica pequena e a sincronização nota-se menos.</p>
 <label>Tema / cenário</label><input name="tema" placeholder="ex.: risco no negócio, eu na oficina">
 <label>Vídeo · segundos (narração)</label><input name="segundos" type="number" min="5" max="60" value="10">
 <label>Carrossel · slides</label><input name="slides" type="number" min="5" max="7" value="6">

@@ -1,6 +1,7 @@
-"""«🧑 O meu rosto»: LoRA de retrato do David no fal.ai e imagens com o rosto dele.
+"""«🧑 O meu rosto»: LoRA de retrato do David no fal.ai e imagens/vídeos com ele (rosto a corpo inteiro).
 
-- 15 a 25 fotos SÓ do David (data/rosto/fotos). O treino (fal-ai/flux-lora-portrait-trainer) devolve um ficheiro
+- 15 a 25 fotos SÓ do David (data/rosto/fotos), das quais pelo menos 5 de corpo inteiro (para o corpo e a roupa
+  saírem parecidos; ficam com «corpo_» no nome). O treino (fal-ai/flux-lora-portrait-trainer) devolve um ficheiro
   LoRA que fica guardado em data/rosto/estado.json (URL do fal.ai + cópia local).
 - As imagens usam o LoRA (fal-ai/flux-lora) com a palavra de ativação TRIGGER.
 - Por omissão só nas contas pessoais do David (PERSONAL); noutras contas só se o David pedir (explicit=True).
@@ -26,6 +27,17 @@ MIN_PHOTOS, MAX_PHOTOS = 15, 25
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 SAFE = ("photorealistic photo, natural light, sharp focus, he is the only person in the picture, no other people, "
         "no celebrities, no visible logos, no brand badges, no text, no watermark")
+# enquadramento das imagens/vídeos (o LoRA aprende a pessoa; o enquadramento vem do pedido)
+FRAMING = {
+    "rosto": ("Rosto", "close-up portrait, head and shoulders"),
+    "meio": ("Meio corpo", "medium shot from the waist up"),
+    "americano": ("Plano americano", "medium-long shot from the knees up"),
+    "corpo": ("Corpo inteiro", "full body shot, entire body visible from head to toe including shoes, "
+                               "camera at a distance, vertical framing"),
+}
+DEFAULT_FRAMING = "corpo"
+MIN_BODY_PHOTOS = 5
+BODY_PREFIX = "corpo_"
 TEST_SCENES = [
     ("Oficina", "standing in a clean modern car repair workshop, arms crossed, confident smile, tools and a lifted "
                 "car softly blurred in the background"),
@@ -33,6 +45,10 @@ TEST_SCENES = [
     ("Escritório", "sitting at a desk in a bright modern office, laptop open, looking at the camera"),
     ("Dentro de um Mercedes parado", "sitting in the driver's seat of a parked Mercedes-Benz car, engine off, "
                                      "car stationary in a garage, hands resting on the steering wheel, calm"),
+    ("Corpo inteiro · oficina", "full body shot, entire body visible from head to toe including shoes, walking "
+                                "calmly through a clean car repair workshop between parked cars"),
+    ("Corpo inteiro · palco", "full body shot, entire body visible from head to toe including shoes, standing on a "
+                              "conference stage holding a microphone, warm stage lights"),
 ]
 # pedidos que nunca se geram (velocidade/condução perigosa, outras pessoas reais, celebridades, marcas de terceiros)
 FORBIDDEN = re.compile(
@@ -75,8 +91,13 @@ def photos() -> list[Path]:
     return sorted(p for p in photos_dir().iterdir() if p.suffix.lower() == ".jpg")
 
 
-def add_photos(files: list[tuple[str, bytes]]) -> tuple[int, list[str]]:
-    """Guarda as fotos (convertidas para JPEG, lado maior 1600 px). Devolve (guardadas, erros)."""
+def body_photos() -> list[Path]:
+    return [p for p in photos() if p.name.split("_", 1)[-1].startswith(BODY_PREFIX)]
+
+
+def add_photos(files: list[tuple[str, bytes]], body: bool = False) -> tuple[int, list[str]]:
+    """Guarda as fotos (convertidas para JPEG, lado maior 1600 px). body=True: fotos de corpo inteiro.
+    Devolve (guardadas, erros)."""
     from PIL import Image, ImageOps
     try:
         import pillow_heif  # type: ignore
@@ -101,7 +122,7 @@ def add_photos(files: list[tuple[str, bytes]]) -> tuple[int, list[str]]:
             continue
         img.thumbnail((1600, 1600))
         stem = re.sub(r"[^a-z0-9]+", "_", Path(name).stem.lower())[:40] or "foto"
-        out = photos_dir() / f"{datetime.now():%Y%m%d%H%M%S%f}_{stem}.jpg"
+        out = photos_dir() / f"{datetime.now():%Y%m%d%H%M%S%f}_{BODY_PREFIX if body else ''}{stem}.jpg"
         img.save(out, "JPEG", quality=92)
         saved += 1
     return saved, errors
@@ -131,9 +152,17 @@ def check_request(text: str) -> None:
                          f"pessoas reais ou celebridades. Reformula a cena (ex.: carro parado, oficina, palco).")
 
 
-def prompt_for(scene: str) -> str:
+def framing_text(framing: str | None) -> str:
+    return FRAMING.get(framing or DEFAULT_FRAMING, FRAMING[DEFAULT_FRAMING])[1]
+
+
+def prompt_for(scene: str, framing: str | None = None) -> str:
     check_request(scene)
-    return f"photo of {TRIGGER}, a portuguese man, {scene.strip().rstrip('.')}, {SAFE}"
+    scene = scene.strip().rstrip(".")
+    # cenas que já dizem o enquadramento (ex.: as de teste) não levam outro
+    frame = "" if any(w in scene.lower() for w in ("full body", "close-up", "medium shot", "medium-long", "portrait"))\
+        else f"{framing_text(framing)}, "
+    return f"photo of {TRIGGER}, a portuguese man, {frame}{scene}, {SAFE}"
 
 
 # ------------------------------------------------------------------ treino
@@ -207,12 +236,13 @@ def image_estimate(n: int, width: int = 1080, height: int = 1350) -> float:
 
 
 def generate(scenes: list[str], out_dir: Path, *, width: int = 1080, height: int = 1350, kind: str = "imagem",
-             ref: str = "", session=None, download=None) -> tuple[list[Path], list[str], float]:
+             ref: str = "", session=None, download=None, framing: str | None = None
+             ) -> tuple[list[Path], list[str], float]:
     """Gera uma imagem por cena com o rosto do David. Devolve (ficheiros, URLs do fal.ai, custo)."""
     st = state()
     if not st.get("lora_url"):
         raise RostoError("O rosto ainda não está treinado: abre «🧑 O meu rosto», carrega as fotos e treina.")
-    prompts = [prompt_for(s) for s in scenes]
+    prompts = [prompt_for(s, framing) for s in scenes]
     # o FLUX trabalha em múltiplos de 16
     w, h = (width // 16) * 16, (height // 16) * 16
     est = image_estimate(len(prompts), w, h)
@@ -246,11 +276,13 @@ def _download(url: str, dest: Path) -> None:
 
 
 def test_face(session=None, download=None) -> dict:
-    """«Testar o meu rosto»: 4 imagens (oficina, palco, escritório, dentro de um Mercedes parado)."""
+    """«Testar o meu rosto»: 6 imagens (oficina, palco, escritório, dentro de um Mercedes parado e 2 de corpo
+    inteiro: oficina e palco)."""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = base_dir() / "testes" / stamp
+    # as 4 primeiras em plano americano; as 2 de corpo inteiro já dizem o enquadramento
     paths, urls, cost = generate([s for _, s in TEST_SCENES], out_dir, width=1024, height=1280, kind="teste do rosto",
-                                 session=session, download=download)
+                                 session=session, download=download, framing="americano")
     st = state()
     st.setdefault("tests", []).insert(0, {"stamp": stamp, "cost": cost, "files": [p.name for p in paths],
                                           "labels": [lbl for lbl, _ in TEST_SCENES]})

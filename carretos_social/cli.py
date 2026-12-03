@@ -1122,11 +1122,12 @@ def cmd_rosto_treinar(a):
 def cmd_rosto_testar(a):
     from .media import rosto
     t = rosto.test_face()
-    print(f"✔ 4 imagens de teste ({', '.join(t['labels'])}). Custo: {t['cost']:.4f} USD")
+    print(f"✔ {len(t['files'])} imagens de teste ({', '.join(t['labels'])}). Custo: {t['cost']:.4f} USD")
 
 
 def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, slides: int = 6, phrase: str = "",
-                     schedule: str | None = None, explicit: bool = False, mode: str = "narracao") -> dict:
+                     schedule: str | None = None, explicit: bool = False, mode: str = "narracao",
+                     framing: str = "") -> dict:
     """Cria um rascunho em «Para aprovar» com o rosto do David: imagem, carrossel ou vídeo (narração/lip-sync)."""
     from .media import fal_video, image_gen, rosto
     if not rosto.allowed_account(acc.id, explicit):
@@ -1134,16 +1135,18 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
                          f"pedir explicitamente (--explicit).")
     rosto.check_request(topic + " " + phrase)
     out = _out_dir(acc.id, "rosto")
-    extra: dict = {"ai_generated": True, "fal": {}}
+    # enquadramento: corpo inteiro por omissão; no lip-sync, plano americano (a boca tem de se ver bem)
+    framing = framing or ("americano" if (kind == "video" and mode == "lipsync") else rosto.DEFAULT_FRAMING)
+    extra: dict = {"ai_generated": True, "fal": {}, "framing": framing}
     if kind in ("imagem", "carrossel"):
         from .content.ai import face_post_plan
-        plan = face_post_plan(acc, topic, kind, slides)
+        plan = face_post_plan(acc, topic, kind, slides, framing)
         n = len(plan["slides"])
         size = _render_size(acc, "image")
         est = rosto.image_estimate(n, *size)
         print(f"Custo estimado: {est:.3f} USD ({n} imagem(ns) com o rosto)")
         raw, _, cost = rosto.generate([sl["cena"] for sl in plan["slides"]], out / "fotos", width=size[0],
-                                      height=size[1], kind=kind, ref=acc.id)
+                                      height=size[1], kind=kind, ref=acc.id, framing=framing)
         paths = [image_gen.photo_post(p, sl["texto"], out / f"{kind}_{datetime.now():%Y%m%d%H%M%S}_{i + 1}.jpg",
                                       size=size) for i, (p, sl) in enumerate(zip(raw, plan["slides"]))]
         ids = [add_media(conn, "image", str(p), None, {"account": acc.id, "ai_generated": True}) for p in paths]
@@ -1163,18 +1166,19 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
                 raise SystemExit("Indica a frase (--phrase) que o David diz para a câmara.")
             est = fal_video.estimate_lipsync(fal_video.estimate_words(phrase))
             print(f"Custo estimado: {est['usd_total']:.2f} USD (lip-sync, ~{est['segundos']} s)")
-            res = fal_video.lipsync_video(acc, phrase, out)
+            res = fal_video.lipsync_video(acc, phrase, out, framing=framing)
             title, caption, tags = topic[:80] or phrase[:80], phrase, []
         else:
             est = fal_video.estimate_narration(seconds)
             print(f"Custo estimado: {est['usd_total']:.2f} USD ({est['clipes']} clipe(s) de {est['segundos_por_clipe']} s)")
-            res = fal_video.narration_video(acc, topic, seconds, out)
+            res = fal_video.narration_video(acc, topic, seconds, out, framing=framing)
             title, caption, tags = res.get("title") or topic[:80], res.get("caption") or "", res.get("hashtags") or []
         cover = image_gen.cover(res.get("cover_frame"), res.get("cover_text") or title, out / f"{Path(res['video']).stem}_capa.jpg",
                                 size=(1080, 1920))
         vid = add_media(conn, "video", res["video"], None, {"account": acc.id, "ai_generated": True,
                                                            "fal_cost": res["fal_cost"]})
         cov = add_media(conn, "cover", str(cover), vid)
+        extra.update(framing=res.get("framing", framing))
         extra.update(fal={"estimate": est["usd_total"], "cost": res["fal_cost"], "mode": mode,
                           "steps": res.get("fal_steps", [])}, cover_text=res.get("cover_text"))
         post_id = add_post(conn, account_id=acc.id, format="reel" if acc.platform == "instagram" else "video",
@@ -1211,7 +1215,7 @@ def cmd_rosto_criar(a):
     acc = account(a.account)
     with connect() as conn:
         create_face_post(conn, acc, a.kind, a.topic or "", seconds=a.seconds, slides=a.slides, phrase=a.phrase or "",
-                         schedule=a.schedule, explicit=a.explicit, mode=a.mode)
+                         schedule=a.schedule, explicit=a.explicit, mode=a.mode, framing=a.framing or "")
 
 
 # ------------------------------------------------------------------ parser
@@ -1327,6 +1331,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--slides", type=int, default=6); s.add_argument("--phrase", default="")
     s.add_argument("--mode", choices=["narracao", "lipsync"], default="narracao"); s.add_argument("--schedule")
     s.add_argument("--explicit", action="store_true", help="contas que não são pessoais do David (só se ele pedir)")
+    s.add_argument("--framing", choices=["rosto", "meio", "americano", "corpo"], default="",
+                   help="enquadramento (corpo inteiro por omissão; plano americano no lip-sync)")
     s = add("produce", cmd_produce, "piloto automático: cria vídeos/imagens para as publicações planeadas")
     s.add_argument("--days", type=int, default=7); s.add_argument("--accounts", nargs="*")
     s.add_argument("--seconds", type=int, default=35); s.add_argument("--no-ai", action="store_true")

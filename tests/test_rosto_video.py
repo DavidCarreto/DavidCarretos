@@ -111,10 +111,13 @@ def test_test_face_generates_4_scenes_with_cost(falenv, monkeypatch):
     _trained(falenv)
     fake = FakeFal()
     t = rosto.test_face(session=fake, download=_download_factory(falenv))
-    assert len(t["files"]) == 4 and t["labels"][3] == "Dentro de um Mercedes parado" and t["cost"] > 0
+    assert len(t["files"]) == 6 and t["labels"][3] == "Dentro de um Mercedes parado" and t["cost"] > 0
+    assert t["labels"][4:] == ["Corpo inteiro · oficina", "Corpo inteiro · palco"]
     prompts = [c[2]["prompt"] for c in fake.calls]
     assert all(rosto.TRIGGER in p and "no other people" in p and "no visible logos" in p for p in prompts)
     assert "parked" in prompts[3] and "stationary" in prompts[3]
+    assert all("from the knees up" in p for p in prompts[:4])                  # plano americano
+    assert all("head to toe" in p and "knees up" not in p for p in prompts[4:])  # corpo inteiro
     assert all(c[2]["loras"][0]["path"].endswith("lora.safetensors") for c in fake.calls)
 
 
@@ -131,6 +134,17 @@ def test_only_personal_accounts_by_default():
     assert rosto.allowed_account("ig_davidcarreto") and rosto.allowed_account("fb_davidpagina")
     assert not rosto.allowed_account("ig_carretosgroup")
     assert rosto.allowed_account("ig_carretosgroup", explicit=True)
+
+
+def test_framing_in_prompts_and_body_photos(falenv):
+    from carretos_social.media import rosto
+    assert "head to toe" in rosto.prompt_for("walking in a workshop")              # corpo inteiro por omissão
+    assert "waist up" in rosto.prompt_for("at a desk", "meio")
+    assert "head and shoulders" in rosto.prompt_for("smiling", "rosto")
+    assert rosto.prompt_for("full body shot, on stage", "rosto").count("head and shoulders") == 0
+    rosto.add_photos([("a.jpg", _jpg(falenv / "a.jpg"))])
+    rosto.add_photos([("b.jpg", _jpg(falenv / "b.jpg")), ("c.jpg", _jpg(falenv / "c.jpg"))], body=True)
+    assert len(rosto.photos()) == 3 and len(rosto.body_photos()) == 2
 
 
 # ------------------------------------------------------------------ vídeo
@@ -206,6 +220,9 @@ def test_narration_video_uses_account_voice_and_silent_clips(falenv, monkeypatch
     assert all(Path(s["media_path"]).exists() and not _has_audio(Path(s["media_path"])) for s in seen["scenes"])
     kling = [c for c in fake.calls if c[0] == "POST" and "kling" in c[1]]
     assert len(kling) == 2 and all(c[2]["generate_audio"] is False for c in kling)
+    assert all("head to toe" in c[2]["prompt"] for c in kling)                  # corpo inteiro por omissão
+    imgs = [c for c in fake.calls if c[0] == "POST" and "flux-lora" in c[1] and "trainer" not in c[1]]
+    assert all("head to toe" in c[2]["prompt"] for c in imgs) and res["framing"] == "corpo"
     assert res["fal_cost"] > 0
 
 
@@ -238,9 +255,12 @@ def test_lipsync_uses_elevenlabs_audio_track(falenv, monkeypatch):
     fake = FakeFal()
     res = fal_video.lipsync_video(account("ig_davidcarreto"), "Arriscar é parte do caminho.", falenv / "o",
                                   session=fake, download=_download_factory(falenv),
-                                  upload=lambda p: "https://x/publico/voz.wav", render_final=render_final)
+                                  upload=lambda p: "https://x/publico/voz.wav", render_final=render_final,
+                                  framing="corpo")          # corpo inteiro no lip-sync passa a plano americano
     sub = [c for c in fake.calls if c[0] == "POST" and "ai-avatar" in c[1]][0]
     assert sub[2]["audio_url"] == "https://x/publico/voz.wav"
+    img = [c for c in fake.calls if c[0] == "POST" and c[1].startswith("https://fal.run/")][0]
+    assert "knees up" in img[2]["prompt"] and res["framing"] == "americano"
     assert _has_audio(Path(rendered["src"])) and rendered["subs"][0]["text"].startswith("Arriscar")
     assert res["fal_cost"] > 0 and res["duration"] == 3.0
 
@@ -280,10 +300,14 @@ def test_rosto_page(client, falenv):  # noqa: F811
     _login(client, "david", "segredo123")
     page = client.get("/rosto").text
     assert "O meu rosto" in page and "0 de 15–25" in page and "Testar o meu rosto" in page
+    assert "Enquadramento" in page and "Corpo inteiro" in page and "fotos de corpo inteiro" in page
     files = [("fotos", (f"f{i}.jpg", _jpg(falenv / f"u{i}.jpg"), "image/jpeg")) for i in range(3)]
     r = client.post("/rosto/fotos", files=files, follow_redirects=False)
     assert r.status_code == 303 and "3+foto" in r.headers["location"].replace("%20", "+")
-    assert "3 de 15–25" in client.get("/rosto").text
+    assert "3 de 15–25 · 0 de corpo inteiro" in client.get("/rosto").text
+    files = [("fotos", ("corpo.jpg", _jpg(falenv / "corpo.jpg"), "image/jpeg"))]
+    client.post("/rosto/fotos", files=files, data={"tipo": "corpo"}, follow_redirects=False)
+    assert "4 de 15–25 · 1 de corpo inteiro" in client.get("/rosto").text
     r = client.post("/rosto/treinar", follow_redirects=False)
     assert "erro=" in r.headers["location"]                       # faltam fotos
 

@@ -29,6 +29,12 @@ PER_SECOND = {KLING_V3: 0.112, KLING_FALLBACK: 0.07, LIPSYNC: 0.115,
 NEGATIVE = ("speeding, fast driving, racing, drifting, motion blur from speed, reckless driving, other people, crowd, "
             "celebrity, logos, brand badges, text, watermark, distorted face, extra fingers, low quality")
 MAX_LIPSYNC = 15
+TRIGGER_DESC = "The man"
+LIPSYNC_FRAMINGS = ("americano", "meio", "rosto")      # corpo inteiro: a boca fica pequena e o lip-sync nota-se menos
+MOTION = {"corpo": "full body visible from head to toe, natural walking and gestures",
+          "americano": "visible from the knees up, natural gestures",
+          "meio": "visible from the waist up, natural hand gestures",
+          "rosto": "head and shoulders, subtle natural head movement"}
 WORDS_PER_SECOND = 2.6 * 1.1          # ~2,6 palavras/s à velocidade 1,1 aprovada da voz do David
 
 
@@ -132,7 +138,7 @@ def _require_elevenlabs(acc) -> None:
 
 # ------------------------------------------------------------------ (a) narração por cima das cenas
 def narration_video(acc, topic: str, seconds: int, out_dir: Path, *, storyboard: dict | None = None,
-                    session=None, download=None, make_video=None) -> dict:
+                    session=None, download=None, make_video=None, framing: str = "corpo") -> dict:
     from ..content.ai import storyboard as ai_storyboard
     from .creator import create_video
     _require_elevenlabs(acc)
@@ -153,10 +159,10 @@ def narration_video(acc, topic: str, seconds: int, out_dir: Path, *, storyboard:
         scene_txt = (f"{visual}, in a car repair workshop" if "workshop" not in visual and "office" not in visual
                      and "stage" not in visual else visual)
         imgs, urls, c1 = rosto.generate([scene_txt], tmp, width=1088, height=1920, kind="imagem do vídeo",
-                                        session=session, download=download)
+                                        session=session, download=download, framing=framing)
         speech = sum(estimate_words(s.get("voiceover", "")) for s in group) + 0.4 * len(group)
-        path, c2, model = clip(urls[0], f"{TRIGGER_DESC} {scene_txt}", max(speech, 3), tmp / f"clipe_{gi + 1}.mp4",
-                               session=session, download=download)
+        path, c2, model = clip(urls[0], f"{TRIGGER_DESC} {scene_txt}, {MOTION.get(framing, MOTION['corpo'])}",
+                               max(speech, 3), tmp / f"clipe_{gi + 1}.mp4", session=session, download=download)
         cost += c1 + c2
         steps.append(f"clipe {gi + 1}: {model.split('/')[-3] if model.count('/') >= 3 else model}, cena «{scene_txt[:60]}»")
         start = 0.0
@@ -169,16 +175,13 @@ def narration_video(acc, topic: str, seconds: int, out_dir: Path, *, storyboard:
     res = (make_video or create_video)(sb, out_dir, size=(w, h), handle=acc.handle, narration=True,
                                        narrator=acc.narrator, music="auto",
                                        max_seconds=strategy()["render"].get(acc.platform, {}).get("max_seconds"))
-    res.update(fal_cost=round(cost, 4), fal_estimate=est, fal_steps=steps, storyboard=sb)
+    res.update(fal_cost=round(cost, 4), fal_estimate=est, fal_steps=steps, storyboard=sb, framing=framing)
     return res
-
-
-TRIGGER_DESC = "The man"
 
 
 # ------------------------------------------------------------------ (b) o David a falar para a câmara (lip-sync)
 def lipsync_video(acc, phrase: str, out_dir: Path, *, session=None, download=None, upload=None,
-                  render_final=None) -> dict:
+                  render_final=None, framing: str = "americano") -> dict:
     from . import voice
     from .video_editor import EditOptions, render
     _require_elevenlabs(acc)
@@ -191,14 +194,16 @@ def lipsync_video(acc, phrase: str, out_dir: Path, *, session=None, download=Non
         raise VideoGenError(f"A frase dá {secs:.1f} s de áudio: no lip-sync o máximo é {MAX_LIPSYNC} s. Encurta-a.")
     est = estimate_lipsync(secs)
     fal.check_budget(est["usd_total"])
-    imgs, urls, c1 = rosto.generate(["front-facing medium close-up portrait looking straight at the camera, "
-                                     "neutral expression, mouth closed, plain softly lit workshop background"],
+    if framing not in LIPSYNC_FRAMINGS:
+        framing = "americano"            # corpo inteiro não serve para falar para a câmara
+    imgs, urls, c1 = rosto.generate(["facing the camera, looking straight into the lens, neutral expression, "
+                                     "mouth closed, plain softly lit workshop background"],
                                     out_dir, width=1088, height=1920, kind="imagem do lip-sync", session=session,
-                                    download=download)
+                                    download=download, framing=framing)
     audio_url = (upload or rosto.public_url)(wav)
     model = lipsync_model()
     res = fal.run_queue(model, {"image_url": urls[0], "audio_url": audio_url,
-                                "prompt": "a man talking calmly to the camera, natural head movement"},
+                                "prompt": f"a man talking calmly to the camera, {MOTION[framing]}"},
                         max_wait=1800, session=session)
     url = (res.get("video") or {}).get("url")
     if not url:
@@ -219,4 +224,4 @@ def lipsync_video(acc, phrase: str, out_dir: Path, *, session=None, download=Non
     (render_final or render)(synced, final, EditOptions(width=1080, height=1920, fill="crop", subtitles=subs,
                                                         music="auto", music_volume=0.08))
     return {"video": str(final), "cover_frame": str(imgs[0]), "duration": round(secs, 2),
-            "fal_cost": round(c1 + c2, 4), "fal_estimate": est, "phrase": phrase}
+            "fal_cost": round(c1 + c2, 4), "fal_estimate": est, "phrase": phrase, "framing": framing}
