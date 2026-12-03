@@ -27,7 +27,7 @@ LIPSYNC = "fal-ai/kling-video/ai-avatar/v2/pro"
 PER_SECOND = {KLING_V3: 0.112, KLING_FALLBACK: 0.07, LIPSYNC: 0.115,
               "fal-ai/kling-video/ai-avatar/v2/standard": 0.0562}
 NEGATIVE = ("speeding, fast driving, racing, drifting, motion blur from speed, reckless driving, other people, crowd, "
-            "celebrity, logos, brand badges, text, watermark, distorted face, extra fingers, low quality")
+            "celebrity, logos, brand badges, car emblems, Mercedes-Benz star emblem, text, watermark, distorted face, extra fingers, low quality")
 MAX_LIPSYNC = 15
 TRIGGER_DESC = "The man"
 LIPSYNC_FRAMINGS = ("americano", "meio", "rosto")      # corpo inteiro: a boca fica pequena e o lip-sync nota-se menos
@@ -81,8 +81,7 @@ def clip(image_url: str, prompt: str, seconds: float, out: Path, *, session=None
     fal.check_budget(est)
     payload = {"prompt": f"{prompt.strip().rstrip('.')}. Calm, natural movement, realistic, stable camera.",
                "image_url": image_url, "start_image_url": image_url, "duration": str(secs),
-               "negative_prompt": (NEGATIVE.replace("logos, brand badges", "logos other than the Mercedes-Benz star")
-                                   if rosto.star_allowed() else NEGATIVE),
+               "negative_prompt": NEGATIVE,
                "cfg_scale": 0.5, "generate_audio": False}
     try:
         res = fal.run_queue(model, payload, max_wait=1800, session=session)

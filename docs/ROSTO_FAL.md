@@ -22,7 +22,8 @@ página «🧑 O meu rosto» (`/rosto`); comandos `rosto-treinar`, `rosto-testar
 - Antes, o treino falhava com 404 porque `/publico/` só aceitava jpg/png/mp4/mov.
 
 ## Estrela da Mercedes-Benz
-- ⚙ «fal.ai · mostrar a estrela da Mercedes-Benz» (sim/não; **não** por omissão). Outros logótipos nunca.
+- Decisão do David (03/12/2026): a estrela da Mercedes-Benz **nunca** aparece, em lado nenhum (imagens, carrosséis,
+  vídeos), tal como qualquer outro logótipo. Não há opção para a ligar.
 
 ## Regras
 - Por omissão só nas contas pessoais do David (ig/fb/tt/li_davidcarreto, fb_davidpagina); noutras só a pedido.

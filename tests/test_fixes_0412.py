@@ -127,10 +127,11 @@ def test_post_page_shows_voice(client):  # noqa: F811
     assert "Locução: <b>David Carreto (ElevenLabs)</b>" in page and "6 de 6 cenas com fotos/vídeos do David" in page
 
 
-def test_mercedes_star_toggle(monkeypatch):
-    from carretos_social.media import rosto
-    monkeypatch.delenv("FAL_ESTRELA_MERCEDES", raising=False)
-    assert "no visible logos" in rosto.prompt_for("parked car")
-    monkeypatch.setenv("FAL_ESTRELA_MERCEDES", "sim")
-    p = rosto.prompt_for("parked car")
-    assert "three-pointed star" in p and "no other logos" in p
+def test_mercedes_star_never(monkeypatch):
+    from carretos_social.media import fal_video, rosto
+    monkeypatch.setenv("FAL_ESTRELA_MERCEDES", "sim")             # mesmo que alguém o ponha no .env
+    p = rosto.prompt_for("sitting in a parked Mercedes-Benz car")
+    assert "never the Mercedes-Benz star" in p and "three-pointed" not in p
+    assert "Mercedes-Benz star emblem" in fal_video.NEGATIVE
+    from carretos_social.web.app import CONFIG_FIELDS
+    assert not [k for k, *_ in CONFIG_FIELDS if "ESTRELA" in k]

@@ -26,19 +26,13 @@ TRIGGER = "carretodavid"
 MIN_PHOTOS, MAX_PHOTOS = 15, 25
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 SAFE = ("photorealistic photo, natural light, sharp focus, he is the only person in the picture, no other people, "
-        "no celebrities, no visible logos, no brand badges, no text, no watermark")
-SAFE_STAR = ("photorealistic photo, natural light, sharp focus, he is the only person in the picture, no other people, "
-             "no celebrities, Mercedes-Benz cars may show their original three-pointed star emblem, no other logos "
-             "or brand badges, no text, no watermark")
-
-
-def star_allowed() -> bool:
-    """Estrela da Mercedes-Benz nos carros gerados (⚙ «fal.ai · estrela da Mercedes-Benz»; não por omissão)."""
-    return os.environ.get("FAL_ESTRELA_MERCEDES", "").strip().lower() == "sim"
+        "no celebrities, no visible logos, no brand badges, no car emblems or badges on grille, wheels or steering "
+        "wheel (never the Mercedes-Benz star), no text, no watermark")
 
 
 def safe_text() -> str:
-    return SAFE_STAR if star_allowed() else SAFE
+    """Decisão do David (03/12/2026): a estrela da Mercedes-Benz NUNCA aparece (nem outros logótipos)."""
+    return SAFE
 # enquadramento das imagens/vídeos (o LoRA aprende a pessoa; o enquadramento vem do pedido)
 FRAMING = {
     "rosto": ("Rosto", "close-up portrait, head and shoulders"),
