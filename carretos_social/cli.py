@@ -1168,9 +1168,18 @@ def cmd_rosto_testar(a):
     print(f"✔ {len(t['files'])} imagens de teste ({', '.join(t['labels'])}). Custo: {t['cost']:.4f} USD")
 
 
+def default_face_mode(account_id: str, mode: str = "") -> str:
+    """Vídeos com o rosto: nas contas pessoais o modo por omissão é «Eu a falar» (lip-sync do guião todo);
+    «Narração» continua como opção (decisão do David, 03/12/2026)."""
+    from .media.rosto import PERSONAL
+    if mode in ("falar", "lipsync", "narracao"):
+        return mode
+    return "falar" if account_id in PERSONAL else "narracao"
+
+
 def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, slides: int = 6, phrase: str = "",
-                     schedule: str | None = None, explicit: bool = False, mode: str = "narracao",
-                     framing: str = "") -> dict:
+                     schedule: str | None = None, explicit: bool = False, mode: str = "",
+                     framing: str = "", movimento: str = "misto") -> dict:
     """Cria um rascunho em «Para aprovar» com o rosto do David: imagem, carrossel ou vídeo (narração/lip-sync)."""
     from .media import fal_video, image_gen, rosto
     if not rosto.allowed_account(acc.id, explicit):
@@ -1179,7 +1188,9 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
     rosto.check_request(topic + " " + phrase)
     out = _out_dir(acc.id, "rosto")
     # enquadramento: corpo inteiro por omissão; no lip-sync, plano americano (a boca tem de se ver bem)
-    framing = framing or ("americano" if (kind == "video" and mode == "lipsync") else rosto.DEFAULT_FRAMING)
+    mode = default_face_mode(acc.id, mode)
+    framing = framing or ("americano" if (kind == "video" and mode in ("lipsync", "falar"))
+                          else rosto.DEFAULT_FRAMING)
     extra: dict = {"ai_generated": True, "fal": {}, "framing": framing}
     if kind == "video":
         extra["locucao"] = _voice_used(acc.narrator)            # a voz que fica no vídeo (ElevenLabs da conta)
@@ -1206,7 +1217,15 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
         print(f"Publicação #{post_id} criada (rascunho). Custo real: {cost:.4f} USD")
         return {"post_id": post_id, "cost": cost, "estimate": est}
     if kind == "video":
-        if mode == "lipsync":
+        if mode == "falar":
+            est = fal_video.estimate_talking(seconds, movimento)
+            print(f"Custo estimado: {est['usd_total']:.2f} USD («Eu a falar», {est['planos']} plano(s): "
+                  f"{', '.join(est['movimentos'])}, ~{est['segundos']} s)")
+            res = fal_video.talking_video(acc, topic, seconds, out, movimento=movimento, phrase=phrase,
+                                          framing=framing)
+            title, caption, tags = res.get("title") or topic[:80], res.get("caption") or "", res.get("hashtags") or []
+            extra["planos"] = [{"fala": p["fala"], "movimento": p["movimento"]} for p in res.get("planos", [])]
+        elif mode == "lipsync":
             if not phrase:
                 raise SystemExit("Indica a frase (--phrase) que o David diz para a câmara.")
             est = fal_video.estimate_lipsync(fal_video.estimate_words(phrase))
@@ -1260,7 +1279,8 @@ def cmd_rosto_criar(a):
     acc = account(a.account)
     with connect() as conn:
         create_face_post(conn, acc, a.kind, a.topic or "", seconds=a.seconds, slides=a.slides, phrase=a.phrase or "",
-                         schedule=a.schedule, explicit=a.explicit, mode=a.mode, framing=a.framing or "")
+                         schedule=a.schedule, explicit=a.explicit, mode=a.mode or "", framing=a.framing or "",
+                         movimento=getattr(a, "movimento", "misto") or "misto")
 
 
 # ------------------------------------------------------------------ parser
@@ -1374,7 +1394,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--account", required=True); s.add_argument("--kind", choices=["imagem", "carrossel", "video"], required=True)
     s.add_argument("--topic", default=""); s.add_argument("--seconds", type=int, default=10)
     s.add_argument("--slides", type=int, default=6); s.add_argument("--phrase", default="")
-    s.add_argument("--mode", choices=["narracao", "lipsync"], default="narracao"); s.add_argument("--schedule")
+    s.add_argument("--mode", choices=["falar", "narracao", "lipsync"], default="",
+                   help="falar = «Eu a falar» (por omissão nas contas pessoais); narracao; lipsync = uma frase")
+    s.add_argument("--movimento", choices=["misto", "parado", "a caminhar"], default="misto")
+    s.add_argument("--schedule")
     s.add_argument("--explicit", action="store_true", help="contas que não são pessoais do David (só se ele pedir)")
     s.add_argument("--framing", choices=["rosto", "meio", "americano", "corpo"], default="",
                    help="enquadramento (corpo inteiro por omissão; plano americano no lip-sync)")

@@ -271,9 +271,9 @@ def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = Fa
     return f"Tarefa #{job} criada: o carrossel de {slides} slides aparece em 'Para aprovar' dentro de 1–2 minutos."
 
 
-def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 10, slides: int = 6,
-                  modo: str = "narracao", frase: str = "", confirmado: bool = False,
-                  outra_conta_pedida: bool = False, enquadramento: str = "") -> str:
+def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, slides: int = 6,
+                  modo: str = "", frase: str = "", confirmado: bool = False,
+                  outra_conta_pedida: bool = False, enquadramento: str = "", movimento: str = "misto") -> str:
     """Lógica de criar_com_rosto (também usada por criar_carrossel)."""
     from ..media import fal, fal_video, rosto
     if conta not in accounts():
@@ -291,12 +291,21 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 10, sli
         rosto.check_request(f"{tema} {frase}")
     except rosto.RostoError as exc:
         return str(exc)
+    from ..cli import default_face_mode
+    modo = default_face_mode(conta, modo)
+    movimento = movimento if movimento in ("misto", "parado", "a caminhar") else "misto"
     if tipo == "video":
-        est = (fal_video.estimate_lipsync(fal_video.estimate_words(frase)) if modo == "lipsync"
-               else fal_video.estimate_narration(segundos))
+        if modo == "falar":
+            est = fal_video.estimate_talking(segundos, movimento)
+            desc = (f"«Eu a falar» de ~{est['segundos']} s: o David diz o guião todo para a câmara com a boca "
+                    f"sincronizada, {est['planos']} plano(s) ({', '.join(est['movimentos'])}), voz ElevenLabs")
+        elif modo == "lipsync":
+            est = fal_video.estimate_lipsync(fal_video.estimate_words(frase))
+            desc = f"vídeo lip-sync de ~{est['segundos']} s"
+        else:
+            est = fal_video.estimate_narration(segundos)
+            desc = f"vídeo de ~{segundos} s com narração ({est['clipes']} clipe(s) Kling sem som + voz ElevenLabs)"
         usd = est["usd_total"]
-        desc = (f"vídeo lip-sync de ~{est['segundos']} s" if modo == "lipsync" else
-                f"vídeo de ~{segundos} s com narração ({est['clipes']} clipe(s) Kling sem som + voz ElevenLabs)")
     elif tipo in ("imagem", "carrossel"):
         n = 1 if tipo == "imagem" else max(5, min(7, int(slides or 6)))
         usd, desc = rosto.image_estimate(n), (f"{n} imagem(ns) com o rosto")
@@ -313,19 +322,20 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 10, sli
     if tipo == "video" and modo == "lipsync" and not frase:
         return "Falta a frase que o David diz para a câmara."
     args = ["--account", conta, "--kind", tipo, "--topic", tema, "--seconds", str(segundos), "--slides", str(slides),
-            "--mode", "lipsync" if modo == "lipsync" else "narracao"]
+            "--mode", modo, "--movimento", movimento]
     args += (["--phrase", frase] if frase else []) + (["--explicit"] if outra_conta_pedida else [])
     if enquadramento in rosto.FRAMING:
-        args += ["--framing", "americano" if (modo == "lipsync" and enquadramento == "corpo") else enquadramento]
+        args += ["--framing", "americano" if (modo in ("lipsync", "falar") and enquadramento == "corpo")
+                 else enquadramento]
     job = jobs.enqueue("rosto-criar", args, f"{tipo.capitalize()} com o rosto: {(tema or frase)[:50]}", user_id=_me().id)
     return f"Tarefa #{job} criada (custo estimado {usd:.2f} USD): aparece em 'Para aprovar' com o custo real."
 
 
 
 @beta_tool
-def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 10, slides: int = 6,
-                    modo: str = "narracao", frase: str = "", confirmado: bool = False,
-                    outra_conta_pedida: bool = False, enquadramento: str = "") -> str:
+def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 20, slides: int = 6,
+                    modo: str = "", frase: str = "", confirmado: bool = False,
+                    outra_conta_pedida: bool = False, enquadramento: str = "", movimento: str = "misto") -> str:
     """Imagem, carrossel ou vídeo com o ROSTO do David gerado no fal.ai (pago). Primeiro chama SEM confirmado para
     obter o custo estimado e mostra-o ao David; só com «sim» chama com confirmado=true.
 
@@ -333,17 +343,20 @@ def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 10, s
         conta: id da conta (por omissão só as pessoais do David: ig/fb/tt/li_davidcarreto e fb_davidpagina).
         tipo: imagem | carrossel | video.
         tema: tema/cenário (ex.: «eu na oficina a falar de risco»).
-        segundos: duração do vídeo em modo narração.
+        segundos: duração do vídeo (ex.: 20).
         slides: slides do carrossel (5 a 7).
-        modo: narracao (voz ElevenLabs por cima das cenas, por omissão) | lipsync (o David a falar para a câmara, até 15 s).
-        frase: no lip-sync, a frase curta em português que o David diz.
+        modo: falar («Eu a falar»: o David diz o guião todo para a câmara com a boca sincronizada; POR OMISSÃO nas
+            contas pessoais e sempre que o pedido é um vídeo do David na primeira pessoa) | narracao (voz por cima
+            das cenas, só se o David pedir) | lipsync (uma frase curta, até 15 s).
+        frase: opcional; o texto exato que o David quer dizer (vazio = a IA escreve o guião a partir do tema).
         confirmado: true só depois de o David aceitar o custo.
         outra_conta_pedida: true só se o David pediu explicitamente uma conta que não é pessoal.
-        enquadramento: corpo (corpo inteiro, por omissão) | americano (dos joelhos para cima; por omissão no
-            lip-sync) | meio (meio corpo) | rosto. No lip-sync o corpo inteiro passa a plano americano.
+        enquadramento: corpo | americano (por omissão a falar) | meio | rosto. A falar, corpo passa a americano.
+        movimento: no modo falar: misto (planos parado e a caminhar alternados, por omissão) | parado | a caminhar.
     """
     return rosto_request(conta, tipo, tema, segundos, slides, modo, frase, confirmado, outra_conta_pedida,
-                         enquadramento)
+                         enquadramento, movimento)
+
 
 @beta_tool
 def listar_videos_gravados(dias: int = 30) -> str:
@@ -409,7 +422,11 @@ O que fazes e quanto custa (aproximado):
 - Imagens, carrosséis (5–7 slides) e vídeos com o David gerado por IA no fal.ai, do rosto ao CORPO INTEIRO
   (corpo inteiro por omissão; no lip-sync, plano americano, dos joelhos para cima; precisa do modelo treinado em
   «🧑 O meu rosto», com pelo menos 5 fotos de corpo inteiro para o corpo e a roupa saírem parecidos): imagem ~0,04–0,08 USD cada; vídeo com narração ~1,2 USD por 10 s (clipes Kling SEM som +
-  voz ElevenLabs por cima); o David a falar para a câmara (lip-sync, até 15 s) ~1,2 USD por 10 s. Mostra SEMPRE o
+  voz ElevenLabs por cima); «EU A FALAR» (modo por omissão nas contas pessoais): o David diz o guião todo para a
+  câmara com a boca sincronizada, em planos até 15 s (parado: lip-sync a partir da imagem; a caminhar: clipe Kling
+  sem som + lip-sync vídeo-para-vídeo), ~3,3 USD por 20 s com 2 planos (um parado, um a caminhar). Quando o pedido
+  é um vídeo do David na primeira pessoa («eu a dizer…», «vídeo meu a falar de…», «fala tu sobre…»), propõe
+  «Eu a falar» (criar_com_rosto modo=falar) com o custo; narração só se ele pedir. Mostra SEMPRE o
   custo estimado antes e só gera com confirmação (criar_com_rosto). Teto mensal do fal.ai no ⚙ (60 USD por omissão).
 - Carrosséis de texto com a identidade visual da conta: só a IA de texto (cêntimos). criar_carrossel.
 - Planos semanais ou de 4–5 semanas (vídeos, imagens e carrosséis), legendas, análise de métricas (top por

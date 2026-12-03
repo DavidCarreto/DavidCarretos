@@ -670,3 +670,43 @@ slides: exatamente {n} item(s), por ordem.
   perigosa); cenários possíveis: oficina, escritório, palco, reunião vazia, rua calma, dentro de um carro parado.
 caption (inclui no fim a linha «Conteúdo gerado com IA»), hashtags e cover_text (máx. 5 palavras)."""
     return guard_numbers(_ask(prompt, FACE_PLAN_SCHEMA, effort="high"))
+
+
+TALK_SCHEMA = _obj({
+    "title": STR, "caption": STR, "hashtags": STRS, "cover_text": STR,
+    "planos": {"type": "array", "items": _obj({"fala": STR, "cena": STR,
+                                               "movimento": {"type": "string", "enum": ["parado", "a caminhar"]}})},
+})
+TALK_WPS = 2.6 * 1.1          # palavras por segundo da voz do David (velocidade 1,1 aprovada)
+
+
+def talking_script(acc: Account, topic: str, movements: list[str], seconds: int) -> dict:
+    """Guião de um vídeo «Eu a falar»: o David diz tudo para a câmara, em planos (cada um ≤ 15 s com lip-sync).
+    movements: um por plano, «parado» ou «a caminhar» (a caminhar: falas mais curtas, ≤ 9 s)."""
+    n = len(movements)
+    total = max(6, round((seconds - 0.8 * n) * TALK_WPS))
+    lines = []
+    for i, m in enumerate(movements, 1):
+        cap = 9 if m == "a caminhar" else 13
+        lines.append(f"  {i}. movimento «{m}»: fala com ~{round(total / n)} palavras (máx. {round(cap * TALK_WPS)})")
+    prompt = f"""{_account_line(acc)}
+Escreve o guião de um vídeo vertical de ~{seconds} s em que o PRÓPRIO DAVID fala para a câmara, na primeira
+pessoa (é a boca dele a dizer as palavras, com a voz dele). Tema: {topic}
+
+planos: exatamente {n}, por esta ordem:
+{chr(10).join(lines)}
+- fala: o que o David diz nesse plano, em português de Portugal, frases curtas e naturais para dizer em voz alta,
+  sem emojis, sem hashtags. Plano 1 abre com um gancho forte; o último fecha com uma ideia marcante ou chamada à ação.
+  No total ~{total} palavras. Só factos da base de conhecimento; experiências pessoais só se estiverem nos factos.
+- cena: descrição EM INGLÊS do cenário e da pose do David nesse plano (ele olha para a câmara e fala), coerente
+  com o movimento («a caminhar»: walking slowly through the place towards the camera). O David é a ÚNICA pessoa;
+  nada de outras pessoas, celebridades, logótipos ou marcas; carros sempre parados. Cenários: oficina, escritório,
+  palco, rua calma.
+- movimento: igual ao pedido acima.
+caption (sem a linha da IA; é acrescentada depois), hashtags e cover_text (máx. 5 palavras)."""
+    data = guard_numbers(_ask(prompt, TALK_SCHEMA, effort="high"))
+    planos = (data.get("planos") or [])[:n]
+    for i, p in enumerate(planos):
+        p["movimento"] = movements[i] if i < len(movements) else p.get("movimento", "parado")
+    data["planos"] = planos
+    return data

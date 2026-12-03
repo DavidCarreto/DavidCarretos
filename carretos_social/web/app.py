@@ -1397,12 +1397,13 @@ def _rosto_ctx():
                      "estimate": (ex.get("fal") or {}).get("estimate"), "media": mids[0] if mids else None,
                      "created_at": r["created_at"]})
     last_a = next((m for m in made if m["mode"] == "narracao"), None)
-    last_b = next((m for m in made if m["mode"] == "lipsync"), None)
+    last_b = next((m for m in made if m["mode"] in ("falar", "lipsync")), None)
     return {"st": st, "photos": [p.name for p in rosto.photos()], "min": rosto.MIN_PHOTOS, "max": rosto.MAX_PHOTOS,
             "body": [p.name for p in rosto.body_photos()], "min_body": rosto.MIN_BODY_PHOTOS,
             "framings": {k: v[0] for k, v in rosto.FRAMING.items()},
             "train_cost": rosto.train_cost(), "test_cost": rosto.image_estimate(len(rosto.TEST_SCENES), 1024, 1280),
             "est_a": fal_video.estimate_narration(10), "est_b": fal_video.estimate_lipsync(10),
+            "est_falar": fal_video.estimate_talking(20), "est_falar_parado": fal_video.estimate_talking(20, "parado"),
             "est_img": rosto.image_estimate(1), "est_car": rosto.image_estimate(6), "fal": fal.status(),
             "personal": rosto.PERSONAL, "made": made, "last_a": last_a, "last_b": last_b,
             "scenes": [lbl for lbl, _ in rosto.TEST_SCENES]}
@@ -1487,8 +1488,8 @@ def rosto_test(request: Request):
 
 @app.post("/rosto/criar")
 def rosto_create(request: Request, conta: str = Form(...), tipo: str = Form(...), tema: str = Form(""),
-                 segundos: int = Form(10), slides: int = Form(6), frase: str = Form(""), modo: str = Form("narracao"),
-                 outra_conta: str = Form(""), enquadramento: str = Form("")):
+                 segundos: int = Form(20), slides: int = Form(6), frase: str = Form(""), modo: str = Form(""),
+                 outra_conta: str = Form(""), enquadramento: str = Form(""), movimento: str = Form("misto")):
     from urllib.parse import quote
     from ..media import fal, fal_video, rosto
     me = request.state.user
@@ -1499,8 +1500,12 @@ def rosto_create(request: Request, conta: str = Form(...), tipo: str = Form(...)
         return RedirectResponse(f"/rosto?erro={quote('Essa conta não é pessoal do David: marca «noutra conta, a meu pedido».')}", 303)
     try:
         rosto.check_request(tema + " " + frase)
+        from ..cli import default_face_mode
+        modo = default_face_mode(conta, modo)
+        movimento = movimento if movimento in ("misto", "parado", "a caminhar") else "misto"
         if tipo == "video":
-            est = (fal_video.estimate_lipsync(fal_video.estimate_words(frase)) if modo == "lipsync"
+            est = (fal_video.estimate_talking(segundos, movimento) if modo == "falar" else
+                   fal_video.estimate_lipsync(fal_video.estimate_words(frase)) if modo == "lipsync"
                    else fal_video.estimate_narration(segundos))["usd_total"]
         else:
             est = rosto.image_estimate(1 if tipo == "imagem" else max(5, min(7, slides)))
@@ -1508,7 +1513,8 @@ def rosto_create(request: Request, conta: str = Form(...), tipo: str = Form(...)
     except (fal.FalError, rosto.RostoError) as exc:
         return RedirectResponse(f"/rosto?erro={quote(str(exc))}", 303)
     args = ["--account", conta, "--kind", tipo, "--topic", tema, "--seconds", str(segundos), "--slides", str(slides),
-            "--mode", modo] + (["--phrase", frase] if frase else []) + (["--explicit"] if explicit else [])
+            "--mode", modo, "--movimento", movimento] + (["--phrase", frase] if frase else []) + (
+                ["--explicit"] if explicit else [])
     if enquadramento in rosto.FRAMING:
         args += ["--framing", enquadramento]
     label = {"imagem": "Imagem", "carrossel": "Carrossel", "video": "Vídeo"}.get(tipo, tipo)

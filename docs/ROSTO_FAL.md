@@ -55,3 +55,17 @@ página «🧑 O meu rosto» (`/rosto`); comandos `rosto-treinar`, `rosto-testar
   ao lado»; o Kling recebe câmara fixa, sem zoom, sem andar para a câmara, e negativo «pés cortados».
 - (afinação) **Duração pedida (±2 s)**: o guião pede o n.º de palavras certo para a duração e é refeito uma vez se
   ficar curto/longo; se a voz ainda ficar curta, as cenas ganham pausas (até 1,5 s cada).
+
+## «Eu a falar» (decisão do David, 03/12/2026)
+- Nas contas pessoais, o modo por omissão dos vídeos com o rosto é **«Eu a falar»**: o David diz o guião todo para
+  a câmara, com a boca sincronizada com a voz ElevenLabs da conta. «Narração» fica como opção.
+- O guião (IA, ou o texto do David no campo «o que digo») é dividido em **planos até 15 s**: parado ≤ 13 s de fala,
+  a caminhar ≤ 9 s; cada fala leva 0,3 s de respiração antes e 0,5 s de pausa depois.
+- **Parado**: imagem com o rosto (plano americano) → Kling AI Avatar v2 pro com o áudio (lip-sync a partir da imagem).
+- **A caminhar**: imagem → clipe Kling image-to-video sem som → **lip-sync vídeo-para-vídeo** `fal-ai/sync-lipsync/v2/pro`
+  (sync.so lipsync-2-pro, funciona em qualquer língua, incl. português; 5 USD/min; se não existir na conta usa o
+  `v2`, 3 USD/min). Pode mudar-se com `FAL_MODELO_LIPSYNC_VIDEO`.
+- Os planos são juntos num só vídeo 1080×1920, com o áudio ElevenLabs original (nunca o dos modelos), legendas no
+  topo e música baixa. Custo estimado antes (página e Assistente) e custo real por plano na publicação.
+- Movimento: misto (parado / a caminhar alternados, por omissão), sempre parado, ou sempre a caminhar.
+- O Assistente propõe «Eu a falar» quando o pedido é um vídeo do David na primeira pessoa.

@@ -50,30 +50,35 @@ Para os vídeos de corpo inteiro, junta pelo menos {{ min_body }} fotos de corpo
 <label>Conta</label><select name="conta">{% for a in contas %}<option value="{{ a.id }}" {{ 'selected' if a.id == 'ig_davidcarreto' }}>{{ a.name }}{{ '' if a.id in personal else ' (não pessoal)' }}</option>{% endfor %}</select>
 <label><input type="checkbox" name="outra_conta" value="sim"> Noutra conta que não é pessoal, a meu pedido</label>
 <label>O quê</label><select name="tipo" id="rtipo">
- <option value="video">Vídeo (narração, ~{{ '%.2f'|format(est_a.usd_total) }} USD por 10 s)</option>
+ <option value="video">Vídeo (eu a falar, ~{{ '%.2f'|format(est_falar.usd_total) }} USD por 20 s com 2 planos)</option>
  <option value="carrossel">Carrossel de 5–7 slides (~{{ '%.2f'|format(est_car) }} USD por 6)</option>
  <option value="imagem">Imagem única (~{{ '%.2f'|format(est_img) }} USD)</option></select>
-<label>Vídeo · modo</label><select name="modo"><option value="narracao">(a) Narração por cima das cenas</option>
- <option value="lipsync">(b) Eu a falar para a câmara (lip-sync, até 15 s, ~{{ '%.2f'|format(est_b.usd_total) }} USD por 10 s)</option></select>
-<label>Enquadramento</label><select name="enquadramento"><option value="">Automático (corpo inteiro; plano americano no lip-sync)</option>
+<label>Vídeo · modo</label><select name="modo">
+ <option value="falar" selected>(a) Eu a falar para a câmara: o guião todo dito por mim, boca sincronizada (lip-sync, planos até 15 s)</option>
+ <option value="narracao">(b) Narração por cima das cenas (~{{ '%.2f'|format(est_a.usd_total) }} USD por 10 s)</option></select>
+<label>Eu a falar · movimento</label><select name="movimento">
+ <option value="misto">Misto: um plano parado, um a caminhar, … (~{{ '%.2f'|format(est_falar.usd_total) }} USD por 20 s)</option>
+ <option value="parado">Sempre parado, a falar para a câmara (~{{ '%.2f'|format(est_falar_parado.usd_total) }} USD por 20 s)</option>
+ <option value="a caminhar">Sempre a caminhar (mais caro: clipe Kling + lip-sync vídeo-para-vídeo)</option></select>
+<label>Enquadramento</label><select name="enquadramento"><option value="">Automático (plano americano a falar; corpo inteiro na narração)</option>
  {% for k, lbl in framings.items() %}<option value="{{ k }}">{{ lbl }}</option>{% endfor %}</select>
-<p class="muted" style="font-size:11px;margin:0">No lip-sync (tu a falar para a câmara), o corpo inteiro passa a plano americano: de longe a boca fica pequena e a sincronização nota-se menos.</p>
+<p class="muted" style="font-size:11px;margin:0">A falar, o corpo inteiro passa a plano americano: de longe a boca fica pequena e a sincronização nota-se menos. Planos a caminhar: o Kling gera o movimento (sem som) e o lip-sync vídeo-para-vídeo (sync.so lipsync-2-pro) põe a boca a acompanhar a tua voz ElevenLabs.</p>
 <label>Tema / cenário</label><input name="tema" placeholder="ex.: risco no negócio, eu na oficina">
-<label>Vídeo · segundos (narração)</label><input name="segundos" type="number" min="5" max="60" value="10">
+<label>Vídeo · segundos</label><input name="segundos" type="number" min="5" max="60" value="20">
 <label>Carrossel · slides</label><input name="slides" type="number" min="5" max="7" value="6">
-<label>Lip-sync · frase que digo (português)</label><input name="frase" placeholder="ex.: Arriscar é parte do caminho.">
+<label>Eu a falar · o que digo (opcional; vazio = guião da IA a partir do tema)</label><input name="frase" placeholder="ex.: Arriscar é parte do caminho. Quem não arrisca não cresce.">
 <button class="btn gold" {{ 'disabled' if not st.lora_url or fal.blocked }}>✦ Criar rascunho</button>
 </form>
 </div>
 
-{% if last_a or last_b %}<div class="card" style="margin-bottom:12px"><b>Vídeo A (narração) e vídeo B (lip-sync), lado a lado</b>
+{% if last_a or last_b %}<div class="card" style="margin-bottom:12px"><b>Vídeo A (narração) e vídeo B (eu a falar), lado a lado</b>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:8px">
-{% for lbl, v in [('A · narração', last_a), ('B · lip-sync', last_b)] %}<div>{% if v %}<p style="margin:0 0 4px"><b>{{ lbl }}</b> · <a class="gold" href="/post/{{ v.id }}">#{{ v.id }}</a> · custo {{ '%.2f'|format(v.cost or 0) }} USD (estimado {{ '%.2f'|format(v.estimate or 0) }})</p>
+{% for lbl, v in [('A · narração', last_a), ('B · eu a falar', last_b)] %}<div>{% if v %}<p style="margin:0 0 4px"><b>{{ lbl }}</b> · <a class="gold" href="/post/{{ v.id }}">#{{ v.id }}</a> · custo {{ '%.2f'|format(v.cost or 0) }} USD (estimado {{ '%.2f'|format(v.estimate or 0) }})</p>
 {% if v.media %}<video src="/media/{{ v.media }}" controls playsinline preload="metadata" style="width:100%;aspect-ratio:9/16;background:#000"></video>{% endif %}{% else %}<p class="muted">{{ lbl }}: ainda não criado.</p>{% endif %}</div>{% endfor %}
 </div></div>{% endif %}
 
 {% if made %}<div class="card"><b>Criados com o rosto</b>
 <table class="perm" style="font-size:12px;margin-top:6px"><tr><th style="text-align:left">Publicação</th><th>Conta</th><th>Estado</th><th>Estimado</th><th>Real (USD)</th></tr>
-{% for m in made %}<tr><td style="text-align:left"><a class="gold" href="/post/{{ m.id }}">#{{ m.id }}</a> {{ (m.title or '')[:50] }}{% if m.mode %} <span class="muted">({{ 'lip-sync' if m.mode == 'lipsync' else 'narração' }})</span>{% endif %}</td>
+{% for m in made %}<tr><td style="text-align:left"><a class="gold" href="/post/{{ m.id }}">#{{ m.id }}</a> {{ (m.title or '')[:50] }}{% if m.mode %} <span class="muted">({{ 'eu a falar' if m.mode == 'falar' else 'lip-sync' if m.mode == 'lipsync' else 'narração' }})</span>{% endif %}</td>
 <td>{{ m.account_id }}</td><td>{{ m.status }}</td><td>{{ '%.2f'|format(m.estimate or 0) }}</td><td>{{ '%.4f'|format(m.cost or 0) }}</td></tr>{% endfor %}</table></div>{% endif %}
 {% endblock %}
