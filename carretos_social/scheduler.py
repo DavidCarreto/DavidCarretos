@@ -79,8 +79,12 @@ def publish_post(conn, post_id: int, dry_run: bool = False) -> str:
     cover = media_paths(conn, [row["cover_id"]])[0] if row["cover_id"] else None
     from . import linkcard
     card = linkcard.for_post(row, acc.platform)
+    try:
+        _ai = bool(json.loads(row["script"] or "{}").get("ai_generated"))
+    except (ValueError, AttributeError):
+        _ai = False
     req = PublishRequest(account=acc, format=row["format"], caption=caption_with_tags(row), media=media,
-                         cover=cover, title=row["title"] or "")
+                         cover=cover, title=row["title"] or "", ai_generated=_ai)
     if dry_run:
         return f"#{post_id} [simulação] {acc.name}: {row['format']} com {len(media)} ficheiro(s)"
     if not dry_run:

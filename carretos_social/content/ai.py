@@ -525,3 +525,27 @@ preços nem promessas que não estejam na legenda original ou nos FACTOS CONFIRM
 \"\"\"{caption[:3000]}\"\"\"
 caption: a legenda adaptada."""
     return (_ask(prompt, schema, max_tokens=1500, effort="low") or {}).get("caption", "").strip()
+
+
+FACE_PLAN_SCHEMA = _obj({
+    "title": STR, "caption": STR, "hashtags": STRS, "cover_text": STR,
+    "slides": {"type": "array", "items": _obj({"texto": STR, "cena": STR})},
+})
+
+
+def face_post_plan(acc: Account, topic: str, kind: str = "carrossel", n: int = 6) -> dict:
+    """Texto e cenas de uma imagem/carrossel com o rosto do David (fal.ai). kind: imagem | carrossel."""
+    n = 1 if kind == "imagem" else max(5, min(7, n))
+    prompt = f"""{_account_line(acc)}
+Cria {'uma imagem' if n == 1 else f'um carrossel de {n} slides'} para esta conta, com fotos geradas por IA do
+próprio David (o rosto dele) em cenários reais. Tema: {topic}
+
+slides: exatamente {n} item(s), por ordem.
+- texto: frase no ecrã em português de Portugal (slide 1 = gancho, máx. 9 palavras; restantes máx. 18 palavras;
+  {'último = conclusão ou chamada à ação; ' if n > 1 else ''}sem emojis). Só factos da base de conhecimento.
+- cena: descrição EM INGLÊS da foto do David nesse slide (cenário, pose, roupa, luz), coerente com o texto.
+  Regras obrigatórias da cena: o David é a ÚNICA pessoa; nada de outras pessoas reais nem celebridades; nada de
+  logótipos ou marcas visíveis; carros SEMPRE parados ou estacionados (nunca velocidade, corridas ou condução
+  perigosa); cenários possíveis: oficina, escritório, palco, reunião vazia, rua calma, dentro de um carro parado.
+caption (inclui no fim a linha «Conteúdo gerado com IA»), hashtags e cover_text (máx. 5 palavras)."""
+    return _ask(prompt, FACE_PLAN_SCHEMA, effort="high")

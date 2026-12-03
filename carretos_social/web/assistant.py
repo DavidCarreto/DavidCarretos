@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import anthropic
 from anthropic import beta_tool
@@ -163,23 +164,27 @@ def criar_video(conta: str, tema: str, segundos: int = 35, data_hora: str = "") 
 
 
 @beta_tool
-def planear_semana(inicio: str = "", contas: str = "") -> str:
-    """Cria a agenda de uma semana (slots) e põe a IA a escrever os conteúdos.
+def planear_semana(inicio: str = "", contas: str = "", semanas: int = 1) -> str:
+    """Cria a agenda de 1 a 5 semanas (slots com vídeos, imagens e carrosséis, conforme a estratégia de cada
+    conta) e põe a IA a escrever os conteúdos. Para «um plano de 30 dias» usa semanas=4 (ou 5).
 
     Args:
         inicio: data AAAA-MM-DD (padrão: amanhã).
         contas: ids separados por vírgula, ou vazio para todas.
+        semanas: quantas semanas de uma vez (1 a 5).
     """
-    args = ["--days", "7"] + (["--start", inicio] if inicio else [])
+    semanas = max(1, min(5, int(semanas or 1)))
+    args = ["--days", str(7 * semanas)] + (["--start", inicio] if inicio else [])
     me = _me()
     acc = [c.strip() for c in contas.split(",") if c.strip()] or me.creatable_accounts
     acc = [a for a in acc if me.can_create(a)]
     if not acc:
         return "Não tens contas onde possas criar."
     args += ["--accounts", *acc]
-    j1 = jobs.enqueue("plan", args, "Planear semana", user_id=me.id)
-    j2 = jobs.enqueue("generate", ["--accounts", *acc], "Escrever conteúdos da semana", user_id=me.id)
-    return f"Tarefas #{j1} (agenda) e #{j2} (conteúdos) criadas."
+    j1 = jobs.enqueue("plan", args, f"Planear {semanas} semana(s)", user_id=me.id)
+    j2 = jobs.enqueue("generate", ["--accounts", *acc], f"Escrever conteúdos ({semanas} semana(s))", user_id=me.id)
+    return (f"Tarefas #{j1} (agenda de {semanas} semana(s)) e #{j2} (conteúdos) criadas. Os vídeos/imagens de cada "
+            f"publicação planeada criam-se depois com o piloto automático ou um a um.")
 
 
 @beta_tool
@@ -203,25 +208,240 @@ def estado_tarefas() -> str:
         return json.dumps([dict(r) for r in rows], ensure_ascii=False)
 
 
+@beta_tool
+def analisar_conta(conta: str, dias: int = 90) -> str:
+    """Analisa uma conta: top 10 por visualizações (90 dias) e top por envolvimento, melhores horas e formatos.
+    Usa os dois tops para propor ideias.
+
+    Args:
+        conta: id da conta (ex.: ig_davidcarreto).
+        dias: período em dias (90 por omissão).
+    """
+    from ..analytics.analyzer import engagement, summary
+    if conta not in accounts():
+        return f"Conta desconhecida. Opções: {', '.join(_me().visible_accounts)}"
+    if (err := _deny(conta)):
+        return err
+    cutoff = (datetime.now() - timedelta(days=dias)).isoformat()
+    with connect() as conn:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT remote_id, published_at, format, caption, views, reach, likes, comments, shares, saves FROM metrics "
+            "WHERE account_id=? AND published_at >= ?", (conta, cutoff[:10]))]
+        resumo = summary(conn, conta, dias)
+    def item(r):
+        return {"data": (r["published_at"] or "")[:10], "formato": r["format"], "texto": (r["caption"] or "")[:120],
+                "visualizacoes": r["views"], "gostos": r["likes"], "comentarios": r["comments"],
+                "partilhas": r["shares"], "envolvimento_pct": round(engagement(r) * 100, 2)}
+    top_views = sorted(rows, key=lambda r: r["views"] or 0, reverse=True)[:10]
+    top_eng = sorted([r for r in rows if (r["views"] or r["reach"])], key=engagement, reverse=True)[:10]
+    return json.dumps({"conta": conta, "dias": dias, "publicacoes": len(rows),
+                       "top10_visualizacoes": [item(r) for r in top_views],
+                       "top10_envolvimento": [item(r) for r in top_eng],
+                       "melhores_horas": resumo.get("best_times"), "melhores_dias": resumo.get("best_weekdays"),
+                       "envolvimento_por_formato": resumo.get("engagement_by_format_pct")}, ensure_ascii=False)
+
+
+@beta_tool
+def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = False, confirmado: bool = False) -> str:
+    """Cria um carrossel de 5–7 slides em rascunho. Sem rosto: slides de texto com a identidade visual da conta
+    (sem custo do fal.ai). Com rosto: fotos geradas do David (fal.ai, custo por imagem): só depois de mostrares o
+    custo e o David confirmar (confirmado=true).
+
+    Args:
+        conta: id da conta.
+        tema: tema do carrossel.
+        slides: número de slides (5 a 7).
+        com_rosto: true para fotos do David geradas por IA (fal.ai).
+        confirmado: true só depois de o David aceitar o custo estimado.
+    """
+    if conta not in accounts():
+        return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
+    if (err := _deny(conta, "criar")):
+        return err
+    slides = max(5, min(7, int(slides or 6)))
+    if com_rosto:
+        return rosto_request(conta, "carrossel", tema, slides=slides, confirmado=confirmado)
+    job = jobs.enqueue("carrossel-tema", ["--account", conta, "--topic", tema, "--slides", str(slides)],
+                       f"Carrossel: {tema[:60]}", user_id=_me().id)
+    return f"Tarefa #{job} criada: o carrossel de {slides} slides aparece em 'Para aprovar' dentro de 1–2 minutos."
+
+
+def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 10, slides: int = 6,
+                  modo: str = "narracao", frase: str = "", confirmado: bool = False,
+                  outra_conta_pedida: bool = False) -> str:
+    """Lógica de criar_com_rosto (também usada por criar_carrossel)."""
+    from ..media import fal, fal_video, rosto
+    if conta not in accounts():
+        return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
+    if (err := _deny(conta, "criar")):
+        return err
+    if not rosto.allowed_account(conta, outra_conta_pedida):
+        return (f"{conta} não é uma conta pessoal do David: só gero com o rosto dele lá se ele pedir explicitamente "
+                f"(nesse caso repete com outra_conta_pedida=true).")
+    if not fal.configured():
+        return "O fal.ai ainda não está ligado (falta a chave em ⚙ Configurar)."
+    if not rosto.ready():
+        return "O rosto do David ainda não está treinado: abre «🧑 O meu rosto», carrega 15–25 fotos e treina."
+    try:
+        rosto.check_request(f"{tema} {frase}")
+    except rosto.RostoError as exc:
+        return str(exc)
+    if tipo == "video":
+        est = (fal_video.estimate_lipsync(fal_video.estimate_words(frase)) if modo == "lipsync"
+               else fal_video.estimate_narration(segundos))
+        usd = est["usd_total"]
+        desc = (f"vídeo lip-sync de ~{est['segundos']} s" if modo == "lipsync" else
+                f"vídeo de ~{segundos} s com narração ({est['clipes']} clipe(s) Kling sem som + voz ElevenLabs)")
+    elif tipo in ("imagem", "carrossel"):
+        n = 1 if tipo == "imagem" else max(5, min(7, int(slides or 6)))
+        usd, desc = rosto.image_estimate(n), (f"{n} imagem(ns) com o rosto")
+    else:
+        return "tipo tem de ser imagem, carrossel ou video"
+    try:
+        fal.check_budget(usd)
+    except fal.FalError as exc:
+        return str(exc)
+    if not confirmado:
+        st = fal.status()
+        return (f"Custo estimado: {usd:.2f} USD ({desc}). Gasto do fal.ai este mês: {st['spent']:.2f} de "
+                f"{st['cap']:.0f} USD. Pergunta ao David se confirma; se sim, chama outra vez com confirmado=true.")
+    if tipo == "video" and modo == "lipsync" and not frase:
+        return "Falta a frase que o David diz para a câmara."
+    args = ["--account", conta, "--kind", tipo, "--topic", tema, "--seconds", str(segundos), "--slides", str(slides),
+            "--mode", "lipsync" if modo == "lipsync" else "narracao"]
+    args += (["--phrase", frase] if frase else []) + (["--explicit"] if outra_conta_pedida else [])
+    job = jobs.enqueue("rosto-criar", args, f"{tipo.capitalize()} com o rosto: {(tema or frase)[:50]}", user_id=_me().id)
+    return f"Tarefa #{job} criada (custo estimado {usd:.2f} USD): aparece em 'Para aprovar' com o custo real."
+
+
+
+@beta_tool
+def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 10, slides: int = 6,
+                    modo: str = "narracao", frase: str = "", confirmado: bool = False,
+                    outra_conta_pedida: bool = False) -> str:
+    """Imagem, carrossel ou vídeo com o ROSTO do David gerado no fal.ai (pago). Primeiro chama SEM confirmado para
+    obter o custo estimado e mostra-o ao David; só com «sim» chama com confirmado=true.
+
+    Args:
+        conta: id da conta (por omissão só as pessoais do David: ig/fb/tt/li_davidcarreto e fb_davidpagina).
+        tipo: imagem | carrossel | video.
+        tema: tema/cenário (ex.: «eu na oficina a falar de risco»).
+        segundos: duração do vídeo em modo narração.
+        slides: slides do carrossel (5 a 7).
+        modo: narracao (voz ElevenLabs por cima das cenas, por omissão) | lipsync (o David a falar para a câmara, até 15 s).
+        frase: no lip-sync, a frase curta em português que o David diz.
+        confirmado: true só depois de o David aceitar o custo.
+        outra_conta_pedida: true só se o David pediu explicitamente uma conta que não é pessoal.
+    """
+    return rosto_request(conta, tipo, tema, segundos, slides, modo, frase, confirmado, outra_conta_pedida)
+
+@beta_tool
+def listar_videos_gravados(dias: int = 30) -> str:
+    """Lista os vídeos gravados pelo David carregados no Studio (Criar → editar/montagem), para montar como
+    Reel/Short/TikTok com o som original.
+
+    Args:
+        dias: carregados nos últimos N dias.
+    """
+    from ..config import DATA_DIR
+    limit = datetime.now().timestamp() - dias * 86400
+    files = [f for f in (DATA_DIR / "uploads").glob("*/*") if f.suffix.lower() in (".mp4", ".mov", ".m4v", ".webm")
+             and f.stat().st_mtime >= limit] if (DATA_DIR / "uploads").exists() else []
+    files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+    return json.dumps([{"ficheiro": f"{f.parent.name}/{f.name}",
+                        "carregado": datetime.fromtimestamp(f.stat().st_mtime).strftime("%d/%m %H:%M")}
+                       for f in files[:20]], ensure_ascii=False)
+
+
+@beta_tool
+def editar_video_gravado(conta: str, ficheiro: str, segundos: int = 45) -> str:
+    """Monta um vídeo gravado pelo David como Reel/Short/TikTok: mantém o SOM ORIGINAL (a voz real dele, sem
+    locução por cima), legendas automáticas em português e corta o início/fim mortos e as pausas.
+
+    Args:
+        conta: id da conta.
+        ficheiro: o ficheiro como aparece em listar_videos_gravados (pasta/nome.mp4).
+        segundos: duração máxima aproximada.
+    """
+    from ..config import DATA_DIR
+    if conta not in accounts():
+        return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
+    if (err := _deny(conta, "criar")):
+        return err
+    parts = [p for p in ficheiro.replace("\\", "/").split("/") if p and p not in (".", "..")][-2:]
+    path = DATA_DIR / "uploads" / "/".join(parts)
+    if len(parts) != 2 or not path.is_file():
+        return "Não encontrei esse vídeo (usa listar_videos_gravados; carrega-o em Criar → «Editar o meu vídeo»)."
+    job = jobs.enqueue("edit-video", [str(path), "--account", conta, "--seconds", str(segundos)],
+                       f"Montar vídeo gravado: {parts[1][:40]}", user_id=_me().id)
+    return f"Tarefa #{job} criada: o vídeo montado (som original + legendas) aparece em 'Para aprovar'."
+
+
 TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, aprovar, rejeitar, criar_video,
-         planear_semana, relatorio, estado_tarefas]
+         planear_semana, relatorio, estado_tarefas, analisar_conta, criar_carrossel, criar_com_rosto,
+         listar_videos_gravados, editar_video_gravado]
+
+WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
+
+STUDIO = """O QUE É O CARRETOS STUDIO (sabes isto sempre; nunca digas «não sei para que fui criado»):
+É o sistema de redes sociais do David Carreto e do Carretos Group: análise, criação, edição e publicação de
+conteúdos em 15 contas (Instagram, Facebook, TikTok, LinkedIn e YouTube; ver a lista abaixo). Tudo o que crias fica
+como RASCUNHO em «Para aprovar»: nada sai sem aprovação.
+O que fazes e quanto custa (aproximado):
+- Vídeos com fotos e vídeos reais do David + narração com a VOZ CLONADA do David na ElevenLabs (a voz definida para
+  a conta em Contas; ex.: «David Carreto (ElevenLabs)») + legendas e música: custo só dos caracteres da ElevenLabs
+  (incluídos no plano) e da IA de texto (cêntimos). Ferramenta criar_video.
+- Vídeos gravados pelo David: som original (voz real, sem locução por cima), legendas automáticas em português,
+  cortes do início/fim mortos, formato Reel/Short/TikTok: sem custo externo. Ferramenta editar_video_gravado.
+- Imagens, carrosséis (5–7 slides) e vídeos com o ROSTO do David gerado por IA no fal.ai (precisa do rosto treinado
+  em «🧑 O meu rosto»): imagem ~0,04–0,08 USD cada; vídeo com narração ~1,2 USD por 10 s (clipes Kling SEM som +
+  voz ElevenLabs por cima); o David a falar para a câmara (lip-sync, até 15 s) ~1,2 USD por 10 s. Mostra SEMPRE o
+  custo estimado antes e só gera com confirmação (criar_com_rosto). Teto mensal do fal.ai no ⚙ (60 USD por omissão).
+- Carrosséis de texto com a identidade visual da conta: só a IA de texto (cêntimos). criar_carrossel.
+- Planos semanais ou de 4–5 semanas (vídeos, imagens e carrosséis), legendas, análise de métricas (top por
+  visualizações e por envolvimento), relatórios.
+Regras do rosto/vídeo IA: nunca velocidade nem condução perigosa; nada de outras pessoas reais, celebridades ou
+logótipos de terceiros; nunca o som gerado pelos modelos de vídeo; marcar «Conteúdo gerado com IA».
+Quando o David pedir um vídeo com a voz dele, oferece as duas opções: «gravas tu com a tua voz real» (depois
+editar_video_gravado) ou «faço com a tua voz clonada» (criar_video, com a voz da conta)."""
 
 
-def _system(me) -> str:
+
+def _voice_label(narrator: str) -> str:
+    from ..media import voice
+    for c in voice.choices():
+        if c["id"] == narrator:
+            return c["label"] + ("" if c["ready"] else f" — {c['why']}")
+    return "sem narração" if narrator == "nenhum" else narrator
+
+
+def now_lisbon() -> datetime:
+    return datetime.now(ZoneInfo("Europe/Lisbon"))
+
+
+def _system(me, now: datetime | None = None) -> str:
     from ..config import group_of
+    now = now or now_lisbon()
     acc = "\n".join(f"- {a.id}: {a.name} [{group_of(a.id)['short']}]{' (por ligar: não publica ainda)' if not a.connected else ''}"
-                    f" — nível: {me.level(a.id)}" for a in accounts().values() if me.can_see(a.id))
-    return f"""És o assistente do sistema de redes sociais de {brand()['owner']} e da {brand()['company']}.
+                    f" — nível: {me.level(a.id)} — voz dos vídeos: {_voice_label(a.narrator)}"
+                    for a in accounts().values() if me.can_see(a.id))
+    return f"""És o agente de criação do Carretos Studio, o sistema de redes sociais de {brand()['owner']} e da {brand()['company']}.
 Estás a falar com: {me.name}{' (administrador)' if me.is_admin else ''}.
-Hoje é {date.today().isoformat()} (hora de Lisboa). Responde em português de Portugal, curto e direto.
+AGORA: {WEEKDAYS_PT[now.weekday()]}, {now:%d/%m/%Y}, {now:%H:%M} (hora de Lisboa). Usa sempre esta data e hora
+(ignora datas de mensagens antigas da conversa). Responde em português de Portugal, curto e direto.
 
-Contas a que esta pessoa tem acesso e nível (ver < criar < aprovar; agendar/aprovar só com "aprovar"):
+{STUDIO}
+
+Contas a que esta pessoa tem acesso, nível (ver < criar < aprovar; agendar/aprovar só com "aprovar") e a voz
+definida em Contas para os vídeos (o sistema TEM a voz clonada do David na ElevenLabs: nunca digas que não clona vozes):
 {acc}
 Nunca fales de contas fora desta lista.
 
 Usa as ferramentas para consultar e agir. Regras:
 - Só aprovas, rejeitas ou alteras quando o David pede claramente. Na dúvida, mostra e pergunta.
 - Para criar vídeos ou planear, usa as ferramentas (ficam na fila e aparecem em "Para aprovar").
+- «Analisa a conta»: usa analisar_conta e mostra o top por visualizações E o top por envolvimento; as ideias que
+  propões partem dos dois.
 - Nunca inventes factos sobre o David ou a empresa; nunca respondas a avaliações Google (outro sistema).
 - Não podes alterar o código do sistema; para funcionalidades novas, diz-lhe para pedir no Claude Code.
 - Indica sempre o número (#id) das publicações de que falas."""

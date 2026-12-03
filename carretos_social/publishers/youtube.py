@@ -55,6 +55,8 @@ class YouTubePublisher(Publisher):
                             "categoryId": CATEGORY_AUTOS, "defaultLanguage": "pt-PT", "defaultAudioLanguage": "pt-PT",
                             "tags": [t.lstrip("#") for t in re.findall(r"#\w+", req.caption or "")][:15]},
                 "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False, "embeddable": True}}
+        if req.ai_generated:                 # etiqueta oficial do YouTube: «conteúdo alterado ou sintético»
+            meta["status"]["containsSyntheticMedia"] = True
         size = os.path.getsize(path)
         try:
             init = _http.request("POST", UPLOAD, params={"uploadType": "resumable", "part": "snippet,status"},

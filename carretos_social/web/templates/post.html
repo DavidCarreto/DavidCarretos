@@ -89,6 +89,7 @@
  {% if p.is_video %}<button class="btn" name="action" value="refazer">↻ Refazer vídeo</button>{% endif %}
  {% if can_approve and not done %}<button class="btn" name="action" value="rejeitar" data-confirm="Rejeitar #{{ p.id }}? Pode ser reposto no Histórico.">Rejeitar</button>{% endif %}</div>
  {% else %}<p class="muted">Tens acesso só para ver esta conta.</p>{% endif %}
+ {% if extra.ai_generated %}<p class="fmt-line ajustar" style="margin:8px 0">🤖 Conteúdo gerado com IA (rosto do David, fal.ai){% if extra.fal %} · custo estimado {{ '%.2f'|format(extra.fal.estimate or 0) }} USD · custo real {{ '%.4f'|format(extra.fal.cost or 0) }} USD{% if extra.fal.mode %} · {{ 'lip-sync' if extra.fal.mode == 'lipsync' else 'narração' }}{% endif %}{% endif %}. Ao publicar, leva a etiqueta oficial da rede quando existe (YouTube) e a linha «Conteúdo gerado com IA» na legenda.</p>{% endif %}
  {% if extra.script %}<h2>Guião</h2>{% for s in extra.script %}<p style="font-size:14px"><b class="gold">{{ s.seconds }}</b> {{ s.voice_or_text }}<br><span class="muted">{{ s.visual }}</span></p>{% endfor %}{% endif %}
 </form>
 {% if copied %}<div class="card" id="copiar" style="margin-top:12px;border-color:var(--success);color:var(--success-text)">✓ Copiada. Publicações novas em «Para aprovar»:

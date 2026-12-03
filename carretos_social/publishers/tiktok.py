@@ -125,7 +125,9 @@ def _send_caption(req: PublishRequest, test: bool = False) -> list[str]:
     from .. import notify
     text = (f"Legenda para o TikTok ({req.account.name} · @{req.account.handle}).\n"
             "O vídeo já está nos rascunhos da app TikTok: abra a notificação da TikTok, cole esta legenda, "
-            f"escolha a capa e publique.\n{PRIVACY}\n\n{req.caption}")
+            f"escolha a capa e publique.\n{PRIVACY}\n"
+            + ("⚠ Conteúdo gerado com IA: em «Mais opções», ative «Conteúdo gerado por IA» antes de publicar.\n"
+               if req.ai_generated else "") + f"\n{req.caption}")
     from ..routine import dashboard_url
     text_tg = text + f"\n\nDepois marque \"Já publiquei\" em {dashboard_url('/manual')}"
     out = []

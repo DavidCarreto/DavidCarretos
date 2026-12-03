@@ -1,0 +1,73 @@
+{% extends "base.html" %}{% block body %}
+<h1>🧑 O meu rosto</h1>
+{% if msg %}<p class="fmt-line ok" style="word-break:break-word">{{ msg }}</p>{% endif %}
+{% if erro %}<p class="fmt-line editar" style="word-break:break-word">✕ {{ erro }}</p>{% endif %}
+{% if not fal.configured %}<p class="fmt-line ajustar">⚠ Falta a chave do fal.ai: cola-a em <a class="gold" href="/configurar#fal">⚙ Configurar → fal.ai · chave</a>.</p>{% endif %}
+<p class="muted" style="font-size:13px">Imagens e vídeos com o teu rosto, gerados no fal.ai. Por omissão só nas tuas contas pessoais
+({{ personal|join(', ') }}). Tudo fica como rascunho em «Para aprovar», marcado «Conteúdo gerado com IA».
+Gasto do fal.ai este mês: <b>{{ '%.2f'|format(fal.spent) }} de {{ '%.0f'|format(fal.cap) }} USD</b>{% if fal.blocked %} · <b style="color:var(--danger-text)">bloqueado (teto atingido)</b>{% endif %}.</p>
+
+<div class="card" id="fotos" style="margin-bottom:12px">
+<b>1. Fotos (só tuas): {{ photos|length }} de {{ min }}–{{ max }}</b>
+<p class="muted" style="font-size:12px;margin:4px 0 8px">Rosto bem visível, ângulos e luz variados, sem óculos de sol, sem mais ninguém na foto. JPG, PNG, WEBP ou HEIC, pelo menos 512 px.</p>
+{% if photos %}<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px;margin-bottom:8px">
+{% for p in photos %}<form method="post" action="/rosto/fotos/{{ p }}/apagar" style="position:relative">
+<img src="/rosto/ficheiro/fotos/{{ p }}" alt="" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover">
+<button class="btn" title="Retirar" style="position:absolute;top:2px;right:2px;min-height:22px;padding:0 6px;font-size:11px">✕</button></form>{% endfor %}
+</div>{% endif %}
+{% if photos|length < max %}<form method="post" action="/rosto/fotos" enctype="multipart/form-data">
+<input type="file" name="fotos" accept="image/*" multiple required>
+<button class="btn">⬆ Carregar fotos</button></form>{% endif %}
+</div>
+
+<div class="card" style="margin-bottom:12px">
+<b>2. Treinar o rosto</b>
+<p style="margin:6px 0">Estado: {% if st.status == 'pronto' %}<span class="gold">✓ treinado</span> em {{ st.trained[8:10] }}/{{ st.trained[5:7] }} às {{ st.trained[11:16] }} com {{ st.photos }} fotos · custo {{ '%.2f'|format(st.train_cost or 0) }} USD
+{% elif st.status == 'a treinar' %}⏳ a treinar desde {{ st.started[11:16] }} (5 a 20 minutos)
+{% elif st.status == 'erro' %}<span style="color:var(--danger-text)">✕ falhou: {{ st.error }}</span>{% else %}<span class="muted">por treinar</span>{% endif %}</p>
+<form method="post" action="/rosto/treinar" data-confirm="Treinar o modelo do teu rosto com {{ photos|length }} fotos? Custo estimado: {{ '%.2f'|format(train_cost) }} USD.">
+<button class="btn gold" {{ 'disabled' if photos|length < min or not fal.configured }}>🧠 {{ 'Treinar de novo' if st.lora_url else 'Treinar o meu rosto' }} (~{{ '%.2f'|format(train_cost) }} USD)</button></form>
+</div>
+
+<div class="card" id="testes" style="margin-bottom:12px">
+<b>3. Testar o meu rosto</b>
+<p class="muted" style="font-size:12px;margin:4px 0 8px">4 imagens: {{ scenes|join(', ') }}.</p>
+<form method="post" action="/rosto/testar" data-confirm="Gerar 4 imagens de teste? Custo estimado: {{ '%.2f'|format(test_cost) }} USD.">
+<button class="btn" {{ 'disabled' if not st.lora_url }}>🖼 Testar o meu rosto (~{{ '%.2f'|format(test_cost) }} USD)</button></form>
+{% for t in (st.tests or [])[:3] %}<p style="margin:10px 0 4px"><b>{{ t.stamp[6:8] }}/{{ t.stamp[4:6] }} {{ t.stamp[9:11] }}:{{ t.stamp[11:13] }}</b> · custo real {{ '%.4f'|format(t.cost) }} USD</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px">
+{% for f in t.files %}<figure style="margin:0"><img src="/rosto/ficheiro/{{ t.stamp }}/{{ f }}" alt="" loading="lazy" style="width:100%;aspect-ratio:4/5;object-fit:cover"><figcaption class="muted" style="font-size:11px">{{ t.labels[loop.index0] }}</figcaption></figure>{% endfor %}
+</div>{% endfor %}
+</div>
+
+<div class="card" style="margin-bottom:12px">
+<b>4. Criar com o meu rosto</b>
+<p class="muted" style="font-size:12px;margin:4px 0 8px">Custo estimado antes de gerar; custo real em «Para aprovar» e na lista abaixo. Nunca velocidade nem condução perigosa, nem outras pessoas reais, celebridades ou logótipos de terceiros. A voz é sempre a ElevenLabs da conta (o som do Kling nunca é usado).</p>
+<form method="post" action="/rosto/criar" class="grid" style="gap:8px">
+<label>Conta</label><select name="conta">{% for a in contas %}<option value="{{ a.id }}" {{ 'selected' if a.id == 'ig_davidcarreto' }}>{{ a.name }}{{ '' if a.id in personal else ' (não pessoal)' }}</option>{% endfor %}</select>
+<label><input type="checkbox" name="outra_conta" value="sim"> Noutra conta que não é pessoal, a meu pedido</label>
+<label>O quê</label><select name="tipo" id="rtipo">
+ <option value="video">Vídeo (narração, ~{{ '%.2f'|format(est_a.usd_total) }} USD por 10 s)</option>
+ <option value="carrossel">Carrossel de 5–7 slides (~{{ '%.2f'|format(est_car) }} USD por 6)</option>
+ <option value="imagem">Imagem única (~{{ '%.2f'|format(est_img) }} USD)</option></select>
+<label>Vídeo · modo</label><select name="modo"><option value="narracao">(a) Narração por cima das cenas</option>
+ <option value="lipsync">(b) Eu a falar para a câmara (lip-sync, até 15 s, ~{{ '%.2f'|format(est_b.usd_total) }} USD por 10 s)</option></select>
+<label>Tema / cenário</label><input name="tema" placeholder="ex.: risco no negócio, eu na oficina">
+<label>Vídeo · segundos (narração)</label><input name="segundos" type="number" min="5" max="60" value="10">
+<label>Carrossel · slides</label><input name="slides" type="number" min="5" max="7" value="6">
+<label>Lip-sync · frase que digo (português)</label><input name="frase" placeholder="ex.: Arriscar é parte do caminho.">
+<button class="btn gold" {{ 'disabled' if not st.lora_url or fal.blocked }}>✦ Criar rascunho</button>
+</form>
+</div>
+
+{% if last_a or last_b %}<div class="card" style="margin-bottom:12px"><b>Vídeo A (narração) e vídeo B (lip-sync), lado a lado</b>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:8px">
+{% for lbl, v in [('A · narração', last_a), ('B · lip-sync', last_b)] %}<div>{% if v %}<p style="margin:0 0 4px"><b>{{ lbl }}</b> · <a class="gold" href="/post/{{ v.id }}">#{{ v.id }}</a> · custo {{ '%.2f'|format(v.cost or 0) }} USD (estimado {{ '%.2f'|format(v.estimate or 0) }})</p>
+{% if v.media %}<video src="/media/{{ v.media }}" controls playsinline preload="metadata" style="width:100%;aspect-ratio:9/16;background:#000"></video>{% endif %}{% else %}<p class="muted">{{ lbl }}: ainda não criado.</p>{% endif %}</div>{% endfor %}
+</div></div>{% endif %}
+
+{% if made %}<div class="card"><b>Criados com o rosto</b>
+<table class="perm" style="font-size:12px;margin-top:6px"><tr><th style="text-align:left">Publicação</th><th>Conta</th><th>Estado</th><th>Estimado</th><th>Real (USD)</th></tr>
+{% for m in made %}<tr><td style="text-align:left"><a class="gold" href="/post/{{ m.id }}">#{{ m.id }}</a> {{ (m.title or '')[:50] }}{% if m.mode %} <span class="muted">({{ 'lip-sync' if m.mode == 'lipsync' else 'narração' }})</span>{% endif %}</td>
+<td>{{ m.account_id }}</td><td>{{ m.status }}</td><td>{{ '%.2f'|format(m.estimate or 0) }}</td><td>{{ '%.4f'|format(m.cost or 0) }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% endblock %}

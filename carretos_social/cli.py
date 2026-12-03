@@ -1104,6 +1104,116 @@ def cmd_importar_drive(a):
     print(f"{ok} ficheiro(s) novos em {dest}")
 
 
+# ------------------------------------------------------------------ rosto do David (fal.ai)
+AI_LABEL = "Conteúdo gerado com IA"
+
+
+def _ai_caption(text: str) -> str:
+    text = (text or "").rstrip()
+    return text if AI_LABEL.lower() in text.lower() else f"{text}\n\n{AI_LABEL}".strip()
+
+
+def cmd_rosto_treinar(a):
+    from .media import rosto
+    st = rosto.train()
+    print(f"✔ Rosto treinado com {st.get('photos')} fotos. Custo: {st.get('train_cost', 0):.2f} USD")
+
+
+def cmd_rosto_testar(a):
+    from .media import rosto
+    t = rosto.test_face()
+    print(f"✔ 4 imagens de teste ({', '.join(t['labels'])}). Custo: {t['cost']:.4f} USD")
+
+
+def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, slides: int = 6, phrase: str = "",
+                     schedule: str | None = None, explicit: bool = False, mode: str = "narracao") -> dict:
+    """Cria um rascunho em «Para aprovar» com o rosto do David: imagem, carrossel ou vídeo (narração/lip-sync)."""
+    from .media import fal_video, image_gen, rosto
+    if not rosto.allowed_account(acc.id, explicit):
+        raise SystemExit(f"A conta {acc.name} não é uma conta pessoal do David: só gero com o rosto dele se o David "
+                         f"pedir explicitamente (--explicit).")
+    rosto.check_request(topic + " " + phrase)
+    out = _out_dir(acc.id, "rosto")
+    extra: dict = {"ai_generated": True, "fal": {}}
+    if kind in ("imagem", "carrossel"):
+        from .content.ai import face_post_plan
+        plan = face_post_plan(acc, topic, kind, slides)
+        n = len(plan["slides"])
+        size = _render_size(acc, "image")
+        est = rosto.image_estimate(n, *size)
+        print(f"Custo estimado: {est:.3f} USD ({n} imagem(ns) com o rosto)")
+        raw, _, cost = rosto.generate([sl["cena"] for sl in plan["slides"]], out / "fotos", width=size[0],
+                                      height=size[1], kind=kind, ref=acc.id)
+        paths = [image_gen.photo_post(p, sl["texto"], out / f"{kind}_{datetime.now():%Y%m%d%H%M%S}_{i + 1}.jpg",
+                                      size=size) for i, (p, sl) in enumerate(zip(raw, plan["slides"]))]
+        ids = [add_media(conn, "image", str(p), None, {"account": acc.id, "ai_generated": True}) for p in paths]
+        extra.update(slides=[sl["texto"] for sl in plan["slides"]], cover_text=plan.get("cover_text"),
+                     fal={"estimate": est, "cost": cost})
+        post_id = add_post(conn, account_id=acc.id, format="carousel" if kind == "carrossel" else "image",
+                           title=plan.get("title") or topic[:80], hook=plan["slides"][0]["texto"],
+                           caption=_ai_caption(_safe(acc.id, plan.get("caption") or "")),
+                           hashtags=plan.get("hashtags") or [], media_ids=ids, cover_id=ids[0],
+                           script=json.dumps(extra, ensure_ascii=False), scheduled_at=_when(conn, acc.id, schedule),
+                           pillar="", status="draft")
+        print(f"Publicação #{post_id} criada (rascunho). Custo real: {cost:.4f} USD")
+        return {"post_id": post_id, "cost": cost, "estimate": est}
+    if kind == "video":
+        if mode == "lipsync":
+            if not phrase:
+                raise SystemExit("Indica a frase (--phrase) que o David diz para a câmara.")
+            est = fal_video.estimate_lipsync(fal_video.estimate_words(phrase))
+            print(f"Custo estimado: {est['usd_total']:.2f} USD (lip-sync, ~{est['segundos']} s)")
+            res = fal_video.lipsync_video(acc, phrase, out)
+            title, caption, tags = topic[:80] or phrase[:80], phrase, []
+        else:
+            est = fal_video.estimate_narration(seconds)
+            print(f"Custo estimado: {est['usd_total']:.2f} USD ({est['clipes']} clipe(s) de {est['segundos_por_clipe']} s)")
+            res = fal_video.narration_video(acc, topic, seconds, out)
+            title, caption, tags = res.get("title") or topic[:80], res.get("caption") or "", res.get("hashtags") or []
+        cover = image_gen.cover(res.get("cover_frame"), res.get("cover_text") or title, out / f"{Path(res['video']).stem}_capa.jpg",
+                                size=(1080, 1920))
+        vid = add_media(conn, "video", res["video"], None, {"account": acc.id, "ai_generated": True,
+                                                           "fal_cost": res["fal_cost"]})
+        cov = add_media(conn, "cover", str(cover), vid)
+        extra.update(fal={"estimate": est["usd_total"], "cost": res["fal_cost"], "mode": mode,
+                          "steps": res.get("fal_steps", [])}, cover_text=res.get("cover_text"))
+        post_id = add_post(conn, account_id=acc.id, format="reel" if acc.platform == "instagram" else "video",
+                           title=title, hook=title, caption=_ai_caption(_safe(acc.id, caption)), hashtags=tags,
+                           media_ids=[vid], cover_id=cov, script=json.dumps(extra, ensure_ascii=False),
+                           scheduled_at=_when(conn, acc.id, schedule), pillar="", status="draft")
+        print(f"Publicação #{post_id} criada (rascunho). Custo real: {res['fal_cost']:.4f} USD")
+        return {"post_id": post_id, "cost": res["fal_cost"], "estimate": est["usd_total"]}
+    raise SystemExit("Tipo desconhecido: imagem, carrossel ou video")
+
+
+def cmd_carrossel_tema(a):
+    """Carrossel de texto (5–7 slides) com a identidade visual da conta, sem fal.ai (custo só da IA de texto)."""
+    from .content.ai import face_post_plan
+    from .media import image_gen
+    acc = account(a.account)
+    plan = face_post_plan(acc, a.topic, "carrossel", a.slides)
+    texts = [sl["texto"] for sl in plan["slides"]]
+    size = _render_size(acc, "image")
+    out = _out_dir(acc.id, "criados") / f"carrossel_{datetime.now():%Y%m%d%H%M%S}"
+    # o último texto é a conclusão/chamada à ação: vai no slide final (o carrossel acrescenta-o no fim)
+    paths = image_gen.carousel(texts[:-1], out, size=size, handle=acc.handle, cta=texts[-1])
+    caption = (plan.get("caption") or "").replace("Conteúdo gerado com IA", "").strip()
+    with connect() as conn:
+        ids = [add_media(conn, "image", str(p)) for p in paths]
+        pid = add_post(conn, account_id=acc.id, format="carousel", title=plan.get("title") or a.topic[:80],
+                       hook=texts[0], caption=_safe(acc.id, caption), hashtags=plan.get("hashtags") or [],
+                       media_ids=ids, cover_id=ids[0], script=json.dumps({"slides": texts}, ensure_ascii=False),
+                       scheduled_at=_when(conn, acc.id, a.schedule), status="draft")
+    print(f"Criada publicação #{pid} (carrossel de {len(paths)} slides, Para aprovar)")
+
+
+def cmd_rosto_criar(a):
+    acc = account(a.account)
+    with connect() as conn:
+        create_face_post(conn, acc, a.kind, a.topic or "", seconds=a.seconds, slides=a.slides, phrase=a.phrase or "",
+                         schedule=a.schedule, explicit=a.explicit, mode=a.mode)
+
+
 # ------------------------------------------------------------------ parser
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="carretos", description="Gestão automática das redes sociais Carretos")
@@ -1206,6 +1316,17 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--seconds", type=int, default=35); s.add_argument("--schedule")
     s.add_argument("--no-voice", action="store_true"); s.add_argument("--no-music", action="store_true")
     s.add_argument("--no-ai", action="store_true")
+    s = add("carrossel-tema", cmd_carrossel_tema, "carrossel de texto (5–7 slides) sobre um tema, com a identidade da conta")
+    s.add_argument("--account", required=True); s.add_argument("--topic", required=True)
+    s.add_argument("--slides", type=int, default=6); s.add_argument("--schedule")
+    add("rosto-treinar", cmd_rosto_treinar, "treina o LoRA do rosto do David no fal.ai (15–25 fotos)")
+    add("rosto-testar", cmd_rosto_testar, "4 imagens de teste do rosto (oficina, palco, escritório, Mercedes parado)")
+    s = add("rosto-criar", cmd_rosto_criar, "rascunho com o rosto do David: imagem, carrossel ou vídeo (fal.ai)")
+    s.add_argument("--account", required=True); s.add_argument("--kind", choices=["imagem", "carrossel", "video"], required=True)
+    s.add_argument("--topic", default=""); s.add_argument("--seconds", type=int, default=10)
+    s.add_argument("--slides", type=int, default=6); s.add_argument("--phrase", default="")
+    s.add_argument("--mode", choices=["narracao", "lipsync"], default="narracao"); s.add_argument("--schedule")
+    s.add_argument("--explicit", action="store_true", help="contas que não são pessoais do David (só se ele pedir)")
     s = add("produce", cmd_produce, "piloto automático: cria vídeos/imagens para as publicações planeadas")
     s.add_argument("--days", type=int, default=7); s.add_argument("--accounts", nargs="*")
     s.add_argument("--seconds", type=int, default=35); s.add_argument("--no-ai", action="store_true")

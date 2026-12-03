@@ -1373,6 +1373,138 @@ def _voice_tests_dir() -> Path:
     return voice.tests_dir()
 
 
+# ------------------------------------------------------------------ 🧑 O meu rosto (fal.ai)
+def _rosto_ctx():
+    from ..media import fal, fal_video, rosto
+    st = rosto.state()
+    with connect() as conn:
+        rows = conn.execute("SELECT id, account_id, title, status, media_ids, script, created_at FROM posts "
+                            "WHERE script LIKE '%\"ai_generated\": true%' ORDER BY id DESC LIMIT 30").fetchall()
+    made = []
+    for r in rows:
+        try:
+            ex = json.loads(r["script"] or "{}")
+        except ValueError:
+            ex = {}
+        mids = json.loads(r["media_ids"] or "[]")
+        made.append({"id": r["id"], "account_id": r["account_id"], "title": r["title"], "status": r["status"],
+                     "mode": (ex.get("fal") or {}).get("mode", ""), "cost": (ex.get("fal") or {}).get("cost"),
+                     "estimate": (ex.get("fal") or {}).get("estimate"), "media": mids[0] if mids else None,
+                     "created_at": r["created_at"]})
+    last_a = next((m for m in made if m["mode"] == "narracao"), None)
+    last_b = next((m for m in made if m["mode"] == "lipsync"), None)
+    return {"st": st, "photos": [p.name for p in rosto.photos()], "min": rosto.MIN_PHOTOS, "max": rosto.MAX_PHOTOS,
+            "train_cost": rosto.train_cost(), "test_cost": rosto.image_estimate(4, 1024, 1280),
+            "est_a": fal_video.estimate_narration(10), "est_b": fal_video.estimate_lipsync(10),
+            "est_img": rosto.image_estimate(1), "est_car": rosto.image_estimate(6), "fal": fal.status(),
+            "personal": rosto.PERSONAL, "made": made, "last_a": last_a, "last_b": last_b,
+            "scenes": [lbl for lbl, _ in rosto.TEST_SCENES]}
+
+
+@app.get("/rosto", response_class=HTMLResponse)
+def rosto_page(request: Request, msg: str = "", erro: str = ""):
+    if not request.state.user.is_admin:
+        return _forbidden("Só o David (administrador) gere o rosto.")
+    contas = [a for a in accounts().values() if request.state.user.can_create(a.id)]
+    return _render(request, "rosto.html", {**_rosto_ctx(), "msg": msg, "erro": erro, "contas": contas, "page": "rosto"})
+
+
+@app.get("/rosto/ficheiro/{pasta}/{nome}")
+def rosto_file(request: Request, pasta: str, nome: str):
+    from ..media import rosto
+    if not request.state.user.is_admin:
+        return _forbidden()
+    base = rosto.photos_dir() if pasta == "fotos" else rosto.base_dir() / "testes" / Path(pasta).name
+    f = base / Path(nome).name
+    if not f.exists() or f.suffix.lower() not in (".jpg", ".jpeg", ".png"):
+        return HTMLResponse("não existe", 404)
+    return FileResponse(f)
+
+
+@app.post("/rosto/fotos")
+async def rosto_upload(request: Request, fotos: list[UploadFile] = File(...)):
+    from urllib.parse import quote
+    from ..media import rosto
+    if not request.state.user.is_admin:
+        return _forbidden()
+    files = [(f.filename or "foto.jpg", await f.read()) for f in fotos if f.filename]
+    n, errors = rosto.add_photos(files)
+    msg = f"✓ {n} foto(s) guardada(s). Total: {len(rosto.photos())}."
+    return RedirectResponse(f"/rosto?msg={quote(msg)}" + (f"&erro={quote('; '.join(errors)[:600])}" if errors else ""), 303)
+
+
+@app.post("/rosto/fotos/{nome}/apagar")
+def rosto_delete_photo(request: Request, nome: str):
+    from ..media import rosto
+    if not request.state.user.is_admin:
+        return _forbidden()
+    rosto.delete_photo(nome)
+    return RedirectResponse("/rosto?msg=Foto+retirada#fotos", 303)
+
+
+@app.post("/rosto/treinar")
+def rosto_train(request: Request):
+    from urllib.parse import quote
+    from ..media import fal, rosto
+    me = request.state.user
+    if not me.is_admin:
+        return _forbidden()
+    if len(rosto.photos()) < rosto.MIN_PHOTOS:
+        return RedirectResponse(f"/rosto?erro={quote(f'São precisas pelo menos {rosto.MIN_PHOTOS} fotos.')}", 303)
+    try:
+        fal.check_budget(rosto.train_cost())
+    except fal.FalError as exc:
+        return RedirectResponse(f"/rosto?erro={quote(str(exc))}", 303)
+    job = jobs.enqueue("rosto-treinar", [], "Treinar o rosto do David (fal.ai)", user_id=me.id)
+    return RedirectResponse(f"/rosto?msg={quote(f'Treino na fila (tarefa #{job}); demora 5 a 20 minutos.')}", 303)
+
+
+@app.post("/rosto/testar")
+def rosto_test(request: Request):
+    from urllib.parse import quote
+    from ..media import fal, rosto
+    me = request.state.user
+    if not me.is_admin:
+        return _forbidden()
+    if not rosto.ready():
+        return RedirectResponse(f"/rosto?erro={quote('Primeiro treina o rosto.')}", 303)
+    try:
+        fal.check_budget(rosto.image_estimate(4, 1024, 1280))
+    except fal.FalError as exc:
+        return RedirectResponse(f"/rosto?erro={quote(str(exc))}", 303)
+    job = jobs.enqueue("rosto-testar", [], "Testar o meu rosto (4 imagens)", user_id=me.id)
+    return RedirectResponse(f"/rosto?msg={quote(f'4 imagens de teste na fila (tarefa #{job}).')}#testes", 303)
+
+
+@app.post("/rosto/criar")
+def rosto_create(request: Request, conta: str = Form(...), tipo: str = Form(...), tema: str = Form(""),
+                 segundos: int = Form(10), slides: int = Form(6), frase: str = Form(""), modo: str = Form("narracao"),
+                 outra_conta: str = Form("")):
+    from urllib.parse import quote
+    from ..media import fal, fal_video, rosto
+    me = request.state.user
+    if not me.is_admin or conta not in accounts() or not me.can_create(conta):
+        return _forbidden()
+    explicit = outra_conta == "sim"
+    if not rosto.allowed_account(conta, explicit):
+        return RedirectResponse(f"/rosto?erro={quote('Essa conta não é pessoal do David: marca «noutra conta, a meu pedido».')}", 303)
+    try:
+        rosto.check_request(tema + " " + frase)
+        if tipo == "video":
+            est = (fal_video.estimate_lipsync(fal_video.estimate_words(frase)) if modo == "lipsync"
+                   else fal_video.estimate_narration(segundos))["usd_total"]
+        else:
+            est = rosto.image_estimate(1 if tipo == "imagem" else max(5, min(7, slides)))
+        fal.check_budget(est)
+    except (fal.FalError, rosto.RostoError) as exc:
+        return RedirectResponse(f"/rosto?erro={quote(str(exc))}", 303)
+    args = ["--account", conta, "--kind", tipo, "--topic", tema, "--seconds", str(segundos), "--slides", str(slides),
+            "--mode", modo] + (["--phrase", frase] if frase else []) + (["--explicit"] if explicit else [])
+    label = {"imagem": "Imagem", "carrossel": "Carrossel", "video": "Vídeo"}.get(tipo, tipo)
+    job = jobs.enqueue("rosto-criar", args, f"{label} com o rosto: {(tema or frase)[:50]}", user_id=me.id)
+    return RedirectResponse(f"/rosto?msg={quote(f'Na fila (tarefa #{job}); custo estimado {est:.2f} USD. Aparece em «Para aprovar».')}", 303)
+
+
 @app.get("/vozes", response_class=HTMLResponse)
 def voices_page(request: Request, msg: str = "", erro: str = "", v: str = ""):
     """🎙 Vozes: testar, afinar e APROVAR cada voz da ElevenLabs antes de entrar nos vídeos."""
