@@ -358,7 +358,8 @@ def _subtitle_segments(scene: dict, offset: float, speech: float) -> list[dict]:
 def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int] = (1080, 1920), handle: str = "",
                  narration: bool = True, voice_speed: float = 1.08, subtitles: bool = True,
                  music: str | None = "auto", stock_footage: bool = True, max_seconds: float | None = None,
-                 narrator: str | None = None) -> dict:
+                 narrator: str | None = None, own_only: bool = False) -> dict:
+    """own_only=True (contas pessoais do David): fundos só das fotos/vídeos reais dele, nunca bancos de imagens."""
     """Constrói o vídeo final a partir de um storyboard. Devolve caminhos e metadados."""
     W, H = size
     out_dir = Path(out_dir)
@@ -370,6 +371,7 @@ def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int]
     used: set[str] = set()
     parts, subs, offset, log = [], [], 0.0, []
     total_speech = 0.0
+    own_count = 0
     stock_sources: list[dict] = []
     from .video_editor import _EMOJI
     for i, scene in enumerate(storyboard["scenes"]):
@@ -394,6 +396,8 @@ def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int]
         query = scene.get("visual") or scene.get("footage_query") or ""
         if scene.get("media_path") and Path(scene["media_path"]).exists():
             bg = Path(scene["media_path"])
+        elif own_only:
+            bg = stock.find_own(query or scene.get("title", "") or f"cena {i}", used=used)
         elif query and (stock_footage or scene["type"] == "media"):
             bg = stock.find_visual(query, used=used)
         if bg:
@@ -405,7 +409,10 @@ def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int]
             log.append(f"cena {i + 1} ({scene['type']}): fundo {bg.name}" + (f" ({src['fonte']})" if src else ""))
         else:
             bg = stock.brand_background(size)
-            log.append(f"cena {i + 1} ({scene['type']}): fundo da marca")
+            log.append(f"cena {i + 1} ({scene['type']}): fundo da marca"
+                       + (" (sem fotos/vídeos do David na biblioteca)" if own_only else ""))
+        if has_media:
+            own_count += 1 if not stock.source_of(bg) else 0
 
         part = _run_scene(scene, bg, wav, duration, W, H, tmp / f"s{i:02d}.mp4", handle, has_media)
         parts.append(part)
@@ -434,7 +441,7 @@ def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int]
     return {"video": str(final), "cover_frame": str(frame) if frame else None, "duration": round(probe(final).duration, 2),
             "title": storyboard.get("title"), "caption": storyboard.get("caption"),
             "hashtags": storyboard.get("hashtags", []), "cover_text": storyboard.get("cover_text"), "steps": log,
-            "stock_sources": stock_sources}
+            "stock_sources": stock_sources, "own_scenes": own_count, "scenes": len(storyboard["scenes"])}
 
 
 def storyboard_from_post(post: dict, extra: dict) -> dict:

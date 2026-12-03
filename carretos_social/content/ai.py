@@ -173,7 +173,13 @@ def _account_line(acc: Account) -> str:
     from ..config import facts_brand
     _BRAND.set(facts_brand(acc.id))
     _ACCOUNT.set(acc.id)
-    return f"Conta: {acc.name} (@{acc.handle}) — plataforma {acc.platform} — voz '{acc.voice}'."
+    line = f"Conta: {acc.name} (@{acc.handle}) — plataforma {acc.platform} — voz '{acc.voice}'."
+    from ..media.rosto import PERSONAL
+    if acc.id in PERSONAL:
+        # contas pessoais do David: fala ele, de forma próxima (pedido do David a 03/12/2026)
+        line += (" Conta PESSOAL do David: escreve na 1.ª pessoa e trata quem lê por «tu» (tu, teu, tua, contigo; "
+                 "ex.: «E tu, que tarefa…»), NUNCA por «você» nem «vocês».")
+    return line
 
 
 def generate_posts(acc: Account, slots: list[dict], insights: dict | None = None,

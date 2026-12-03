@@ -218,6 +218,11 @@ def _render(request: Request, name: str, ctx: dict):
 @app.middleware("http")
 async def auth(request: Request, call_next):
     request.state.user = None
+    try:                                   # definições guardadas noutro processo do dashboard (⚙ Configurar)
+        from .. import envfile as _envfile
+        _envfile.refresh_if_changed(ROOT)
+    except Exception:  # noqa: BLE001
+        pass
     open_paths = ("/login", "/static", "/configurar", "/recuperar", "/repor", "/publico/", "/privacidade", "/termos",
                   "/webhooks/", "/sobre")
     verify = os.environ.get("TIKTOK_VERIFY_FILE", "")
@@ -2108,7 +2113,8 @@ def legal_page(request: Request):
 @app.get("/publico/{name}")
 def public_file(name: str):
     """Ficheiros que o Instagram/Facebook vão buscar ao publicar (nomes de 32 carateres impossíveis de adivinhar)."""
-    if not _re.fullmatch(r"[0-9a-f]{32}\.(jpg|jpeg|png|mp4|mov)", name):
+    # zip (fotos do treino do rosto) e wav/mp3 (voz do lip-sync): o fal.ai também vai buscar ficheiros aqui
+    if not _re.fullmatch(r"[0-9a-f]{32}\.(jpg|jpeg|png|mp4|mov|zip|wav|mp3)", name):
         return HTMLResponse("não encontrado", 404)
     f = DATA_DIR / "publico" / name
     if not f.exists():
@@ -3141,6 +3147,7 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("ELEVENLABS_VOZES_EXTRA", "Outras vozes da ElevenLabs (Nome = Voice ID; separadas por ;)", False),
     ("FAL_KEY", "fal.ai · chave (FAL_KEY; imagem e vídeo com o rosto do David)", True),
     ("FAL_TETO_USD", "fal.ai · teto mensal em USD (60 por omissão; aviso no Telegram aos 80 %, bloqueio aos 100 %)", False),
+    ("FAL_ESTRELA_MERCEDES", "fal.ai · mostrar a estrela da Mercedes-Benz nos carros gerados? (sim/não; não por omissão — outros logótipos nunca)", False),
     ("PIXABAY_API_KEY", "Chave da Pixabay", True),
     ("PEXELS_API_KEY", "Chave do Pexels (opcional; se existir, tem prioridade sobre a Pixabay)", True),
     # envio de emails (convites e "esqueci-me da palavra-passe"): conta PRÓPRIA deste sistema
@@ -3221,6 +3228,7 @@ KEY_FORMATS = {
     "ELEVENLABS_VOZES_EXTRA": (_re.compile(r"^\s*[^=;:]{1,40}[=:]\s*[A-Za-z0-9]{15,40}\s*(;\s*[^=;:]{1,40}[=:]\s*[A-Za-z0-9]{15,40}\s*)*;?\s*$"),
                                "Nome = VoiceID; Outro nome = VoiceID"),
     "FAL_KEY": (_re.compile(r"^[A-Za-z0-9_\-]{8,80}(:[A-Za-z0-9_\-]{16,120})?$"), "a chave dada pelo fal.ai (id:segredo)"),
+    "FAL_ESTRELA_MERCEDES": (_re.compile(r"^(sim|não|nao)$", _re.I), "sim ou não"),
     "FAL_TETO_USD": (_re.compile(r"^\d{1,5}([.,]\d{1,2})?$"), "um valor em USD, ex.: 60"),
     "PIXABAY_API_KEY": (_re.compile(r"^\d+-[0-9a-fA-F]{20,}$"), "números, um hífen e letras/números"),
     "TELEGRAM_BOT_TOKEN": (_re.compile(r"^\d{6,12}:[A-Za-z0-9_\-]{30,}$"), "números, dois pontos e letras (ex.: 123456:ABC…)"),

@@ -81,7 +81,9 @@ def clip(image_url: str, prompt: str, seconds: float, out: Path, *, session=None
     fal.check_budget(est)
     payload = {"prompt": f"{prompt.strip().rstrip('.')}. Calm, natural movement, realistic, stable camera.",
                "image_url": image_url, "start_image_url": image_url, "duration": str(secs),
-               "negative_prompt": NEGATIVE, "cfg_scale": 0.5, "generate_audio": False}
+               "negative_prompt": (NEGATIVE.replace("logos, brand badges", "logos other than the Mercedes-Benz star")
+                                   if rosto.star_allowed() else NEGATIVE),
+               "cfg_scale": 0.5, "generate_audio": False}
     try:
         res = fal.run_queue(model, payload, max_wait=1800, session=session)
     except fal.FalError as exc:

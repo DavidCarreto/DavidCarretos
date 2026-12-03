@@ -19,6 +19,10 @@ def set_env(updates: dict[str, str], root=None) -> None:
             lines.append(f"{key}={value}")
     env.write_text("\n".join(lines) + "\n", encoding="utf-8")
     env.chmod(0o600)
+    try:
+        _SEEN[str(env)] = env.stat().st_mtime        # este processo já tem os valores novos
+    except (OSError, NameError):
+        pass
 
 
 def reload_env(root=None) -> None:
@@ -36,3 +40,25 @@ def reload_env(root=None) -> None:
                 os.environ[k] = v
             else:
                 os.environ.pop(k, None)          # chave apagada (ex.: conta desligada)
+
+
+_SEEN: dict[str, float] = {}
+
+
+def refresh_if_changed(root=None) -> bool:
+    """Relê o .env se mudou desde a última vez NESTE processo (o dashboard corre em vários processos: quem guarda
+    no ⚙ só atualiza o seu; os outros apanham a mudança no pedido seguinte). Devolve True se releu."""
+    env = (root or ROOT) / ".env"
+    try:
+        mtime = env.stat().st_mtime
+    except OSError:
+        return False
+    key = str(env)
+    if key not in _SEEN:                 # 1.º pedido deste processo: o .env já foi lido ao arrancar
+        _SEEN[key] = mtime
+        return False
+    if _SEEN[key] == mtime:
+        return False
+    _SEEN[key] = mtime
+    reload_env(root)
+    return True

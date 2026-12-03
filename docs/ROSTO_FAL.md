@@ -15,6 +15,15 @@ página «🧑 O meu rosto» (`/rosto`); comandos `rosto-treinar`, `rosto-testar
   `FAL_MODELO_IMAGEM` (fal-ai/flux-lora), `FAL_MODELO_VIDEO` (Kling 3.0 pro image-to-video; se não existir na
   conta, usa o Kling 2.5 turbo pro), `FAL_MODELO_LIPSYNC` (Kling AI Avatar v2 pro).
 
+## Envio de ficheiros ao fal.ai (corrigido a 03/12/2026)
+- O ZIP das fotos do treino e o áudio do lip-sync vão para o armazenamento do próprio fal.ai
+  (`rest.alpha.fal.ai/storage/upload/initiate`, por IPv4). Se falhar, usa-se `/publico/` do Studio (que passou a
+  aceitar .zip, .wav e .mp3), mas só depois de confirmar que o endereço responde.
+- Antes, o treino falhava com 404 porque `/publico/` só aceitava jpg/png/mp4/mov.
+
+## Estrela da Mercedes-Benz
+- ⚙ «fal.ai · mostrar a estrela da Mercedes-Benz» (sim/não; **não** por omissão). Outros logótipos nunca.
+
 ## Regras
 - Por omissão só nas contas pessoais do David (ig/fb/tt/li_davidcarreto, fb_davidpagina); noutras só a pedido.
 - Nunca velocidade nem condução perigosa; nada de outras pessoas reais, celebridades ou logótipos de terceiros

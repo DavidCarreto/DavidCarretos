@@ -820,6 +820,18 @@ def _library_names(limit: int = 60) -> list[str]:
     return [f"{n} ({', '.join(tags[n][:8])})" if n in tags else n for n in names]
 
 
+def _voice_used(narrator: str) -> str:
+    """Nome da voz que fica de facto no vídeo (a da conta, ou a genérica se a da conta ainda não estiver aprovada)."""
+    from .media import voice
+    cfg = voice.narrator(narrator)
+    if cfg.get("engine") == "elevenlabs":
+        for c in voice.choices():
+            if c["id"] == narrator:
+                return c["label"]
+        return f"{narrator} (ElevenLabs)"
+    return "Voz genérica" + ("" if narrator in ("generica", "") else f" (a voz «{narrator}» ainda não está pronta/aprovada)")
+
+
 def _create_for(conn, acc, *, topic: str = "", post_id: int | None = None, storyboard_file: str | None = None,
                 seconds: int = 35, narration: bool = True, music: bool = True, schedule: str | None = None,
                 use_ai: bool = True) -> dict:
@@ -846,10 +858,16 @@ def _create_for(conn, acc, *, topic: str = "", post_id: int | None = None, story
     w, h = _render_size(acc)
     out_dir = _out_dir(acc.id, "criados")
     (out_dir / "storyboards").mkdir(exist_ok=True)
+    from .media.rosto import PERSONAL
+    own_only = acc.id in PERSONAL                 # contas pessoais do David: só fotos/vídeos dele, nunca stock
+    speaks = narration and _narrator_ready(acc.narrator)
     res = create_video(sb, out_dir, size=(w, h), handle=acc.handle,
-                       narration=narration and _narrator_ready(acc.narrator), narrator=acc.narrator,
-                       music="auto" if music else None,
+                       narration=speaks, narrator=acc.narrator,
+                       music="auto" if music else None, own_only=own_only,
                        max_seconds=strategy()["render"].get(acc.platform, {}).get("max_seconds"))
+    voice_info = {"locucao": _voice_used(acc.narrator) if speaks else "sem locução",
+                  "fundos": {"do_david": res.get("own_scenes", 0), "banco_imagens": len(res.get("stock_sources") or []),
+                             "cenas": res.get("scenes", 0), "so_material_do_david": own_only}}
     stem = Path(res["video"]).stem
     (out_dir / "storyboards" / f"{stem}.json").write_text(json.dumps(sb, ensure_ascii=False, indent=1),
                                                           encoding="utf-8")
@@ -860,7 +878,8 @@ def _create_for(conn, acc, *, topic: str = "", post_id: int | None = None, story
     cov_id = add_media(conn, "cover", cover, vid_id)
     res["cover"] = str(cover)
     if post_id:
-        fields = {"media_ids": [vid_id], "cover_id": cov_id}
+        fields = {"media_ids": [vid_id], "cover_id": cov_id,
+                  "script": json.dumps({**(extra or {}), **voice_info}, ensure_ascii=False)}
         if not post.get("caption") and res.get("caption"):
             fields.update(caption=_safe(acc.id, res["caption"]), hashtags=res.get("hashtags") or [])
         if post["status"] == "idea":
@@ -872,6 +891,7 @@ def _create_for(conn, acc, *, topic: str = "", post_id: int | None = None, story
                                   title=res.get("title") or stem, hook=sb["scenes"][0].get("title", ""),
                                   caption=_safe(acc.id, res.get("caption") or ""), hashtags=res.get("hashtags") or [],
                                   media_ids=[vid_id], cover_id=cov_id,
+                                  script=json.dumps(voice_info, ensure_ascii=False),
                                   scheduled_at=_when(conn, acc.id, schedule), status="draft")
     return res
 

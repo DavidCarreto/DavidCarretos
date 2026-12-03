@@ -236,6 +236,31 @@ def stock_provider() -> str | None:
     return None
 
 
+OWN_DIR = LIBRARY / "david"
+
+
+def own_media(kind: str = "any") -> list[Path]:
+    """Fotos e vídeos reais do David (assets/library/david, importados do Drive)."""
+    if not OWN_DIR.exists():
+        return []
+    exts = VIDEO_EXT if kind == "video" else IMAGE_EXT if kind == "image" else VIDEO_EXT | IMAGE_EXT
+    return sorted(p for p in OWN_DIR.rglob("*") if p.is_file() and p.suffix.lower() in exts)
+
+
+def find_own(query: str, used: set[str] | None = None) -> Path | None:
+    """Contas pessoais do David: só material real (biblioteca), nunca bancos de imagens. Sem correspondência pelo
+    tema, usa a foto/vídeo do David menos usado neste vídeo."""
+    found = library_match(query, "any", used)
+    if found:
+        return found
+    own = own_media()
+    if not own:
+        return None
+    fresh = [p for p in own if not used or str(p) not in used] or own
+    import hashlib
+    return fresh[int(hashlib.sha1(query.encode()).hexdigest(), 16) % len(fresh)]
+
+
 def find_visual(query: str, kind: str = "any", used: set[str] | None = None) -> Path | None:
     """Encontra o melhor fundo para uma cena: biblioteca → Pexels (se configurado) ou Pixabay → None."""
     found = library_match(query, kind, used)

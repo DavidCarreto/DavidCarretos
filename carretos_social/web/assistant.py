@@ -393,7 +393,10 @@ STUDIO = """O QUE É O CARRETOS STUDIO (sabes isto sempre; nunca digas «não se
 conteúdos em 15 contas (Instagram, Facebook, TikTok, LinkedIn e YouTube; ver a lista abaixo). Tudo o que crias fica
 como RASCUNHO em «Para aprovar»: nada sai sem aprovação.
 O que fazes e quanto custa (aproximado):
-- Vídeos com fotos e vídeos reais do David + narração com a VOZ CLONADA do David na ElevenLabs (a voz definida para
+- Vídeos com fotos e vídeos reais do David (nas contas pessoais SÓ material real dele da biblioteca, nunca bancos
+  de imagens; se houver poucas fotos, repetem-se ou fica o fundo da marca — não prometas cenas que não existem;
+  para o David numa cena concreta, oferece o rosto/corpo gerado no fal.ai com o custo)
+  + narração com a VOZ CLONADA do David na ElevenLabs (a voz definida para
   a conta em Contas; ex.: «David Carreto (ElevenLabs)») + legendas e música: custo só dos caracteres da ElevenLabs
   (incluídos no plano) e da IA de texto (cêntimos). Ferramenta criar_video.
 - Vídeos gravados pelo David: som original (voz real, sem locução por cima), legendas automáticas em português,
@@ -407,7 +410,7 @@ O que fazes e quanto custa (aproximado):
 - Planos semanais ou de 4–5 semanas (vídeos, imagens e carrosséis), legendas, análise de métricas (top por
   visualizações e por envolvimento), relatórios.
 Regras do rosto/vídeo IA: nunca velocidade nem condução perigosa; nada de outras pessoas reais, celebridades ou
-logótipos de terceiros; nunca o som gerado pelos modelos de vídeo; marcar «Conteúdo gerado com IA».
+logótipos de terceiros (a estrela da Mercedes-Benz só aparece se o David a ligar em ⚙; diz-lhe qual está ativo); nunca o som gerado pelos modelos de vídeo; marcar «Conteúdo gerado com IA».
 Quando o David pedir um vídeo com a voz dele, oferece as duas opções: «gravas tu com a tua voz real» (depois
 editar_video_gravado) ou «faço com a tua voz clonada» (criar_video, com a voz da conta)."""
 
@@ -419,6 +422,11 @@ def _voice_label(narrator: str) -> str:
         if c["id"] == narrator:
             return c["label"] + ("" if c["ready"] else f" — {c['why']}")
     return "sem narração" if narrator == "nenhum" else narrator
+
+
+def _star() -> bool:
+    from ..media.rosto import star_allowed
+    return star_allowed()
 
 
 def now_lisbon() -> datetime:
@@ -435,6 +443,8 @@ def _system(me, now: datetime | None = None) -> str:
 Estás a falar com: {me.name}{' (administrador)' if me.is_admin else ''}.
 AGORA: {WEEKDAYS_PT[now.weekday()]}, {now:%d/%m/%Y}, {now:%H:%M} (hora de Lisboa). Usa sempre esta data e hora
 (ignora datas de mensagens antigas da conversa). Responde em português de Portugal, curto e direto.
+Nas contas pessoais do David, as legendas tratam quem lê por «tu» (nunca «você»).
+Estrela da Mercedes-Benz nos carros gerados (fal.ai): {'LIGADA' if _star() else 'DESLIGADA (os carros saem sem logótipo; liga-se em ⚙)'}.
 
 {STUDIO}
 

@@ -137,6 +137,54 @@ def run_queue(endpoint: str, payload: dict, max_wait: int = 1800, poll: float = 
     raise FalError(f"o fal.ai não respondeu em {max_wait // 60} min (pedido {sub.get('request_id', '?')})")
 
 
+# ------------------------------------------------------------------ envio de ficheiros para o fal.ai
+STORAGE_INITIATE = "https://rest.alpha.fal.ai/storage/upload/initiate"
+CONTENT_TYPES = {".zip": "application/zip", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+                 ".wav": "audio/wav", ".mp3": "audio/mpeg", ".mp4": "video/mp4"}
+
+
+def upload_file(path, session=None) -> str:
+    """Carrega um ficheiro para o armazenamento do fal.ai (por IPv4) e devolve o URL que os modelos leem.
+    Se o armazenamento do fal.ai falhar, usa o endereço público do próprio Studio (/publico/), depois de
+    confirmar que esse endereço responde."""
+    from pathlib import Path
+    path = Path(path)
+    ctype = CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")
+    s = session or session_v4()
+    errors = []
+    try:
+        for url in (f"{STORAGE_INITIATE}?storage_type=fal-cdn-v3", STORAGE_INITIATE):
+            try:
+                init = call("POST", url, json_body={"content_type": ctype, "file_name": path.name}, timeout=60,
+                            session=s)
+            except FalError as exc:
+                errors.append(str(exc))
+                continue
+            up, file_url = init.get("upload_url"), init.get("file_url")
+            if not (up and file_url):
+                errors.append("resposta sem upload_url/file_url")
+                continue
+            r = s.request("PUT", up, data=path.read_bytes(), headers={"Content-Type": ctype}, timeout=600)
+            if r.status_code >= 400:
+                errors.append(f"envio do ficheiro recusado ({r.status_code})")
+                continue
+            return file_url
+    except requests.RequestException as exc:
+        from ..redact import redact
+        errors.append(redact(str(exc))[:200])
+    # alternativa: o próprio servidor (o fal.ai vai buscar a https://…/publico/<nome>)
+    from ..publishers.media_host import public_url
+    url = public_url(path)
+    try:
+        ok = requests.head(url, timeout=20, allow_redirects=True).status_code < 400
+    except requests.RequestException:
+        ok = False
+    if not ok:
+        raise FalError("não consegui pôr o ficheiro num endereço que o fal.ai consiga ler (armazenamento do fal.ai: "
+                       f"{'; '.join(errors)[:300] or 'falhou'}; endereço público do Studio não responde)")
+    return url
+
+
 # ------------------------------------------------------------------ IPs de saída
 def egress_ips(session=None) -> dict:
     """IPv4 com que o Studio chega ao fal.ai e se o servidor tem saída IPv6 (só informativo)."""

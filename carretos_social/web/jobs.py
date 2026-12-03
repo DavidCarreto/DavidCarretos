@@ -32,6 +32,12 @@ def _run(job) -> None:
     with connect() as conn:
         conn.execute("UPDATE jobs SET status='running' WHERE id=?", (job["id"],))
     import os
+    try:                                   # a tarefa leva as definições atuais do .env (ex.: chave guardada agora)
+        from .. import envfile
+        from ..config import ROOT
+        envfile.refresh_if_changed(ROOT)
+    except Exception:  # noqa: BLE001
+        pass
     env = {**os.environ, "CARRETOS_USER_ID": str(job["created_by"] or "")}
     proc = subprocess.run([sys.executable, "-m", "carretos_social", job["kind"], *args],
                           capture_output=True, text=True, env=env)

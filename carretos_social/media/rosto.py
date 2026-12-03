@@ -27,6 +27,18 @@ MIN_PHOTOS, MAX_PHOTOS = 15, 25
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 SAFE = ("photorealistic photo, natural light, sharp focus, he is the only person in the picture, no other people, "
         "no celebrities, no visible logos, no brand badges, no text, no watermark")
+SAFE_STAR = ("photorealistic photo, natural light, sharp focus, he is the only person in the picture, no other people, "
+             "no celebrities, Mercedes-Benz cars may show their original three-pointed star emblem, no other logos "
+             "or brand badges, no text, no watermark")
+
+
+def star_allowed() -> bool:
+    """Estrela da Mercedes-Benz nos carros gerados (⚙ «fal.ai · estrela da Mercedes-Benz»; não por omissão)."""
+    return os.environ.get("FAL_ESTRELA_MERCEDES", "").strip().lower() == "sim"
+
+
+def safe_text() -> str:
+    return SAFE_STAR if star_allowed() else SAFE
 # enquadramento das imagens/vídeos (o LoRA aprende a pessoa; o enquadramento vem do pedido)
 FRAMING = {
     "rosto": ("Rosto", "close-up portrait, head and shoulders"),
@@ -162,7 +174,7 @@ def prompt_for(scene: str, framing: str | None = None) -> str:
     # cenas que já dizem o enquadramento (ex.: as de teste) não levam outro
     frame = "" if any(w in scene.lower() for w in ("full body", "close-up", "medium shot", "medium-long", "portrait"))\
         else f"{framing_text(framing)}, "
-    return f"photo of {TRIGGER}, a portuguese man, {frame}{scene}, {SAFE}"
+    return f"photo of {TRIGGER}, a portuguese man, {frame}{scene}, {safe_text()}"
 
 
 # ------------------------------------------------------------------ treino
@@ -187,9 +199,8 @@ def _zip_photos() -> Path:
 
 
 def public_url(path: Path) -> str:
-    """URL público (o fal.ai vai buscar o ficheiro ao próprio servidor, em /publico/)."""
-    from ..publishers.media_host import public_url as _pub
-    return _pub(path)
+    """URL que o fal.ai lê: armazenamento do próprio fal.ai (alternativa: /publico/ do Studio)."""
+    return fal.upload_file(path)
 
 
 def train(session=None, upload=public_url) -> dict:
