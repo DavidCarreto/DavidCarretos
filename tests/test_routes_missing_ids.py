@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 VAL = {"pid": "999999", "mid": "999999", "iid": "999999", "uid": "999999", "acc_id": "conta_inexistente",
        "vid": "voz_inexistente", "stamp": "20990101_000000", "name": "nao_existe.jpg", "theme": "tema_inexistente",
-       "grupo": "grupo_inexistente", "key": "aviso_inexistente", "pasta": "fotos", "nome": "nao_existe.jpg"}
+       "grupo": "grupo_inexistente", "key": "aviso_inexistente", "pasta": "fotos", "nome": "nao_existe.jpg",
+       "qual": "10"}
 
 
 @pytest.fixture

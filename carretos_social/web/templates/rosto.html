@@ -59,7 +59,7 @@ Para os vídeos de corpo inteiro, junta pelo menos {{ min_body }} fotos de corpo
 <label>Eu a falar · movimento</label><select name="movimento">
  <option value="misto">Misto: um plano parado, um a caminhar, … (~{{ '%.2f'|format(est_falar.usd_total) }} USD por 20 s)</option>
  <option value="parado">Sempre parado, a falar para a câmara (~{{ '%.2f'|format(est_falar_parado.usd_total) }} USD por 20 s)</option>
- <option value="a caminhar">Sempre a caminhar (mais caro: clipe Kling + lip-sync vídeo-para-vídeo)</option></select>
+ <option value="a caminhar">Sempre a caminhar (~{{ '%.2f'|format(est_falar_caminhar.usd_total) }} USD por 20 s; mais caro: clipe Kling + lip-sync vídeo-para-vídeo)</option></select>
 <label>Enquadramento</label><select name="enquadramento"><option value="">Automático (plano americano a falar; corpo inteiro na narração)</option>
  {% for k, lbl in framings.items() %}<option value="{{ k }}">{{ lbl }}</option>{% endfor %}</select>
 <p class="muted" style="font-size:11px;margin:0">A falar, o corpo inteiro passa a plano americano: de longe a boca fica pequena e a sincronização nota-se menos. Planos a caminhar: o Kling gera o movimento (sem som) e o lip-sync vídeo-para-vídeo (sync.so lipsync-2-pro) põe a boca a acompanhar a tua voz ElevenLabs.</p>
@@ -69,6 +69,23 @@ Para os vídeos de corpo inteiro, junta pelo menos {{ min_body }} fotos de corpo
 <label>Eu a falar · o que digo (opcional; vazio = guião da IA a partir do tema)</label><input name="frase" placeholder="ex.: Arriscar é parte do caminho. Quem não arrisca não cresce.">
 <button class="btn gold" {{ 'disabled' if not st.lora_url or fal.blocked }}>✦ Criar rascunho</button>
 </form>
+</div>
+
+<div class="card" style="margin-bottom:12px" id="comparar">
+<b>5. Comparação de lip-sync (boca natural)</b>
+<p class="muted" style="font-size:12px;margin:4px 0 8px">A mesma imagem e o mesmo áudio (a tua voz a 1,0) em 3 modelos, com instruções para movimentos de boca subtis quando o modelo as aceita. Cria 3 rascunhos «[TESTE]» em «Para aprovar», sem data. Custo estimado: <b>{{ '%.2f'|format(est_compare.usd_total) }} USD</b> ({% for k in compare_default %}{{ lipsync_models[k].label }} {{ '%.2f'|format(est_compare.por_modelo[k]) }}{{ ', ' if not loop.last }}{% endfor %}; imagem {{ '%.2f'|format(est_compare.usd_imagens) }}).
+Lip-sync por omissão agora: <b>{{ lipsync_models[lipsync_escolhido].label if lipsync_escolhido in lipsync_models else 'Kling AI Avatar v2 Pro (parado) + Sync Lipsync 2 Pro (a caminhar)' }}</b>.</p>
+<form method="post" action="/rosto/comparar" class="grid" style="gap:8px">
+<label>Frase (~8 s)</label><input name="frase" value="{{ compare_phrase }}">
+<button class="btn gold" {{ 'disabled' if not st.lora_url or fal.blocked }}>✦ Comparar 3 modelos</button></form>
+{% if comparacao %}<p style="margin:10px 0 4px"><b>Última comparação</b> · {{ comparacao.quando }} · «{{ comparacao.frase }}»</p>
+<p class="muted" style="font-size:12px;margin:0 0 6px">Voz a 1,0 ({{ comparacao.fala_10 }} s de fala) vs. 1,1 ({{ comparacao.fala_11 }} s):</p>
+<div style="display:flex;gap:10px;flex-wrap:wrap"><span>1,0 <audio controls preload="none" src="/rosto/comparar/audio/10"></audio></span><span>1,1 <audio controls preload="none" src="/rosto/comparar/audio/11"></audio></span></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:8px">
+{% for c in comparacao.posts %}<div><p style="margin:0 0 4px"><b>{{ c.label }}</b> · <a class="gold" href="/post/{{ c.post_id }}">#{{ c.post_id }}</a><br><span class="muted" style="font-size:12px">custo {{ '%.4f'|format(c.cost) }} USD (estimado {{ '%.2f'|format(c.estimate) }})</span></p>
+<form method="post" action="/rosto/lipsync/escolher"><input type="hidden" name="modelo" value="{{ c.key }}"><button class="btn" {{ 'disabled' if lipsync_escolhido == c.key }}>{{ '✓ Escolhido' if lipsync_escolhido == c.key else 'Escolher este' }}</button></form></div>{% endfor %}
+{% for f in comparacao.falhas %}<p class="muted" style="font-size:12px">{{ f.label }}: falhou ({{ f.error }})</p>{% endfor %}
+</div>{% endif %}
 </div>
 
 {% if last_a or last_b %}<div class="card" style="margin-bottom:12px"><b>Vídeo A (narração) e vídeo B (eu a falar), lado a lado</b>

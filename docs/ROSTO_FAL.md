@@ -69,3 +69,21 @@ página «🧑 O meu rosto» (`/rosto`); comandos `rosto-treinar`, `rosto-testar
   topo e música baixa. Custo estimado antes (página e Assistente) e custo real por plano na publicação.
 - Movimento: misto (parado / a caminhar alternados, por omissão), sempre parado, ou sempre a caminhar.
 - O Assistente propõe «Eu a falar» quando o pedido é um vídeo do David na primeira pessoa.
+
+## Afinação do «Eu a falar» (03/12/2026, depois do 7751724)
+- **Comparação de lip-sync** («🧑 O meu rosto» → 5, ou `carretos rosto-comparar-lipsync`): a mesma imagem e o
+  mesmo áudio (~8 s, voz a 1,0) em 3 modelos: Kling AI Avatar v2 Pro e OmniHuman 1.5 (com instrução de boca subtil:
+  menos aberta, lábios relaxados, sem exagero) e Sync Lipsync 2 Pro (a partir da imagem parada; não aceita
+  instruções). Cria 3 rascunhos «[TESTE] Lip-sync · …» sem data, com o custo de cada um, e guarda a mesma frase a
+  1,1 para ouvir a diferença. «Escolher este» torna o modelo o de omissão: modelo de imagem → plano parado (o plano a
+  caminhar continua com o Sync, porque precisa de vídeo-para-vídeo); Sync → os dois tipos de plano.
+  Se um modelo recusar um parâmetro opcional (422), repete só com os obrigatórios. Modelos e preços (USD/s):
+  Kling Avatar 0,115; Sync 2 Pro 0,083; OmniHuman 1.5 0,16; VEED Fabric 0,15 (opcional).
+- **Voz a 1,0** nos vídeos «Eu a falar» (resto da afinação aprovada igual).
+- **Duração pedida (±2 s)**: o guião é refeito uma vez se tiver palavras a menos/a mais; as pausas finais de cada
+  plano crescem até 1,5 s se ainda faltar.
+- **Parecença**: uma só imagem do David para todos os planos (o plano a caminhar parte dela), com a mesma força do
+  LoRA (`FAL_LORA_FORCA_FALAR`, 1,0 por omissão).
+- **Factos**: anos, locais (Cacém, Lisboa, Mafra…), quantidades (n.º de oficinas…) e franchising só se estiverem
+  nas fichas publicáveis DESSA conta. Na legenda ficam `[PREENCHER: confirmar «…»]`; nas falas, a frase sai (não se
+  diz [PREENCHER] em voz alta) e a IA é chamada uma vez a corrigir.

@@ -90,6 +90,17 @@ def state() -> dict:
         return {}
 
 
+def chosen_lipsync() -> str:
+    """Modelo de lip-sync escolhido pelo David na comparação (vazio = o de omissão)."""
+    return state().get("lipsync_escolhido", "")
+
+
+def set_lipsync(key: str) -> None:
+    st = state()
+    st["lipsync_escolhido"] = key
+    _save(st)
+
+
 def _save(st: dict) -> None:
     (base_dir() / "estado.json").write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -257,8 +268,8 @@ def image_estimate(n: int, width: int = 1080, height: int = 1350) -> float:
 
 
 def generate(scenes: list[str], out_dir: Path, *, width: int = 1080, height: int = 1350, kind: str = "imagem",
-             ref: str = "", session=None, download=None, framing: str | None = None
-             ) -> tuple[list[Path], list[str], float]:
+             ref: str = "", session=None, download=None, framing: str | None = None,
+             scale: float | None = None) -> tuple[list[Path], list[str], float]:
     """Gera uma imagem por cena com o rosto do David. Devolve (ficheiros, URLs do fal.ai, custo)."""
     st = state()
     if not st.get("lora_url"):
@@ -272,8 +283,9 @@ def generate(scenes: list[str], out_dir: Path, *, width: int = 1080, height: int
     paths, urls, total = [], [], 0.0
     for i, p in enumerate(prompts):
         # o LoRA de retrato puxa o plano para a cara: no corpo inteiro pesa um pouco menos
-        scale = 0.85 if ((framing or DEFAULT_FRAMING) == "corpo" or "full body" in scenes[i].lower()) else 1.0
-        out = fal.run_sync(image_model(), {"prompt": p, "loras": [{"path": st["lora_url"], "scale": scale}],
+        sc = scale if scale is not None else (
+            0.85 if ((framing or DEFAULT_FRAMING) == "corpo" or "full body" in scenes[i].lower()) else 1.0)
+        out = fal.run_sync(image_model(), {"prompt": p, "loras": [{"path": st["lora_url"], "scale": sc}],
                                            "image_size": {"width": w, "height": h}, "num_images": 1,
                                            "num_inference_steps": 28, "guidance_scale": 3.5,
                                            "output_format": "jpeg", "enable_safety_checker": True},

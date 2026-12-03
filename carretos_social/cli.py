@@ -1275,6 +1275,57 @@ def cmd_carrossel_tema(a):
     print(f"Criada publicação #{pid} (carrossel de {len(paths)} slides, Para aprovar)")
 
 
+COMPARE_PHRASE = ("Arriscar faz parte de crescer. Quem nunca arrisca fica sempre no mesmo sítio. "
+                  "E tu, estás à espera de quê para dar o primeiro passo?")
+
+
+def cmd_rosto_comparar(a):
+    """Mesmo áudio (voz a 1,0) e mesma imagem em 3 modelos de lip-sync: 3 rascunhos lado a lado, sem data."""
+    from .media import fal_video, image_gen, rosto
+    acc = account(a.account)
+    if not rosto.allowed_account(acc.id, False):
+        raise SystemExit("A comparação de lip-sync é feita numa conta pessoal do David.")
+    phrase = (a.phrase or COMPARE_PHRASE).strip()
+    keys = [k for k in (a.models or fal_video.COMPARE_DEFAULT) if k in fal_video.LIPSYNC_MODELS][:4]
+    est = fal_video.estimate_compare(phrase, keys)
+    print(f"Custo estimado: {est['usd_total']:.2f} USD ({len(keys)} modelos, ~{est['segundos']} s cada)")
+    out = _out_dir(acc.id, "rosto")
+    res = fal_video.compare_lipsync(acc, phrase, out, keys=keys)
+    share = res["image_cost"] / max(1, len([r for r in res["results"] if r.get("video")]))
+    made = []
+    with connect() as conn:
+        for r in res["results"]:
+            if not r.get("video"):
+                print(f"{r['label']}: falhou ({r['error']})")
+                continue
+            cover = image_gen.cover(res["image"], r["label"], out / f"{Path(r['video']).stem}_capa.jpg",
+                                    size=(1080, 1920))
+            vid = add_media(conn, "video", r["video"], None, {"account": acc.id, "ai_generated": True,
+                                                              "fal_cost": r["cost"]})
+            cov = add_media(conn, "cover", str(cover), vid)
+            extra = {"ai_generated": True, "framing": "americano", "locucao": _voice_used(acc.narrator),
+                     "fal": {"estimate": round(r["estimate"] + share, 4), "cost": round(r["cost"] + share, 4),
+                             "mode": "comparar", "steps": [f"{r['label']} ({r['model']}), {res['seconds']} s"]},
+                     "lipsync": {"key": r["key"], "label": r["label"], "model": r["model"]}}
+            caption = (f"Teste de lip-sync: {r['label']}. Mesma imagem e mesmo áudio (voz a 1,0) nos 3 modelos. "
+                       f"Escolhe o melhor em «🧑 O meu rosto» → Comparação de lip-sync.\n\n{phrase}")
+            pid = add_post(conn, account_id=acc.id, format="reel" if acc.platform == "instagram" else "video",
+                           title=f"[TESTE] Lip-sync · {r['label']}"[:80], hook=r["label"],
+                           caption=_ai_caption(caption), hashtags=[], media_ids=[vid], cover_id=cov,
+                           script=json.dumps(extra, ensure_ascii=False), scheduled_at=None, pillar="",
+                           status="draft")
+            made.append({"post_id": pid, "key": r["key"], "label": r["label"], "cost": round(r["cost"] + share, 4),
+                         "estimate": round(r["estimate"] + share, 4)})
+            print(f"Publicação #{pid} ({r['label']}): custo real {r['cost'] + share:.4f} USD")
+    st = rosto.state()
+    st["comparacao"] = {"quando": datetime.now().isoformat(timespec="minutes"), "frase": phrase, "posts": made,
+                        "falhas": [r for r in res["results"] if not r.get("video")],
+                        "audio_10": res["audio_10"], "audio_11": res["audio_11"], "fala_10": res["speech_10"],
+                        "fala_11": res["speech_11"]}
+    rosto._save(st)
+    return made
+
+
 def cmd_rosto_criar(a):
     acc = account(a.account)
     with connect() as conn:
@@ -1397,6 +1448,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--mode", choices=["falar", "narracao", "lipsync"], default="",
                    help="falar = «Eu a falar» (por omissão nas contas pessoais); narracao; lipsync = uma frase")
     s.add_argument("--movimento", choices=["misto", "parado", "a caminhar"], default="misto")
+    s2 = add("rosto-comparar-lipsync", cmd_rosto_comparar, "mesmo áudio e imagem em 3 modelos de lip-sync")
+    s2.add_argument("--account", default="ig_davidcarreto"); s2.add_argument("--phrase", default="")
+    s2.add_argument("--models", nargs="*")
     s.add_argument("--schedule")
     s.add_argument("--explicit", action="store_true", help="contas que não são pessoais do David (só se ele pedir)")
     s.add_argument("--framing", choices=["rosto", "meio", "americano", "corpo"], default="",

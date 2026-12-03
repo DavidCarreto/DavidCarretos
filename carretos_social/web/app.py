@@ -1380,6 +1380,7 @@ def _voice_tests_dir() -> Path:
 
 # ------------------------------------------------------------------ 🧑 O meu rosto (fal.ai)
 def _rosto_ctx():
+    from ..cli import COMPARE_PHRASE
     from ..media import fal, fal_video, rosto
     st = rosto.state()
     with connect() as conn:
@@ -1404,6 +1405,10 @@ def _rosto_ctx():
             "train_cost": rosto.train_cost(), "test_cost": rosto.image_estimate(len(rosto.TEST_SCENES), 1024, 1280),
             "est_a": fal_video.estimate_narration(10), "est_b": fal_video.estimate_lipsync(10),
             "est_falar": fal_video.estimate_talking(20), "est_falar_parado": fal_video.estimate_talking(20, "parado"),
+            "est_falar_caminhar": fal_video.estimate_talking(20, "a caminhar"),
+            "comparacao": rosto.state().get("comparacao"), "lipsync_models": fal_video.LIPSYNC_MODELS,
+            "lipsync_escolhido": rosto.chosen_lipsync(), "compare_default": fal_video.COMPARE_DEFAULT,
+            "est_compare": fal_video.estimate_compare(COMPARE_PHRASE), "compare_phrase": COMPARE_PHRASE,
             "est_img": rosto.image_estimate(1), "est_car": rosto.image_estimate(6), "fal": fal.status(),
             "personal": rosto.PERSONAL, "made": made, "last_a": last_a, "last_b": last_b,
             "scenes": [lbl for lbl, _ in rosto.TEST_SCENES]}
@@ -1484,6 +1489,54 @@ def rosto_test(request: Request):
     n = len(rosto.TEST_SCENES)
     job = jobs.enqueue("rosto-testar", [], f"Testar o meu rosto ({n} imagens)", user_id=me.id)
     return RedirectResponse(f"/rosto?msg={quote(f'{n} imagens de teste na fila (tarefa #{job}).')}#testes", 303)
+
+
+@app.post("/rosto/comparar")
+def rosto_compare(request: Request, frase: str = Form("")):
+    """Mesmo áudio e mesma imagem em 3 modelos de lip-sync → 3 rascunhos lado a lado (sem data)."""
+    from urllib.parse import quote
+    from ..cli import COMPARE_PHRASE
+    from ..media import fal, fal_video, rosto
+    me = request.state.user
+    if not me.is_admin:
+        return _forbidden()
+    if not rosto.ready():
+        return RedirectResponse(f"/rosto?erro={quote('Primeiro treina o rosto.')}", 303)
+    frase = (frase or COMPARE_PHRASE).strip()[:400]
+    try:
+        rosto.check_request(frase)
+        est = fal_video.estimate_compare(frase)["usd_total"]
+        fal.check_budget(est)
+    except (fal.FalError, rosto.RostoError) as exc:
+        return RedirectResponse(f"/rosto?erro={quote(str(exc))}", 303)
+    job = jobs.enqueue("rosto-comparar-lipsync", ["--account", "ig_davidcarreto", "--phrase", frase],
+                       "Comparar modelos de lip-sync (3 rascunhos)", user_id=me.id)
+    return RedirectResponse(f"/rosto?msg={quote(f'Comparação na fila (tarefa #{job}); custo estimado {est:.2f} USD.')}#comparar", 303)
+
+
+@app.post("/rosto/lipsync/escolher")
+def rosto_choose_lipsync(request: Request, modelo: str = Form(...)):
+    from urllib.parse import quote
+    from ..media import fal_video, rosto
+    if not request.state.user.is_admin:
+        return _forbidden()
+    if modelo not in fal_video.LIPSYNC_MODELS:
+        return RedirectResponse(f"/rosto?erro={quote('Modelo desconhecido.')}", 303)
+    rosto.set_lipsync(modelo)
+    label = fal_video.LIPSYNC_MODELS[modelo]["label"]
+    return RedirectResponse(f"/rosto?msg={quote(f'✓ {label} passa a ser o lip-sync por omissão.')}#comparar", 303)
+
+
+@app.get("/rosto/comparar/audio/{qual}")
+def rosto_compare_audio(request: Request, qual: str):
+    from ..media import rosto
+    if not request.state.user.is_admin:
+        return _forbidden()
+    cmp_ = rosto.state().get("comparacao") or {}
+    f = Path(cmp_.get("audio_10" if qual == "10" else "audio_11" if qual == "11" else "", "") or "/nao/existe")
+    if not f.exists() or f.suffix.lower() != ".wav":
+        return HTMLResponse("não existe", 404)
+    return FileResponse(f, media_type="audio/wav")
 
 
 @app.post("/rosto/criar")

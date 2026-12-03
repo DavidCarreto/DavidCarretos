@@ -118,7 +118,8 @@ Regras obrigatórias:
 def verified_facts(brand_id: str | None = None, account_id: str | None = None) -> list[str]:
     """Factos publicáveis da base de conhecimento (por secção), da marca indicada ou da conta em causa."""
     from .. import knowledge
-    return knowledge.publishable_lines(brand_id or _BRAND.get(), account_id)
+    # só as fichas válidas para ESTA conta (as limitadas a outras contas não contam)
+    return knowledge.publishable_lines(brand_id or _BRAND.get(), account_id or _ACCOUNT.get() or None)
 
 
 def brand_tone(brand_id: str | None = None) -> str:
@@ -210,6 +211,62 @@ def _unverified(text: str, known: set[str], min_digits: int = 1) -> list[str]:
     return bad
 
 
+PLACES = ("Cacém", "Lisboa", "Almada", "Santarém", "Mafra", "Coimbra", "Sintra", "Porto", "Setúbal", "Amadora",
+          "Oeiras", "Cascais", "Loures", "Odivelas", "Leiria", "Faro", "Braga", "Aveiro", "Évora", "Seixal",
+          "Barreiro", "Torres Vedras", "Vila Franca de Xira", "Queluz", "Benfica")
+_NUMWORD = {"um": "1", "uma": "1", "dois": "2", "duas": "2", "três": "3", "quatro": "4", "cinco": "5", "seis": "6",
+            "sete": "7", "oito": "8", "nove": "9", "dez": "10"}
+_COUNT = re.compile(r"\b(\d+|um|uma|dois|duas|três|quatro|cinco|seis|sete|oito|nove|dez)\s+(oficinas?|clientes|"
+                    r"carros|viaturas|mecânicos|colaboradores|funcionários|lojas|espaços|reparações|equipas|"
+                    r"franchis\w*)\b", re.I)
+_YEARS = re.compile(r"\b(?:19|20)\d{2}\b")
+_SINCE = re.compile(r"\b(?:há|desde há|com|mais de)\s+(\d+|dois|três|quatro|cinco|seis|sete|oito|nove|dez)\s+anos\b", re.I)
+
+
+def _fold(text: str) -> str:
+    import unicodedata
+    return unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+
+
+def unverified_claims(text: str, facts: list[str]) -> list[str]:
+    """Factos concretos (anos, locais, quantidades da empresa, franchising) que não estão nas fichas publicáveis
+    desta conta. Devolve os trechos a confirmar."""
+    ft = _fold(" ".join(facts))
+    out: list[str] = []
+    for m in _YEARS.finditer(text or ""):
+        if m.group(0) not in ft:
+            out.append(m.group(0))
+    for place in PLACES:
+        if re.search(rf"\b{re.escape(place)}\b", text or "", re.I) and _fold(place) not in ft:
+            out.append(place)
+    for m in list(_COUNT.finditer(text or "")) + list(_SINCE.finditer(text or "")):
+        n = m.group(1).lower()
+        digit = _NUMWORD.get(n, n)
+        noun = _fold(m.group(2) if m.re is _COUNT else "anos")[:6]
+        if not re.search(rf"\b({digit}|{_fold(n)})\s+(\w+\s+)?{noun}", ft):
+            out.append(m.group(0))
+    if re.search(r"franchis", text or "", re.I) and "franchis" not in ft:
+        out.append("franchising")
+    return list(dict.fromkeys(out))
+
+
+def mark_claims(text: str, facts: list[str]) -> str:
+    """Legenda: cada facto por confirmar fica [PREENCHER: confirmar «…»] (bloqueia a aprovação)."""
+    for c in unverified_claims(text, facts):
+        if f"«{c}»" not in text:
+            text = re.sub(rf"(?<!«){re.escape(c)}", f"[PREENCHER: confirmar «{c}»]", text, count=1)
+    return text
+
+
+def drop_claims(text: str, facts: list[str]) -> str:
+    """Texto dito pelo David: as frases com factos por confirmar saem (não se diz [PREENCHER] em voz alta)."""
+    if not unverified_claims(text, facts):
+        return text
+    parts = re.split(r"(?<=[.!?…])\s+", text.strip())
+    kept = [x for x in parts if not unverified_claims(x, facts)]
+    return " ".join(kept).strip()
+
+
 def guard_numbers(data: dict, facts: list[str] | None = None) -> dict:
     """Nenhum número inventado: cenas «stat» com números fora dos FACTOS CONFIRMADOS passam a texto sem o número;
     números soltos no ecrã saem; na legenda ficam [PREENCHER: …] (bloqueia a aprovação até o David confirmar)."""
@@ -232,6 +289,7 @@ def guard_numbers(data: dict, facts: list[str] | None = None) -> dict:
     if data.get("caption"):
         for n in dict.fromkeys(_unverified(data["caption"], known, 3)):
             data["caption"] = data["caption"].replace(n, f"[PREENCHER: confirmar «{n}»]")
+        data["caption"] = mark_claims(data["caption"], facts if facts is not None else verified_facts())
     return data
 
 
@@ -677,7 +735,7 @@ TALK_SCHEMA = _obj({
     "planos": {"type": "array", "items": _obj({"fala": STR, "cena": STR,
                                                "movimento": {"type": "string", "enum": ["parado", "a caminhar"]}})},
 })
-TALK_WPS = 2.6 * 1.1          # palavras por segundo da voz do David (velocidade 1,1 aprovada)
+TALK_WPS = 2.6                # palavras por segundo da voz do David a falar para a câmara (velocidade 1,0)
 
 
 def talking_script(acc: Account, topic: str, movements: list[str], seconds: int) -> dict:
@@ -704,9 +762,26 @@ planos: exatamente {n}, por esta ordem:
   palco, rua calma.
 - movimento: igual ao pedido acima.
 caption (sem a linha da IA; é acrescentada depois), hashtags e cover_text (máx. 5 palavras)."""
-    data = guard_numbers(_ask(prompt, TALK_SCHEMA, effort="high"))
+    facts = verified_facts()                      # só as fichas publicáveis desta conta
+    data = _ask(prompt, TALK_SCHEMA, effort="high")
+    words = sum(len((p.get("fala") or "").split()) for p in data.get("planos") or [])
+    claims = [c for p in data.get("planos") or [] for c in unverified_claims(p.get("fala", ""), facts)]
+    if words < total * 0.9 or words > total * 1.15 or claims:
+        # duração pedida (±2 s) e só factos confirmados: uma nova tentativa a corrigir
+        fix = (f"{prompt}\n\nCorrige este guião e devolve-o completo: "
+               + (f"tem {words} palavras de fala, precisa de ~{total} (±5 %) para ~{seconds} s. " if
+                  not total * 0.9 <= words <= total * 1.15 else "")
+               + (f"Tira estes factos, que NÃO estão confirmados na base de conhecimento: {', '.join(claims)}. "
+                  if claims else "")
+               + json.dumps(data, ensure_ascii=False))
+        data2 = _ask(fix, TALK_SCHEMA, effort="high")
+        w2 = sum(len((p.get("fala") or "").split()) for p in data2.get("planos") or [])
+        if len(data2.get("planos") or []) >= n and abs(w2 - total) <= abs(words - total) + 4:
+            data = data2
+    data = guard_numbers(data, facts)
     planos = (data.get("planos") or [])[:n]
     for i, p in enumerate(planos):
         p["movimento"] = movements[i] if i < len(movements) else p.get("movimento", "parado")
+        p["fala"] = drop_claims(p.get("fala", ""), facts)       # nunca dizer em voz alta um facto por confirmar
     data["planos"] = planos
     return data
