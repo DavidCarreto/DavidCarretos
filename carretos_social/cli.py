@@ -1172,7 +1172,7 @@ def default_face_mode(account_id: str, mode: str = "") -> str:
     """Vídeos com o rosto: nas contas pessoais o modo por omissão é «Eu a falar» (lip-sync do guião todo);
     «Narração» continua como opção (decisão do David, 03/12/2026)."""
     from .media.rosto import PERSONAL
-    if mode in ("falar", "lipsync", "narracao"):
+    if mode in ("falar", "falar_foto", "lipsync", "narracao"):
         return mode
     return "falar" if account_id in PERSONAL else "narracao"
 
@@ -1189,7 +1189,7 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
     out = _out_dir(acc.id, "rosto")
     # enquadramento: corpo inteiro por omissão; no lip-sync, plano americano (a boca tem de se ver bem)
     mode = default_face_mode(acc.id, mode)
-    framing = framing or ("americano" if (kind == "video" and mode in ("lipsync", "falar"))
+    framing = framing or ("americano" if (kind == "video" and mode in ("lipsync", "falar", "falar_foto"))
                           else rosto.DEFAULT_FRAMING)
     extra: dict = {"ai_generated": True, "fal": {}, "framing": framing}
     if kind == "video":
@@ -1218,6 +1218,17 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
         return {"post_id": post_id, "cost": cost, "estimate": est}
     if kind == "video":
         if mode == "falar":
+            from .media import base_videos
+            if not base_videos.approved():
+                raise SystemExit(fal_video.no_base_message(seconds))
+            est = fal_video.estimate_base(seconds)
+            print(f"Custo estimado: {est['usd_total']:.2f} USD («Eu a falar» sobre os vídeos base, "
+                  f"{est['planos']} plano(s), ~{est['segundos']} s)")
+            res = fal_video.base_talking_video(acc, topic, seconds, out, phrase=phrase)
+            title, caption, tags = res.get("title") or topic[:80], res.get("caption") or "", res.get("hashtags") or []
+            extra["planos"] = [{"fala": p["fala"]} for p in res.get("planos", [])]
+            mode = "falar_base"
+        elif mode == "falar_foto":
             est = fal_video.estimate_talking(seconds, movimento)
             print(f"Custo estimado: {est['usd_total']:.2f} USD («Eu a falar», {est['planos']} plano(s): "
                   f"{', '.join(est['movimentos'])}, ~{est['segundos']} s)")
@@ -1324,6 +1335,17 @@ def cmd_rosto_comparar(a):
                         "fala_11": res["speech_11"]}
     rosto._save(st)
     return made
+
+
+def cmd_rosto_base_analisar(a):
+    """Analisa vídeos base (cortes de 5–15 s para o David aprovar)."""
+    from .media import base_videos
+    ids = a.video or [v["id"] for v in base_videos.index()["videos"] if v.get("status") == "por analisar"]
+    for vid in ids:
+        res = base_videos.analyze(vid)
+        segs = res.get("segments", [])
+        ok = sum(1 for x in segs if x["status"] == "pendente")
+        print(f"Vídeo {vid}: {len(segs)} segmento(s), {ok} para aprovar, {len(segs) - ok} excluído(s).")
 
 
 def cmd_rosto_criar(a):
@@ -1445,9 +1467,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--account", required=True); s.add_argument("--kind", choices=["imagem", "carrossel", "video"], required=True)
     s.add_argument("--topic", default=""); s.add_argument("--seconds", type=int, default=10)
     s.add_argument("--slides", type=int, default=6); s.add_argument("--phrase", default="")
-    s.add_argument("--mode", choices=["falar", "narracao", "lipsync"], default="",
-                   help="falar = «Eu a falar» (por omissão nas contas pessoais); narracao; lipsync = uma frase")
+    s.add_argument("--mode", choices=["falar", "falar_foto", "narracao", "lipsync"], default="",
+                   help="falar = «Eu a falar» sobre os vídeos base (por omissão nas contas pessoais); falar_foto = a "
+                        "partir de foto; narracao; lipsync = uma frase")
     s.add_argument("--movimento", choices=["misto", "parado", "a caminhar"], default="misto")
+    s3 = add("rosto-base-analisar", cmd_rosto_base_analisar, "analisa vídeos base (segmentos para aprovar)")
+    s3.add_argument("--video", nargs="*")
     s2 = add("rosto-comparar-lipsync", cmd_rosto_comparar, "mesmo áudio e imagem em 3 modelos de lip-sync")
     s2.add_argument("--account", default="ig_davidcarreto"); s2.add_argument("--phrase", default="")
     s2.add_argument("--models", nargs="*")

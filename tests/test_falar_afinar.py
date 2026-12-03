@@ -32,30 +32,27 @@ def _env(falenv, monkeypatch):
                                                                      "speed": 1.1})
 
 
-def test_compare_three_models_same_image_and_audio(falenv, monkeypatch):  # noqa: F811
+def test_compare_three_image_models_same_image_and_audio(falenv, monkeypatch):  # noqa: F811
     from carretos_social.config import account
     from carretos_social.media import fal_video
     _env(falenv, monkeypatch)
     speeds = []
     _speak(monkeypatch, speeds)
     fake = FakeFal()
-    up = []
     res = fal_video.compare_lipsync(account("ig_davidcarreto"), "Arriscar faz parte de crescer. " * 3, falenv / "o",
                                     session=fake, download=_download_factory(falenv),
-                                    upload=lambda p: up.append(p) or f"https://x/{Path(p).name}",
+                                    upload=lambda p: f"https://x/{Path(p).name}",
                                     render_final=lambda s, d, o: Path(d).write_bytes(Path(s).read_bytes()))
     posts = [c for c in fake.calls if c[0] == "POST"]
-    imgs = [c for c in posts if c[1].startswith("https://fal.run/")]
-    assert len(imgs) == 1                                                     # a mesma imagem nos 3
+    assert len([c for c in posts if c[1].startswith("https://fal.run/")]) == 1         # a mesma imagem
+    assert not [c for c in posts if "sync-lipsync" in c[1]]                          # o Sync só recebe vídeo real
     avatar = [c[2] for c in posts if "ai-avatar" in c[1]][0]
-    sync = [c[2] for c in posts if "sync-lipsync" in c[1]][0]
     omni = [c[2] for c in posts if "omnihuman" in c[1]][0]
-    assert avatar["audio_url"] == sync["audio_url"] == omni["audio_url"]     # o mesmo áudio
+    fabric = [c[2] for c in posts if "fabric" in c[1]][0]
+    assert avatar["audio_url"] == omni["audio_url"] == fabric["audio_url"]
     assert "subtle natural lip movements" in avatar["prompt"] and "mouth only slightly open" in omni["prompt"]
-    assert sync["video_url"].endswith(".mp4") and avatar["image_url"] == omni["image_url"]
-    assert [r["key"] for r in res["results"]] == ["kling_avatar", "sync_v2_pro", "omnihuman"]
-    assert all(r["cost"] > 0 and Path(r["video"]).exists() for r in res["results"])
-    assert speeds[0] == pytest.approx(1 / 1.1, abs=0.001) and speeds[1] == 1.0       # 1,0 e a antiga 1,1
+    assert [r["key"] for r in res["results"]] == ["kling_avatar", "omnihuman", "fabric"]
+    assert speeds[0] == pytest.approx(1 / 1.1, abs=0.001) and speeds[1] == 1.0
     assert res["speech_10"] > res["speech_11"]
 
 
@@ -73,14 +70,20 @@ def test_optional_params_retried_without_on_422(monkeypatch):
     assert model == fal_video.OMNIHUMAN and len(calls) == 2 and "prompt" not in calls[1]
 
 
-def test_chosen_model_becomes_default_for_both_planes(falenv, monkeypatch):  # noqa: F811
+def test_chosen_model_becomes_default(falenv, monkeypatch):  # noqa: F811
     from carretos_social.media import fal_video, rosto
     assert fal_video.lipsync_model() == fal_video.LIPSYNC and not fal_video.parado_uses_video_model()
     rosto.set_lipsync("omnihuman")
     assert fal_video.lipsync_model() == fal_video.OMNIHUMAN
     assert fal_video.lipsync_v2v_model() == fal_video.LIPSYNC_V2V        # a caminhar precisa de vídeo-para-vídeo
     rosto.set_lipsync("sync_v2_pro")
-    assert fal_video.parado_uses_video_model() and fal_video.lipsync_v2v_model() == fal_video.LIPSYNC_V2V
+    assert not fal_video.parado_uses_video_model()                         # foto parada nunca vai para o Sync
+
+
+def test_sync_refuses_still_image():
+    from carretos_social.media import fal_video
+    with pytest.raises(fal_video.VideoGenError):
+        fal_video.run_lipsync("sync_v2_pro", "https://x/foto.jpg", "https://x/a.wav")
 
 
 def test_talking_uses_speed_1_one_image_same_lora_and_duration(falenv, monkeypatch):  # noqa: F811

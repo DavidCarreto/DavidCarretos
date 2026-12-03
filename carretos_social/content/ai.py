@@ -785,3 +785,32 @@ caption (sem a linha da IA; é acrescentada depois), hashtags e cover_text (máx
         p["fala"] = drop_claims(p.get("fala", ""), facts)       # nunca dizer em voz alta um facto por confirmar
     data["planos"] = planos
     return data
+
+
+FRAMES_SCHEMA = _obj({"pessoas": {"type": "integer"}, "rosto_de_frente": {"type": "boolean"},
+                      "logotipos_terceiros": {"type": "boolean"}, "logotipos": STR, "luz_boa": {"type": "boolean"},
+                      "a_falar": {"type": "boolean"}, "nota": STR})
+
+
+def check_frames(frames: list[bytes]) -> dict:
+    """Vídeos base do David: verifica fotogramas de um segmento (só o David, rosto de frente, luz, a falar,
+    logótipos de terceiros na roupa ou no cenário). Usa a chave das redes sociais."""
+    import base64
+    content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                            "data": base64.b64encode(f).decode()}} for f in frames]
+    content.append({"type": "text", "text": (
+        "Estes fotogramas são do mesmo segmento de um vídeo (início, meio, fim). Responde em JSON:\n"
+        "- pessoas: n.º máximo de pessoas visíveis num fotograma;\n"
+        "- rosto_de_frente: a pessoa principal tem o rosto de frente e bem visível em todos;\n"
+        "- logotipos_terceiros: há algum logótipo, marca ou emblema de terceiros visível na roupa ou no cenário "
+        "(ex.: marcas de roupa, emblemas de carros, nomes de empresas); o volante/tablier sem emblema visível não conta;\n"
+        "- logotipos: quais (vazio se nenhum);\n"
+        "- luz_boa: a cara está bem iluminada (nem escura nem queimada);\n"
+        "- a_falar: a pessoa parece estar a falar (boca a mexer entre fotogramas);\n"
+        "- nota: uma frase curta em português de Portugal.")})
+    response = client().beta.messages.create(
+        model=MODEL, max_tokens=1500, messages=[{"role": "user", "content": content}],
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": FRAMES_SCHEMA}},
+        betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+    text = next(b.text for b in response.content if b.type == "text")
+    return json.loads(text)

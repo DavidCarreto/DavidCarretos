@@ -296,9 +296,17 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, sli
     movimento = movimento if movimento in ("misto", "parado", "a caminhar") else "misto"
     if tipo == "video":
         if modo == "falar":
+            from ..media import base_videos
+            if not base_videos.approved():
+                return fal_video.no_base_message(segundos) + (" Pergunta ao David qual prefere (modo=narracao ou "
+                                                              "modo=falar_foto) e mostra o custo antes.")
+            est = fal_video.estimate_base(segundos)
+            desc = (f"«Eu a falar» de ~{est['segundos']} s sobre os vídeos base reais do David (lip-sync "
+                    f"vídeo-para-vídeo com a voz ElevenLabs da conta, {est['planos']} plano(s))")
+        elif modo == "falar_foto":
             est = fal_video.estimate_talking(segundos, movimento)
-            desc = (f"«Eu a falar» de ~{est['segundos']} s: o David diz o guião todo para a câmara com a boca "
-                    f"sincronizada, {est['planos']} plano(s) ({', '.join(est['movimentos'])}), voz ElevenLabs")
+            desc = (f"«Eu a falar» a partir de foto, ~{est['segundos']} s, {est['planos']} plano(s) "
+                    f"({', '.join(est['movimentos'])}); menos natural do que com os vídeos base")
         elif modo == "lipsync":
             est = fal_video.estimate_lipsync(fal_video.estimate_words(frase))
             desc = f"vídeo lip-sync de ~{est['segundos']} s"
@@ -345,9 +353,10 @@ def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 20, s
         tema: tema/cenário (ex.: «eu na oficina a falar de risco»).
         segundos: duração do vídeo (ex.: 20).
         slides: slides do carrossel (5 a 7).
-        modo: falar («Eu a falar»: o David diz o guião todo para a câmara com a boca sincronizada; POR OMISSÃO nas
-            contas pessoais e sempre que o pedido é um vídeo do David na primeira pessoa) | narracao (voz por cima
-            das cenas, só se o David pedir) | lipsync (uma frase curta, até 15 s).
+        modo: falar («Eu a falar» sobre os VÍDEOS BASE reais do David, com a boca sincronizada; POR OMISSÃO nas
+            contas pessoais e sempre que o pedido é um vídeo do David na primeira pessoa; sem vídeos base aprovados
+            devolve as alternativas) | falar_foto (a partir de foto, menos natural) | narracao (voz por cima das
+            cenas, só se o David pedir) | lipsync (uma frase curta a partir de foto, até 15 s).
         frase: opcional; o texto exato que o David quer dizer (vazio = a IA escreve o guião a partir do tema).
         confirmado: true só depois de o David aceitar o custo.
         outra_conta_pedida: true só se o David pediu explicitamente uma conta que não é pessoal.
@@ -423,8 +432,9 @@ O que fazes e quanto custa (aproximado):
   (corpo inteiro por omissão; no lip-sync, plano americano, dos joelhos para cima; precisa do modelo treinado em
   «🧑 O meu rosto», com pelo menos 5 fotos de corpo inteiro para o corpo e a roupa saírem parecidos): imagem ~0,04–0,08 USD cada; vídeo com narração ~1,2 USD por 10 s (clipes Kling SEM som +
   voz ElevenLabs por cima); «EU A FALAR» (modo por omissão nas contas pessoais): o David diz o guião todo para a
-  câmara com a boca sincronizada, em planos até 15 s (parado: lip-sync a partir da imagem; a caminhar: clipe Kling
-  sem som + lip-sync vídeo-para-vídeo), ~3,3 USD por 20 s com 2 planos (um parado, um a caminhar). Quando o pedido
+  câmara com a boca sincronizada, sobre VÍDEOS BASE reais dele (aprovados em «🧑 O meu rosto» → Vídeos base;
+  lip-sync vídeo-para-vídeo, ~1,3 USD por 15 s). Sem vídeos base aprovados: avisa e propõe narração ou «a partir
+  de foto» (menos natural, ~3,2 USD por 20 s), com o custo. Quando o pedido
   é um vídeo do David na primeira pessoa («eu a dizer…», «vídeo meu a falar de…», «fala tu sobre…»), propõe
   «Eu a falar» (criar_com_rosto modo=falar) com o custo; narração só se ele pedir. Mostra SEMPRE o
   custo estimado antes e só gera com confirmação (criar_com_rosto). Teto mensal do fal.ai no ⚙ (60 USD por omissão).

@@ -47,3 +47,9 @@ por isso estão abandonados. Solução escolhida: o clone profissional da Eleven
   todos os não aprovados); o aprovado não. Estado migrado: «David Carreto (ElevenLabs)» aprovada a 01/12/2026 00:43 com
   o teste das 00:41 (Multilingual v2 · estab. 0.5 · semelh. 0.75 · estilo 0.05 · vel. 1.1); os outros testes dessa voz
   foram apagados uma vez, a pedido do David.
+
+## Vídeos base para o «Eu a falar» (autorização do David, 03/12/2026)
+- **Autorizados** como vídeos base (só a IMAGEM; o som é retirado e a voz vem da ElevenLabs): os 2 vídeos verticais
+  1080×1920 do David a falar para a câmara no carro (21 s e 43 s, os do treino na HeyGen).
+- **Não usar** o vídeo de 2020 do YouTube (aparência antiga e logótipos na camisola).
+- Outros vídeos só entram como vídeos base se o próprio David os carregar/escolher e aprovar os segmentos.

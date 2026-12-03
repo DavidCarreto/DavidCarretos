@@ -47,7 +47,8 @@ LIPSYNC_MODELS = {
                   "extra": {"prompt": SUBTLE, "resolution": "720p"}},
     "fabric": {"label": "VEED Fabric 1.0", "model": FABRIC, "input": "image", "extra": {"resolution": "720p"}},
 }
-COMPARE_DEFAULT = ("kling_avatar", "sync_v2_pro", "omnihuman")
+# o Sync só recebe VÍDEO real (com uma imagem parada a boca não mexe: #108); fica fora da comparação a partir de foto
+COMPARE_DEFAULT = ("kling_avatar", "omnihuman", "fabric")
 NEGATIVE = ("speeding, fast driving, racing, drifting, motion blur from speed, reckless driving, other people, crowd, "
             "celebrity, logos, brand badges, car emblems, Mercedes-Benz star emblem, text, watermark, distorted face, extra fingers, low quality")
 NEGATIVE_BODY = ", cropped feet, feet out of frame, cut-off legs, close-up, zoom in, camera push-in, walking towards camera"
@@ -87,9 +88,8 @@ def lipsync_v2v_model() -> str:
 
 
 def parado_uses_video_model() -> bool:
-    """Se o David escolheu um modelo vídeo-para-vídeo, o plano parado também o usa (imagem parada → vídeo)."""
-    m = LIPSYNC_MODELS.get(rosto.chosen_lipsync())
-    return bool(m and m["input"] == "video") and not os.environ.get("FAL_MODELO_LIPSYNC")
+    """O plano parado a partir de foto usa sempre um modelo de imagem: o Sync só trabalha sobre vídeo real."""
+    return False
 
 
 def _flexible(model: str) -> bool:
@@ -387,6 +387,9 @@ def _split_phrase(text: str, moves: list[str]) -> list[str]:
 def run_lipsync(key_or_model: str, source_url: str, audio_url: str, session=None) -> tuple[dict, str]:
     """Chama um modelo de lip-sync (imagem+áudio ou vídeo+áudio) com as instruções de boca natural. Se o modelo
     recusar um parâmetro opcional (422), repete só com os obrigatórios; se não existir (404), usa o de reserva."""
+    if re.search(r"\.(jpe?g|png|webp)(\?|$)", source_url or "", re.I) and (
+            "sync-lipsync" in key_or_model or (LIPSYNC_MODELS.get(key_or_model) or {}).get("input") == "video"):
+        raise VideoGenError("Este modelo de lip-sync só recebe vídeo real (com uma imagem parada a boca não mexe).")
     m = LIPSYNC_MODELS.get(key_or_model) or next(
         (x for x in LIPSYNC_MODELS.values() if x["model"] == key_or_model),
         {"model": key_or_model, "input": "video" if "sync-lipsync" in key_or_model else "image", "extra": {}})
@@ -402,16 +405,6 @@ def run_lipsync(key_or_model: str, source_url: str, audio_url: str, session=None
             return fal.run_queue(LIPSYNC_V2V_FALLBACK, {**base, "sync_mode": "cut_off"}, max_wait=1800,
                                  session=session), LIPSYNC_V2V_FALLBACK
         raise
-
-
-def still_video(image: Path, seconds: float, dest: Path) -> Path:
-    """Vídeo a partir da imagem parada (para os modelos vídeo-para-vídeo no plano parado), com um zoom muito lento."""
-    frames = int(math.ceil(seconds * 25)) + 5
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(image), "-vf",
-                    f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-                    f"zoompan=z='1+0.03*on/{frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=25",
-                    "-t", f"{seconds + 0.2:.2f}", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(dest)], check=True)
-    return dest
 
 
 def _speak_padded(text: str, tmp: Path, name: str, narrator: str, lead: float = TALK_LEAD) -> tuple[Path, float]:
@@ -501,10 +494,6 @@ def talking_video(acc, topic: str, seconds: int, out_dir: Path, *, movimento: st
                                          secs, tmp / f"p{i}_clipe.mp4", session=session, download=download)
             res, lmodel = run_lipsync(lipsync_v2v_model(), send(clip_path), audio_url, session=session)
             steps.append(f"plano {i} (a caminhar): Kling {clip_seconds(vmodel, secs)} s + {lmodel} {_billed(secs)} s")
-        elif parado_uses_video_model():
-            sv = still_video(image, secs, tmp / f"p{i}_parado.mp4")
-            res, lmodel = run_lipsync(lipsync_v2v_model(), send(sv), audio_url, session=session)
-            steps.append(f"plano {i} (parado): {lmodel} {_billed(secs)} s")
         else:
             res, lmodel = run_lipsync(lipsync_model(), image_url, audio_url, session=session)
             steps.append(f"plano {i} (parado): {lmodel} {_billed(secs)} s")
@@ -557,6 +546,7 @@ def _join(parts: list[Path], tmp: Path, final: Path, subs: list[dict], render_fn
 
 # ------------------------------------------------------------------ comparação de modelos de lip-sync
 def estimate_compare(phrase: str, keys=COMPARE_DEFAULT) -> dict:
+    keys = [k for k in keys if LIPSYNC_MODELS[k]["input"] == "image"]
     secs = max(MIN_SECONDS, estimate_words(phrase) * 1.1 + TALK_LEAD + TALK_TAIL)
     per = {k: clip_cost(LIPSYNC_MODELS[k]["model"], _billed(secs)) for k in keys}
     img = rosto.image_estimate(1, 1088, 1920)
@@ -589,17 +579,12 @@ def compare_lipsync(acc, phrase: str, out_dir: Path, *, keys=COMPARE_DEFAULT, sc
     imgs, urls, img_cost = rosto.generate([sc], tmp, width=1088, height=1920, kind="imagem da comparação",
                                           session=session, download=download, framing="americano",
                                           scale=talk_lora_scale())
-    video_src = None
     results = []
+    keys = [k for k in keys if LIPSYNC_MODELS[k]["input"] == "image"]     # a partir de foto: só modelos de imagem
     for k in keys:
         m = LIPSYNC_MODELS[k]
         try:
-            if m["input"] == "video":
-                if video_src is None:
-                    video_src = (upload or rosto.public_url)(still_video(imgs[0], secs, tmp / "parado.mp4"))
-                res, model = run_lipsync(k, video_src, audio_url, session=session)
-            else:
-                res, model = run_lipsync(k, urls[0], audio_url, session=session)
+            res, model = run_lipsync(k, urls[0], audio_url, session=session)
             url = (res.get("video") or {}).get("url")
             if not url:
                 raise VideoGenError("o fal.ai respondeu sem vídeo")
@@ -621,3 +606,103 @@ def compare_lipsync(acc, phrase: str, out_dir: Path, *, keys=COMPARE_DEFAULT, sc
     return {"results": results, "image": str(imgs[0]), "image_cost": img_cost, "seconds": secs, "estimate": est,
             "audio_10": str(wav), "audio_11": str(old_wav), "speech_10": round(speech, 2),
             "speech_11": round(old_speech, 2)}
+
+
+# ------------------------------------------------------------------ (d) «Eu a falar» sobre VÍDEOS BASE reais do David
+def base_lipsync_model() -> str:
+    """Lip-sync vídeo-para-vídeo (Sync Lipsync 2 Pro por omissão; FAL_MODELO_LIPSYNC_VIDEO para mudar)."""
+    return os.environ.get("FAL_MODELO_LIPSYNC_VIDEO", LIPSYNC_V2V)
+
+
+def base_planes(seconds: int) -> int:
+    return max(1, math.ceil(seconds / 13))
+
+
+def estimate_base(seconds: int) -> dict:
+    """Só o lip-sync (não há imagens nem clipes gerados): segundos de áudio × preço do modelo."""
+    n = base_planes(seconds)
+    per = max(MIN_SECONDS, seconds / n)
+    lip = sum(clip_cost(base_lipsync_model(), _billed(per)) for _ in range(n))
+    return {"modo": "eu a falar (vídeo base)", "planos": n, "segundos": round(per * n), "usd_imagens": 0.0,
+            "usd_video": 0.0, "usd_lipsync": round(lip, 3), "modelo_lipsync_video": base_lipsync_model(),
+            "usd_total": round(lip, 2)}
+
+
+def no_base_message(seconds: int = 15) -> str:
+    """Sem vídeos base aprovados: avisar e propor as alternativas com o custo."""
+    narr = estimate_narration(seconds)["usd_total"]
+    foto = estimate_talking(seconds, "parado")["usd_total"]
+    return (f"Ainda não há vídeos base aprovados («🧑 O meu rosto» → Vídeos base): carrega vídeos teus a falar para a "
+            f"câmara e aprova os segmentos. Alternativas: narração por cima das cenas (~{narr:.2f} USD para "
+            f"{seconds} s) ou «Eu a falar» a partir de foto (~{foto:.2f} USD; menos natural).")
+
+
+def base_talking_video(acc, topic: str, seconds: int, out_dir: Path, *, phrase: str = "", script: dict | None = None,
+                       session=None, download=None, upload=None, render_final=None, segs: list[dict] | None = None
+                       ) -> dict:
+    """O David a falar sobre os seus VÍDEOS BASE: para cada plano (≤ 15 s), segmentos aprovados cortados à duração
+    do áudio (vários seguidos se for preciso, nunca o mesmo duas vezes seguidas) + lip-sync vídeo-para-vídeo com a
+    voz ElevenLabs da conta (velocidade 1,0). O som dos vídeos base nunca é usado."""
+    from . import base_videos
+    from .video_editor import EditOptions, render
+    _require_elevenlabs(acc)
+    rosto.check_request(f"{topic} {phrase}")
+    segs = segs if segs is not None else base_videos.approved()
+    if not segs:
+        raise VideoGenError(no_base_message(seconds))
+    est = estimate_base(seconds)
+    fal.check_budget(est["usd_total"])
+    moves = ["parado"] * base_planes(seconds)
+    if script is None:
+        if phrase:
+            script = {"title": topic[:80] or phrase[:80], "caption": phrase, "hashtags": [], "cover_text": "",
+                      "planos": [{"fala": f, "movimento": "parado"} for f in _split_phrase(phrase, moves)]}
+        else:
+            from ..content.ai import talking_script
+            script = talking_script(acc, topic, moves, seconds)
+    planos = [p for p in script.get("planos") or [] if (p.get("fala") or "").strip()]
+    if not planos:
+        raise VideoGenError("o guião ficou sem falas")
+    for p in planos:
+        rosto.check_request(p["fala"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    tmp = out_dir / f"falar_base_{stamp}"
+    tmp.mkdir(parents=True, exist_ok=True)
+    send = upload or rosto.public_url
+    spoken = [_speak_padded(p["fala"], tmp, f"p{i}", acc.narrator) for i, p in enumerate(planos, 1)]
+    for i, (_, speech) in enumerate(spoken, 1):
+        if speech > 14.0:
+            raise VideoGenError(f"A fala do plano {i} dá {speech:.1f} s: o máximo por plano é 14 s. Encurta-a.")
+    secs_list = plane_seconds([sp for _, sp in spoken], ["parado"] * len(planos), seconds)
+    cost, steps, parts, subs, offset, last, cover = 0.0, [], [], [], 0.0, None, None
+    model = base_lipsync_model()
+    for i, (p, (speech_wav, speech), secs) in enumerate(zip(planos, spoken, secs_list), 1):
+        wav = tmp / f"p{i}.wav"
+        _pad(speech_wav, wav, TALK_LEAD, secs)
+        seq = base_videos.pick_sequence(secs, last, segs, offset=i - 1)
+        last = seq[-1]["id"]
+        src = base_videos.build_source(seq, secs, tmp / f"p{i}_base.mp4")
+        cover = cover or (base_videos.base_dir() / "segmentos" / seq[0]["thumb"])
+        res, used = run_lipsync(model, send(src), send(wav), session=session)
+        c = fal.record("lip-sync (vídeo base)", used, clip_cost(used, _billed(secs)),
+                       estimate=clip_cost(model, _billed(secs)), note=f"plano {i}: {secs:.1f} s, "
+                       f"segmentos {', '.join(s['id'] for s in seq)}")
+        url = (res.get("video") or {}).get("url")
+        if not url:
+            raise VideoGenError(f"o fal.ai respondeu sem vídeo no plano {i}")
+        cost += c
+        steps.append(f"plano {i}: {used} {_billed(secs)} s sobre {len(seq)} segmento(s) de vídeo base")
+        raw = tmp / f"p{i}_raw.mp4"
+        (download or rosto._download)(url, raw)
+        part = tmp / f"p{i}_final.mp4"
+        _mux(raw, wav, secs, part)
+        parts.append(part)
+        subs.append(_subtitle(p["fala"], offset + TALK_LEAD, speech))
+        offset += secs
+    final = out_dir / f"falar_base_{stamp}_1080x1920.mp4"
+    _join(parts, tmp, final, subs, render_final or render, EditOptions)
+    return {"video": str(final), "cover_frame": str(cover) if cover else None, "duration": round(offset, 2),
+            "fal_cost": round(cost, 4), "fal_estimate": est, "fal_steps": steps, "framing": "vídeo base",
+            "voice": acc.narrator, "title": script.get("title") or topic[:80], "caption": script.get("caption") or "",
+            "hashtags": script.get("hashtags") or [], "cover_text": script.get("cover_text"), "planos": planos}

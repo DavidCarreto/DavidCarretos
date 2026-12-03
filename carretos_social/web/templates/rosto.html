@@ -43,6 +43,30 @@ Para os vídeos de corpo inteiro, junta pelo menos {{ min_body }} fotos de corpo
 </div>{% endfor %}
 </div>
 
+<div class="card" style="margin-bottom:12px" id="base">
+<b>Vídeos base (eu a falar)</b>
+<p class="muted" style="font-size:12px;margin:4px 0 8px">Vídeos reais teus a falar para a câmara (curtos ou longos, horizontais ou verticais, mínimo 720p). O Studio corta segmentos de 5–15 s em que estás sozinho no plano, de frente, com boa luz, a falar e sem cortes de câmara; recorta para 9:16 centrado no rosto e tira o som (a voz é sempre a ElevenLabs da conta). Segmentos com logótipos de terceiros na roupa ou no cenário são excluídos. Aprova os que queres usar: o «Eu a falar» usa só os aprovados (lip-sync vídeo-para-vídeo, ~{{ '%.2f'|format(est_base.usd_total) }} USD por 15 s). <b>Aprovados: {{ base_approved }}</b>.</p>
+<form method="post" action="/rosto/base/carregar" enctype="multipart/form-data" class="grid" style="gap:8px">
+<label>Carregar vídeos</label><input type="file" name="videos" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" multiple required>
+<button class="btn gold">⬆ Carregar e analisar</button></form>
+{% if base_library %}<form method="post" action="/rosto/base/biblioteca" class="grid" style="gap:8px;margin-top:8px">
+<label>Ou escolher da biblioteca do Studio</label><select name="token">{% for v in base_library %}<option value="{{ v.token }}">{{ v.name }}</option>{% endfor %}</select>
+<button class="btn">Usar este vídeo</button></form>{% endif %}
+{% if base.videos %}<table class="perm" style="font-size:12px;margin-top:10px"><tr><th style="text-align:left">Vídeo</th><th>Formato</th><th>Duração</th><th>Estado</th><th></th></tr>
+{% for v in base.videos %}<tr><td style="text-align:left">{{ v.name }}{% if v.nota %}<br><span class="muted">{{ v.nota }}</span>{% endif %}</td><td>{{ v.width }}×{{ v.height }}</td><td>{{ '%.0f'|format(v.duration) }} s</td>
+<td>{{ v.status }}{% if v.segmentos is defined %} · {{ v.segmentos }} segmento(s){% endif %}</td>
+<td>{% if v.status != 'recusado' %}<form method="post" action="/rosto/base/analisar/{{ v.id }}"><button class="btn">Analisar de novo</button></form>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+{% if base.segments %}<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px">
+{% for g in base.segments %}<div style="border:1px solid var(--border,#333);padding:6px;border-radius:6px{{ ';opacity:.55' if g.status == 'excluido' }}">
+<a href="/rosto/base/ficheiro/{{ g.file }}" target="_blank"><img src="/rosto/base/ficheiro/{{ g.thumb }}" alt="" loading="lazy" style="width:100%;aspect-ratio:9/16;object-fit:cover"></a>
+<p style="margin:4px 0;font-size:12px"><b>{{ '%.1f'|format(g.duration) }} s</b> · {{ g.video_name }} ({{ '%.0f'|format(g.start) }}–{{ '%.0f'|format(g.end) }} s)<br>
+<span class="{{ 'gold' if g.status == 'aprovado' else 'muted' }}">{{ {'aprovado': '✓ aprovado', 'excluido': '✕ excluído', 'pendente': 'por aprovar'}[g.status] }}</span>{% if g.nota %}<br><span class="muted">{{ g.nota }}</span>{% endif %}</p>
+<form method="post" action="/rosto/base/segmento/{{ g.id }}" style="display:flex;gap:4px;flex-wrap:wrap">
+{% if g.status != 'aprovado' and not g.bloqueado %}<button class="btn gold" name="acao" value="aprovar">Aprovar</button>{% endif %}
+{% if g.status != 'excluido' %}<button class="btn" name="acao" value="excluir">Excluir</button>{% endif %}</form></div>{% endfor %}
+</div>{% endif %}
+</div>
+
 <div class="card" style="margin-bottom:12px">
 <b>4. Criar com o meu rosto</b>
 <p class="muted" style="font-size:12px;margin:4px 0 8px">Custo estimado antes de gerar; custo real em «Para aprovar» e na lista abaixo. Nunca velocidade nem condução perigosa, nem outras pessoas reais, celebridades ou logótipos de terceiros. A voz é sempre a ElevenLabs da conta (o som do Kling nunca é usado).</p>
@@ -54,9 +78,10 @@ Para os vídeos de corpo inteiro, junta pelo menos {{ min_body }} fotos de corpo
  <option value="carrossel">Carrossel de 5–7 slides (~{{ '%.2f'|format(est_car) }} USD por 6)</option>
  <option value="imagem">Imagem única (~{{ '%.2f'|format(est_img) }} USD)</option></select>
 <label>Vídeo · modo</label><select name="modo">
- <option value="falar" selected>(a) Eu a falar para a câmara: o guião todo dito por mim, boca sincronizada (lip-sync, planos até 15 s)</option>
+ <option value="falar" selected>(a) Eu a falar sobre os meus vídeos base (lip-sync vídeo-para-vídeo, ~{{ '%.2f'|format(est_base.usd_total) }} USD por 15 s{{ '' if base_approved else '; precisa de vídeos base aprovados' }})</option>
+ <option value="falar_foto">(a2) Eu a falar a partir de foto (menos natural; ~{{ '%.2f'|format(est_falar.usd_total) }} USD por 20 s)</option>
  <option value="narracao">(b) Narração por cima das cenas (~{{ '%.2f'|format(est_a.usd_total) }} USD por 10 s)</option></select>
-<label>Eu a falar · movimento</label><select name="movimento">
+<label>Eu a falar a partir de foto · movimento</label><select name="movimento">
  <option value="misto">Misto: um plano parado, um a caminhar, … (~{{ '%.2f'|format(est_falar.usd_total) }} USD por 20 s)</option>
  <option value="parado">Sempre parado, a falar para a câmara (~{{ '%.2f'|format(est_falar_parado.usd_total) }} USD por 20 s)</option>
  <option value="a caminhar">Sempre a caminhar (~{{ '%.2f'|format(est_falar_caminhar.usd_total) }} USD por 20 s; mais caro: clipe Kling + lip-sync vídeo-para-vídeo)</option></select>
@@ -72,8 +97,8 @@ Para os vídeos de corpo inteiro, junta pelo menos {{ min_body }} fotos de corpo
 </div>
 
 <div class="card" style="margin-bottom:12px" id="comparar">
-<b>5. Comparação de lip-sync (boca natural)</b>
-<p class="muted" style="font-size:12px;margin:4px 0 8px">A mesma imagem e o mesmo áudio (a tua voz a 1,0) em 3 modelos, com instruções para movimentos de boca subtis quando o modelo as aceita. Cria 3 rascunhos «[TESTE]» em «Para aprovar», sem data. Custo estimado: <b>{{ '%.2f'|format(est_compare.usd_total) }} USD</b> ({% for k in compare_default %}{{ lipsync_models[k].label }} {{ '%.2f'|format(est_compare.por_modelo[k]) }}{{ ', ' if not loop.last }}{% endfor %}; imagem {{ '%.2f'|format(est_compare.usd_imagens) }}).
+<b>5. Comparação de lip-sync a partir de foto</b>
+<p class="muted" style="font-size:12px;margin:4px 0 8px">A mesma imagem e o mesmo áudio (a tua voz a 1,0) em 3 modelos de imagem (o Sync Lipsync só trabalha sobre vídeo real: usa-o nos vídeos base), com instruções para movimentos de boca subtis quando o modelo as aceita. Cria 3 rascunhos «[TESTE]» em «Para aprovar», sem data. Custo estimado: <b>{{ '%.2f'|format(est_compare.usd_total) }} USD</b> ({% for k in compare_default %}{{ lipsync_models[k].label }} {{ '%.2f'|format(est_compare.por_modelo[k]) }}{{ ', ' if not loop.last }}{% endfor %}; imagem {{ '%.2f'|format(est_compare.usd_imagens) }}).
 Lip-sync por omissão agora: <b>{{ lipsync_models[lipsync_escolhido].label if lipsync_escolhido in lipsync_models else 'Kling AI Avatar v2 Pro (parado) + Sync Lipsync 2 Pro (a caminhar)' }}</b>.</p>
 <form method="post" action="/rosto/comparar" class="grid" style="gap:8px">
 <label>Frase (~8 s)</label><input name="frase" value="{{ compare_phrase }}">
@@ -96,6 +121,6 @@ Lip-sync por omissão agora: <b>{{ lipsync_models[lipsync_escolhido].label if li
 
 {% if made %}<div class="card"><b>Criados com o rosto</b>
 <table class="perm" style="font-size:12px;margin-top:6px"><tr><th style="text-align:left">Publicação</th><th>Conta</th><th>Estado</th><th>Estimado</th><th>Real (USD)</th></tr>
-{% for m in made %}<tr><td style="text-align:left"><a class="gold" href="/post/{{ m.id }}">#{{ m.id }}</a> {{ (m.title or '')[:50] }}{% if m.mode %} <span class="muted">({{ 'eu a falar' if m.mode == 'falar' else 'lip-sync' if m.mode == 'lipsync' else 'narração' }})</span>{% endif %}</td>
+{% for m in made %}<tr><td style="text-align:left"><a class="gold" href="/post/{{ m.id }}">#{{ m.id }}</a> {{ (m.title or '')[:50] }}{% if m.mode %} <span class="muted">({{ 'eu a falar (vídeo base)' if m.mode == 'falar_base' else 'eu a falar (a partir de foto)' if m.mode in ('falar', 'falar_foto') else 'comparação' if m.mode == 'comparar' else 'lip-sync' if m.mode == 'lipsync' else 'narração' }})</span>{% endif %}</td>
 <td>{{ m.account_id }}</td><td>{{ m.status }}</td><td>{{ '%.2f'|format(m.estimate or 0) }}</td><td>{{ '%.4f'|format(m.cost or 0) }}</td></tr>{% endfor %}</table></div>{% endif %}
 {% endblock %}

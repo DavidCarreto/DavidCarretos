@@ -101,6 +101,8 @@ def test_agent_proposes_falar_for_personal(monkeypatch, falenv):  # noqa: F811
     monkeypatch.setattr(assistant, "_deny", lambda *a: None)
     monkeypatch.setattr(rosto, "ready", lambda: True)
     out = assistant.rosto_request("ig_davidcarreto", "video", "risco no negócio", segundos=20)
-    assert "Eu a falar" in out and "Custo estimado" in out and "boca" in out
+    assert "vídeos base" in out and "narração" in out and "USD" in out          # sem vídeos base: alternativas
+    out = assistant.rosto_request("ig_davidcarreto", "video", "risco no negócio", segundos=20, modo="falar_foto")
+    assert "Eu a falar" in out and "Custo estimado" in out
     assert fal.configured()
     assert "Eu a falar" in assistant.STUDIO or "EU A FALAR" in assistant.STUDIO

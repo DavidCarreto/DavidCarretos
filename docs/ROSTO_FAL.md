@@ -87,3 +87,23 @@ página «🧑 O meu rosto» (`/rosto`); comandos `rosto-treinar`, `rosto-testar
 - **Factos**: anos, locais (Cacém, Lisboa, Mafra…), quantidades (n.º de oficinas…) e franchising só se estiverem
   nas fichas publicáveis DESSA conta. Na legenda ficam `[PREENCHER: confirmar «…»]`; nas falas, a frase sai (não se
   diz [PREENCHER] em voz alta) e a IA é chamada uma vez a corrigir.
+
+## «Eu a falar» sobre vídeos base reais (decisão do David, 03/12/2026)
+O lip-sync a partir de foto não ficou natural (#107, #108, #109 rejeitados). Novo caminho:
+- **Vídeos base** («🧑 O meu rosto» → Vídeos base; código `media/base_videos.py`): o David carrega vídeos seus a
+  falar para a câmara ou escolhe vídeos da biblioteca do Studio. Mínimo 720p; horizontais e verticais.
+- **Análise automática** (`carretos rosto-base-analisar`): fotogramas a 2/s com OpenCV (1 rosto de frente, tamanho,
+  luz da cara, nitidez), cortes de câmara (ffmpeg `scene`), fala (silêncios do som); segmentos contínuos de 5–15 s,
+  recortados a 9:16 centrados no rosto, 1080×1920, **sem som**. Três fotogramas de cada segmento vão à IA (chave das
+  redes sociais) para confirmar: só uma pessoa, rosto de frente, luz, a falar e **logótipos de terceiros** (roupa ou
+  cenário). Com logótipos o segmento é excluído e não pode ser aprovado. Sem chave da IA, o segmento fica «por
+  aprovar» com aviso para o David confirmar.
+- O David **aprova ou exclui** cada segmento (miniatura, duração, vídeo).
+- **Geração**: o guião (ou a frase do David) é dividido em planos ≤ 14 s de fala; para cada plano, segmentos
+  aprovados cortados à duração do áudio (vários seguidos se for preciso, nunca o mesmo duas vezes seguidas, nem a
+  seguir ao do plano anterior) + **lip-sync vídeo-para-vídeo** `fal-ai/sync-lipsync/v2/pro` (5 USD/min; muda-se com
+  `FAL_MODELO_LIPSYNC_VIDEO`) com a voz ElevenLabs da conta a 1,0. Legendas no topo, «🎙 Locução», rótulo
+  «eu a falar (vídeo base)», sem data. Custo estimado antes (só o lip-sync: ~1,3 USD por 15 s) e real depois, no teto.
+- Sem vídeos base aprovados: aviso com as alternativas (narração ou «a partir de foto», com custo).
+- **Correção**: o Sync Lipsync só recebe vídeo real (com uma imagem parada a boca não mexia, #108); saiu da
+  comparação a partir de foto (agora Kling Avatar, OmniHuman 1.5 e VEED Fabric).

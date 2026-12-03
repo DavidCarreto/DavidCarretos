@@ -1381,6 +1381,7 @@ def _voice_tests_dir() -> Path:
 # ------------------------------------------------------------------ 🧑 O meu rosto (fal.ai)
 def _rosto_ctx():
     from ..cli import COMPARE_PHRASE
+    from ..media import base_videos
     from ..media import fal, fal_video, rosto
     st = rosto.state()
     with connect() as conn:
@@ -1398,7 +1399,7 @@ def _rosto_ctx():
                      "estimate": (ex.get("fal") or {}).get("estimate"), "media": mids[0] if mids else None,
                      "created_at": r["created_at"]})
     last_a = next((m for m in made if m["mode"] == "narracao"), None)
-    last_b = next((m for m in made if m["mode"] in ("falar", "lipsync")), None)
+    last_b = next((m for m in made if m["mode"] in ("falar_base", "falar", "falar_foto", "lipsync")), None)
     return {"st": st, "photos": [p.name for p in rosto.photos()], "min": rosto.MIN_PHOTOS, "max": rosto.MAX_PHOTOS,
             "body": [p.name for p in rosto.body_photos()], "min_body": rosto.MIN_BODY_PHOTOS,
             "framings": {k: v[0] for k, v in rosto.FRAMING.items()},
@@ -1409,6 +1410,8 @@ def _rosto_ctx():
             "comparacao": rosto.state().get("comparacao"), "lipsync_models": fal_video.LIPSYNC_MODELS,
             "lipsync_escolhido": rosto.chosen_lipsync(), "compare_default": fal_video.COMPARE_DEFAULT,
             "est_compare": fal_video.estimate_compare(COMPARE_PHRASE), "compare_phrase": COMPARE_PHRASE,
+            "base": base_videos.index(), "base_approved": len(base_videos.approved()),
+            "base_library": base_videos.library_videos(), "est_base": fal_video.estimate_base(15),
             "est_img": rosto.image_estimate(1), "est_car": rosto.image_estimate(6), "fal": fal.status(),
             "personal": rosto.PERSONAL, "made": made, "last_a": last_a, "last_b": last_b,
             "scenes": [lbl for lbl, _ in rosto.TEST_SCENES]}
@@ -1491,6 +1494,104 @@ def rosto_test(request: Request):
     return RedirectResponse(f"/rosto?msg={quote(f'{n} imagens de teste na fila (tarefa #{job}).')}#testes", 303)
 
 
+# ------------------------------------------------------------------ vídeos base (eu a falar)
+def _base_job(ids: list[str], user_id) -> int | None:
+    if not ids:
+        return None
+    return jobs.enqueue("rosto-base-analisar", ["--video", *ids], f"Analisar {len(ids)} vídeo(s) base", user_id=user_id)
+
+
+@app.post("/rosto/base/carregar")
+async def rosto_base_upload(request: Request, videos: list[UploadFile] = File(...)):
+    import shutil
+    import tempfile
+    from urllib.parse import quote
+    from ..media import base_videos
+    me = request.state.user
+    if not me.is_admin:
+        return _forbidden()
+    ids, errors = [], []
+    for f in videos:
+        if not f.filename:
+            continue
+        with tempfile.NamedTemporaryFile(suffix=Path(f.filename).suffix, delete=False) as tmp:
+            shutil.copyfileobj(f.file, tmp)
+        try:
+            v = base_videos.add_video(Path(tmp.name), f.filename)
+            if v["status"] == "por analisar":
+                ids.append(v["id"])
+            else:
+                errors.append(f"{f.filename}: {v.get('nota')}")
+        except base_videos.BaseVideoError as exc:
+            errors.append(str(exc))
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+    job = _base_job(ids, me.id)
+    msg = (f"{len(ids)} vídeo(s) guardado(s); análise na fila (tarefa #{job})." if job else "Nenhum vídeo válido.")
+    if errors:
+        msg += " " + "; ".join(errors)
+    key = "msg" if job else "erro"
+    return RedirectResponse(f"/rosto?{key}={quote(msg)}#base", 303)
+
+
+@app.post("/rosto/base/biblioteca")
+def rosto_base_library(request: Request, token: str = Form(...)):
+    from urllib.parse import quote
+    from ..media import base_videos
+    me = request.state.user
+    if not me.is_admin:
+        return _forbidden()
+    try:
+        v = base_videos.add_from_library(token)
+    except base_videos.BaseVideoError as exc:
+        return RedirectResponse(f"/rosto?erro={quote(str(exc))}#base", 303)
+    if v["status"] != "por analisar":
+        return RedirectResponse(f"/rosto?erro={quote(v['name'] + ': ' + (v.get('nota') or 'recusado'))}#base", 303)
+    job = _base_job([v["id"]], me.id)
+    msg = f"{v['name']}: análise na fila (tarefa #{job})."
+    return RedirectResponse(f"/rosto?msg={quote(msg)}#base", 303)
+
+
+@app.post("/rosto/base/analisar/{vid}")
+def rosto_base_reanalyze(request: Request, vid: str):
+    from urllib.parse import quote
+    from ..media import base_videos
+    me = request.state.user
+    if not me.is_admin:
+        return _forbidden()
+    if not any(v["id"] == vid for v in base_videos.index()["videos"]):
+        return RedirectResponse(f"/rosto?erro={quote('Vídeo desconhecido.')}#base", 303)
+    job = _base_job([vid], me.id)
+    return RedirectResponse(f"/rosto?msg={quote(f'Nova análise na fila (tarefa #{job}).')}#base", 303)
+
+
+@app.post("/rosto/base/segmento/{sid}")
+def rosto_base_segment(request: Request, sid: str, acao: str = Form(...)):
+    from urllib.parse import quote
+    from ..media import base_videos
+    if not request.state.user.is_admin:
+        return _forbidden()
+    status = {"aprovar": "aprovado", "excluir": "excluido", "repor": "pendente"}.get(acao)
+    try:
+        if not status:
+            raise base_videos.BaseVideoError("ação inválida")
+        base_videos.set_status(sid, status)
+    except base_videos.BaseVideoError as exc:
+        return RedirectResponse(f"/rosto?erro={quote(str(exc))}#base", 303)
+    return RedirectResponse("/rosto#base", 303)
+
+
+@app.get("/rosto/base/ficheiro/{nome}")
+def rosto_base_file(request: Request, nome: str):
+    from ..media import base_videos
+    if not request.state.user.is_admin:
+        return _forbidden()
+    f = base_videos.base_dir() / "segmentos" / Path(nome).name
+    if not f.exists() or f.suffix.lower() not in (".jpg", ".mp4"):
+        return HTMLResponse("não existe", 404)
+    return FileResponse(f)
+
+
 @app.post("/rosto/comparar")
 def rosto_compare(request: Request, frase: str = Form("")):
     """Mesmo áudio e mesma imagem em 3 modelos de lip-sync → 3 rascunhos lado a lado (sem data)."""
@@ -1556,8 +1657,13 @@ def rosto_create(request: Request, conta: str = Form(...), tipo: str = Form(...)
         from ..cli import default_face_mode
         modo = default_face_mode(conta, modo)
         movimento = movimento if movimento in ("misto", "parado", "a caminhar") else "misto"
+        if tipo == "video" and modo == "falar":
+            from ..media import base_videos
+            if not base_videos.approved():
+                return RedirectResponse(f"/rosto?erro={quote(fal_video.no_base_message(segundos))}#base", 303)
         if tipo == "video":
-            est = (fal_video.estimate_talking(segundos, movimento) if modo == "falar" else
+            est = (fal_video.estimate_base(segundos) if modo == "falar" else
+                   fal_video.estimate_talking(segundos, movimento) if modo == "falar_foto" else
                    fal_video.estimate_lipsync(fal_video.estimate_words(frase)) if modo == "lipsync"
                    else fal_video.estimate_narration(segundos))["usd_total"]
         else:
