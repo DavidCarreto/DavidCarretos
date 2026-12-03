@@ -138,7 +138,7 @@ def test_only_personal_accounts_by_default():
 
 def test_framing_in_prompts_and_body_photos(falenv):
     from carretos_social.media import rosto
-    assert "head to toe" in rosto.prompt_for("walking in a workshop")              # corpo inteiro por omissão
+    assert "head to feet" in rosto.prompt_for("walking in a workshop")              # corpo inteiro por omissão
     assert "waist up" in rosto.prompt_for("at a desk", "meio")
     assert "head and shoulders" in rosto.prompt_for("smiling", "rosto")
     assert rosto.prompt_for("full body shot, on stage", "rosto").count("head and shoulders") == 0
@@ -188,7 +188,7 @@ def test_estimates_shown_before():
     a = fal_video.estimate_narration(10)
     assert a["clipes"] == 2 and a["usd_total"] > 1
     b = fal_video.estimate_lipsync(10)
-    assert b["segundos"] == 10 and b["usd_total"] > 1
+    assert b["segundos"] == 11 and b["usd_total"] > 1
     assert fal_video.estimate_lipsync(40)["segundos"] == 15
 
 
@@ -222,7 +222,7 @@ def test_narration_video_uses_account_voice_and_silent_clips(falenv, monkeypatch
     assert len(kling) == 2 and all(c[2]["generate_audio"] is False for c in kling)
     assert all("head to toe" in c[2]["prompt"] for c in kling)                  # corpo inteiro por omissão
     imgs = [c for c in fake.calls if c[0] == "POST" and "flux-lora" in c[1] and "trainer" not in c[1]]
-    assert all("head to toe" in c[2]["prompt"] for c in imgs) and res["framing"] == "corpo"
+    assert all("head to feet" in c[2]["prompt"] for c in imgs) and res["framing"] == "corpo"
     assert res["fal_cost"] > 0
 
 
@@ -262,7 +262,7 @@ def test_lipsync_uses_elevenlabs_audio_track(falenv, monkeypatch):
     img = [c for c in fake.calls if c[0] == "POST" and c[1].startswith("https://fal.run/")][0]
     assert "knees up" in img[2]["prompt"] and res["framing"] == "americano"
     assert _has_audio(Path(rendered["src"])) and rendered["subs"][0]["text"].startswith("Arriscar")
-    assert res["fal_cost"] > 0 and res["duration"] == 3.0
+    assert res["fal_cost"] > 0 and res["duration"] == 4.0
 
 
 def test_lipsync_max_15_seconds(falenv, monkeypatch):

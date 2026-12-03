@@ -80,7 +80,7 @@ def clip(image_url: str, prompt: str, seconds: float, out: Path, *, session=None
     est = clip_cost(model, secs)
     fal.check_budget(est)
     payload = {"prompt": f"{prompt.strip().rstrip('.')}. Calm, natural movement, realistic, stable camera.",
-               "image_url": image_url, "start_image_url": image_url, "duration": str(secs),
+               "image_url": image_url, "start_image_url": image_url, "duration": str(secs), "aspect_ratio": "9:16",
                "negative_prompt": NEGATIVE,
                "cfg_scale": 0.5, "generate_audio": False}
     try:
@@ -112,18 +112,32 @@ def estimate_words(text: str) -> float:
 
 
 # ------------------------------------------------------------------ estimativas (mostradas antes de gerar)
+def narration_plan(seconds: int) -> tuple[int, int]:
+    """(n.º de clipes, segundos por clipe): os mesmos na estimativa e na geração (o custo real bate certo)."""
+    n = max(1, math.ceil(seconds / 6))
+    per = clip_seconds(video_model(), seconds / n + 1)          # +1 s de folga para a voz
+    return n, per
+
+
 def estimate_narration(seconds: int) -> dict:
-    n = max(1, round(seconds / 5))
+    n, per = narration_plan(seconds)
     model = video_model()
-    per = clip_seconds(model, seconds / n)
-    img = rosto.image_estimate(n, 1080, 1920)
+    img = rosto.image_estimate(n, 1088, 1920)
     vid = clip_cost(model, per) * n
     return {"modo": "narração", "imagens": n, "clipes": n, "segundos_por_clipe": per, "modelo_video": model,
             "usd_imagens": round(img, 3), "usd_video": round(vid, 3), "usd_total": round(img + vid, 2)}
 
 
+MIN_SECONDS = 3.5          # nenhum vídeo para Reels/Shorts abaixo de 3 s (com folga)
+
+
+def lipsync_seconds(speech: float) -> float:
+    """Duração do áudio enviado: a fala + pausa no início (respiração) e no fim, nunca abaixo de MIN_SECONDS."""
+    return round(max(MIN_SECONDS, speech + 1.0), 2)
+
+
 def estimate_lipsync(seconds: float) -> dict:
-    secs = int(min(MAX_LIPSYNC, max(3, math.ceil(seconds))))
+    secs = int(min(MAX_LIPSYNC, math.ceil(lipsync_seconds(seconds))))
     img = rosto.image_estimate(1, 1080, 1920)
     vid = clip_cost(lipsync_model(), secs)
     return {"modo": "lip-sync", "segundos": secs, "modelo_video": lipsync_model(), "usd_imagens": round(img, 3),
@@ -147,8 +161,12 @@ def narration_video(acc, topic: str, seconds: int, out_dir: Path, *, storyboard:
     sb = storyboard or ai_storyboard(acc, topic, seconds, "", None, None)
     est = estimate_narration(seconds)
     fal.check_budget(est["usd_total"])
-    n = est["clipes"]
+    n, per = narration_plan(seconds)
     scenes = sb["scenes"]
+    if framing == "corpo":
+        # corpo inteiro: o texto não tapa o corpo (sem caixas de texto a meio; legendas no topo)
+        for sc in scenes:
+            sc["type"], sc["title"] = "media", ""
     # n clipes para o vídeo todo: cada clipe serve as cenas seguidas que lhe calham (a voz decide a duração)
     groups = [scenes[i * len(scenes) // n:(i + 1) * len(scenes) // n] or scenes[-1:] for i in range(n)]
     tmp = out_dir / f"fal_{datetime.now():%Y%m%d%H%M%S}"
@@ -157,13 +175,12 @@ def narration_video(acc, topic: str, seconds: int, out_dir: Path, *, storyboard:
     for gi, group in enumerate(groups):
         visual = next((s.get("fal_scene") or s.get("visual") for s in group if s.get("fal_scene") or s.get("visual")),
                       topic)
-        scene_txt = (f"{visual}, in a car repair workshop" if "workshop" not in visual and "office" not in visual
-                     and "stage" not in visual else visual)
+        scene_txt = (f"he stands in a car repair workshop, {visual}" if "workshop" not in visual
+                     and "office" not in visual and "stage" not in visual else visual)
         imgs, urls, c1 = rosto.generate([scene_txt], tmp, width=1088, height=1920, kind="imagem do vídeo",
                                         session=session, download=download, framing=framing)
-        speech = sum(estimate_words(s.get("voiceover", "")) for s in group) + 0.4 * len(group)
         path, c2, model = clip(urls[0], f"{TRIGGER_DESC} {scene_txt}, {MOTION.get(framing, MOTION['corpo'])}",
-                               max(speech, 3), tmp / f"clipe_{gi + 1}.mp4", session=session, download=download)
+                               per, tmp / f"clipe_{gi + 1}.mp4", session=session, download=download)
         cost += c1 + c2
         steps.append(f"clipe {gi + 1}: {model.split('/')[-3] if model.count('/') >= 3 else model}, cena «{scene_txt[:60]}»")
         start = 0.0
@@ -174,9 +191,10 @@ def narration_video(acc, topic: str, seconds: int, out_dir: Path, *, storyboard:
     from ..config import strategy
     w, h = (1080, 1920)
     res = (make_video or create_video)(sb, out_dir, size=(w, h), handle=acc.handle, narration=True,
-                                       narrator=acc.narrator, music="auto",
+                                       narrator=acc.narrator, music="auto", subs_top=framing == "corpo",
                                        max_seconds=strategy()["render"].get(acc.platform, {}).get("max_seconds"))
-    res.update(fal_cost=round(cost, 4), fal_estimate=est, fal_steps=steps, storyboard=sb, framing=framing)
+    res.update(fal_cost=round(cost, 4), fal_estimate=est, fal_steps=steps, storyboard=sb, framing=framing,
+               voice=acc.narrator)
     return res
 
 
@@ -190,10 +208,17 @@ def lipsync_video(acc, phrase: str, out_dir: Path, *, session=None, download=Non
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
     wav = out_dir / f"lipsync_{stamp}.wav"
-    secs = voice.speak(phrase, wav, 1.0, acc.narrator)          # voz ElevenLabs aprovada da conta
+    speech_wav = out_dir / f"lipsync_{stamp}_fala.wav"
+    speech = voice.speak(phrase, speech_wav, 1.0, acc.narrator)          # voz ElevenLabs aprovada da conta
+    secs = lipsync_seconds(speech)
     if secs > MAX_LIPSYNC:
-        raise VideoGenError(f"A frase dá {secs:.1f} s de áudio: no lip-sync o máximo é {MAX_LIPSYNC} s. Encurta-a.")
-    est = estimate_lipsync(secs)
+        raise VideoGenError(f"A frase dá {speech:.1f} s de áudio: no lip-sync o máximo é {MAX_LIPSYNC} s. Encurta-a.")
+    lead = 0.5 if speech + 1.0 >= MIN_SECONDS else min(0.8, (secs - speech) / 2)
+    # pausa (respiração) antes e depois da frase: o vídeo nunca fica abaixo de 3 s e o David não começa a falar
+    # no primeiro fotograma
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(speech_wav), "-af",
+                    f"adelay={int(lead * 1000)}:all=1,apad=whole_dur={secs}", "-ar", "44100", str(wav)], check=True)
+    est = estimate_lipsync(speech)
     fal.check_budget(est["usd_total"])
     if framing not in LIPSYNC_FRAMINGS:
         framing = "americano"            # corpo inteiro não serve para falar para a câmara
@@ -210,7 +235,7 @@ def lipsync_video(acc, phrase: str, out_dir: Path, *, session=None, download=Non
     if not url:
         raise VideoGenError("o fal.ai respondeu sem vídeo")
     c2 = fal.record("lip-sync", model, clip_cost(model, int(math.ceil(secs))), estimate=est["usd_video"],
-                    note=f"{secs:.1f} s, voz ElevenLabs")
+                    note=f"{secs:.1f} s ({speech:.1f} s de fala), voz ElevenLabs")
     raw = out_dir / f"lipsync_{stamp}_raw.mp4"
     (download or rosto._download)(url, raw)
     # o som do vídeo final é o áudio ElevenLabs original (não o que o modelo devolve)
@@ -218,11 +243,12 @@ def lipsync_video(acc, phrase: str, out_dir: Path, *, session=None, download=Non
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
                     "-c:v", "copy", "-c:a", "aac", "-shortest", str(synced)], check=True)
     words = phrase.split()
-    subs = [{"start": 0.1, "end": secs, "text": phrase,
-             "words": [{"start": 0.1 + i * (secs - 0.1) / len(words), "end": 0.1 + (i + 1) * (secs - 0.1) / len(words),
+    subs = [{"start": lead, "end": lead + speech, "text": phrase,
+             "words": [{"start": lead + i * speech / len(words), "end": lead + (i + 1) * speech / len(words),
                         "word": w} for i, w in enumerate(words)]}] if words else None
     final = out_dir / f"lipsync_{stamp}_1080x1920.mp4"
     (render_final or render)(synced, final, EditOptions(width=1080, height=1920, fill="crop", subtitles=subs,
                                                         music="auto", music_volume=0.08))
     return {"video": str(final), "cover_frame": str(imgs[0]), "duration": round(secs, 2),
-            "fal_cost": round(c1 + c2, 4), "fal_estimate": est, "phrase": phrase, "framing": framing}
+            "fal_cost": round(c1 + c2, 4), "fal_estimate": est, "phrase": phrase, "framing": framing,
+            "voice": acc.narrator}

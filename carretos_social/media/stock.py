@@ -239,12 +239,21 @@ def stock_provider() -> str | None:
 OWN_DIR = LIBRARY / "david"
 
 
+def own_dirs() -> list[Path]:
+    """Onde há fotos/vídeos reais do David: a biblioteca (assets/library/david, importados do Drive) e as fotos
+    reais carregadas em «🧑 O meu rosto» (data/rosto/fotos; nunca as imagens geradas por IA)."""
+    from ..config import DATA_DIR
+    return [OWN_DIR, DATA_DIR / "rosto" / "fotos"]
+
+
 def own_media(kind: str = "any") -> list[Path]:
-    """Fotos e vídeos reais do David (assets/library/david, importados do Drive)."""
-    if not OWN_DIR.exists():
-        return []
+    """Fotos e vídeos reais do David."""
     exts = VIDEO_EXT if kind == "video" else IMAGE_EXT if kind == "image" else VIDEO_EXT | IMAGE_EXT
-    return sorted(p for p in OWN_DIR.rglob("*") if p.is_file() and p.suffix.lower() in exts)
+    out: list[Path] = []
+    for d in own_dirs():
+        if d.exists():
+            out += sorted(p for p in d.rglob("*") if p.is_file() and p.suffix.lower() in exts)
+    return out
 
 
 def find_own(query: str, used: set[str] | None = None) -> Path | None:

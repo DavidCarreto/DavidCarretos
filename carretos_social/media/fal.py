@@ -236,9 +236,9 @@ def check_budget(estimate: float, now: datetime | None = None) -> None:
     spent, c = month_spent(now), cap()
     if spent >= c:
         raise BudgetError(f"Geração bloqueada: o gasto do fal.ai este mês ({spent:.2f} USD) já chegou ao teto de "
-                          f"{c:.0f} USD. Sobe o teto em ⚙ Configurar («fal.ai · teto mensal») ou espera pelo próximo mês.")
+                          f"{c:.2f} USD. Sobe o teto em ⚙ Configurar («fal.ai · teto mensal») ou espera pelo próximo mês.")
     if spent + estimate > c:
-        raise BudgetError(f"Geração bloqueada: este pedido (~{estimate:.2f} USD) passaria o teto mensal de {c:.0f} USD "
+        raise BudgetError(f"Geração bloqueada: este pedido (~{estimate:.2f} USD) passaria o teto mensal de {c:.2f} USD "
                           f"(já gastos {spent:.2f} USD). Sobe o teto em ⚙ Configurar ou pede algo mais curto.")
 
 
@@ -263,10 +263,10 @@ def _maybe_warn(now: datetime | None = None) -> None:
         return
     from .. import notify
     if level == "100":
-        text = (f"🛑 fal.ai: o gasto deste mês chegou ao teto ({spent:.2f} de {c:.0f} USD). A geração de imagens e "
+        text = (f"🛑 fal.ai: o gasto deste mês chegou ao teto ({spent:.2f} de {c:.2f} USD). A geração de imagens e "
                 f"vídeos com o rosto do David fica bloqueada até subires o teto em ⚙ Configurar ou até ao próximo mês.")
     else:
-        text = (f"⚠ fal.ai: já foram gastos {spent:.2f} de {c:.0f} USD este mês ({spent / c:.0%}). "
+        text = (f"⚠ fal.ai: já foram gastos {spent:.2f} de {c:.2f} USD este mês ({spent / c:.0%}). "
                 f"Aos 100 % a geração fica bloqueada.")
     try:
         notify.send(text)

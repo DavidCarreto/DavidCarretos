@@ -156,6 +156,11 @@ def criar_video(conta: str, tema: str, segundos: int = 35, data_hora: str = "") 
         return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
     if (err := _deny(conta, "criar")):
         return err
+    from ..media import rosto, stock
+    if conta in rosto.PERSONAL and not stock.own_media():
+        from ..cli import no_own_media_message
+        return no_own_media_message(accounts()[conta], segundos) + (
+            " Se o David quiser, usa a ferramenta criar_com_rosto (mostra o custo e pede confirmação).")
     args = ["--account", conta, "--topic", tema, "--seconds", str(segundos)]
     if data_hora:
         args += ["--schedule", data_hora]
@@ -304,7 +309,7 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 10, sli
     if not confirmado:
         st = fal.status()
         return (f"Custo estimado: {usd:.2f} USD ({desc}). Gasto do fal.ai este mês: {st['spent']:.2f} de "
-                f"{st['cap']:.0f} USD. Pergunta ao David se confirma; se sim, chama outra vez com confirmado=true.")
+                f"{st['cap']:.2f} USD. Pergunta ao David se confirma; se sim, chama outra vez com confirmado=true.")
     if tipo == "video" and modo == "lipsync" and not frase:
         return "Falta a frase que o David diz para a câmara."
     args = ["--account", conta, "--kind", tipo, "--topic", tema, "--seconds", str(segundos), "--slides", str(slides),

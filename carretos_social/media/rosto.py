@@ -38,8 +38,9 @@ FRAMING = {
     "rosto": ("Rosto", "close-up portrait, head and shoulders"),
     "meio": ("Meio corpo", "medium shot from the waist up"),
     "americano": ("Plano americano", "medium-long shot from the knees up"),
-    "corpo": ("Corpo inteiro", "full body shot, entire body visible from head to toe including shoes, "
-                               "camera at a distance, vertical framing"),
+    "corpo": ("Corpo inteiro", "wide full-length shot of the whole person from head to feet, both shoes and the "
+                               "floor visible, camera 4 meters away, he fills about two thirds of the frame height, "
+                               "empty background in the top quarter of the frame above his head, vertical 9:16"),
 }
 DEFAULT_FRAMING = "corpo"
 MIN_BODY_PHOTOS = 5
@@ -162,13 +163,21 @@ def framing_text(framing: str | None) -> str:
     return FRAMING.get(framing or DEFAULT_FRAMING, FRAMING[DEFAULT_FRAMING])[1]
 
 
+CLOSE_WORDS = re.compile(r"\b(close[ -]?ups?|headshots?|portraits?|face|faces|selfie|waist up|knees up|"
+                         r"half[ -]body|medium shot|detail)\b", re.I)
+
+
 def prompt_for(scene: str, framing: str | None = None) -> str:
     check_request(scene)
     scene = scene.strip().rstrip(".")
+    if (framing or DEFAULT_FRAMING) == "corpo" and "full body" not in scene.lower():
+        # palavras de plano fechado da cena (ex.: «engine close up») contrariavam o corpo inteiro
+        scene = re.sub(r"\s+,", ",", re.sub(r"\s{2,}", " ", CLOSE_WORDS.sub("", scene))).strip(" ,")
     # cenas que já dizem o enquadramento (ex.: as de teste) não levam outro
     frame = "" if any(w in scene.lower() for w in ("full body", "close-up", "medium shot", "medium-long", "portrait"))\
         else f"{framing_text(framing)}, "
-    return f"photo of {TRIGGER}, a portuguese man, {frame}{scene}, {safe_text()}"
+    # o enquadramento vem ANTES da cena (o FLUX dá mais peso ao início do pedido)
+    return f"{frame}photo of {TRIGGER}, a portuguese man, {scene}, {safe_text()}"
 
 
 # ------------------------------------------------------------------ treino
@@ -255,7 +264,9 @@ def generate(scenes: list[str], out_dir: Path, *, width: int = 1080, height: int
     out_dir.mkdir(parents=True, exist_ok=True)
     paths, urls, total = [], [], 0.0
     for i, p in enumerate(prompts):
-        out = fal.run_sync(image_model(), {"prompt": p, "loras": [{"path": st["lora_url"], "scale": 1.0}],
+        # o LoRA de retrato puxa o plano para a cara: no corpo inteiro pesa um pouco menos
+        scale = 0.85 if ((framing or DEFAULT_FRAMING) == "corpo" or "full body" in scenes[i].lower()) else 1.0
+        out = fal.run_sync(image_model(), {"prompt": p, "loras": [{"path": st["lora_url"], "scale": scale}],
                                            "image_size": {"width": w, "height": h}, "num_images": 1,
                                            "num_inference_steps": 28, "guidance_scale": 3.5,
                                            "output_format": "jpeg", "enable_safety_checker": True},

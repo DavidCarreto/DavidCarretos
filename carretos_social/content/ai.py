@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextvars
 import json
 import os
+import re
 
 import anthropic
 
@@ -87,6 +88,7 @@ Pilares de conteúdo:
 
 Regras obrigatórias:
 {rules}
+{FIXED_RULES}
 - Nunca respondas nem cries respostas a avaliações Google (isso é feito por outro sistema).
 
 {_NETWORKS}"""
@@ -107,6 +109,7 @@ Conhecimento técnico geral sobre Mercedes é permitido; factos sobre a Carretos
 
 Regras obrigatórias:
 {rules}
+{FIXED_RULES}
 - Nunca respondas nem cries respostas a avaliações Google (isso é feito por outro sistema).
 
 {_NETWORKS}"""
@@ -141,7 +144,95 @@ def _ask(prompt: str, schema: dict, max_tokens: int = 16000, effort: str = "medi
     if response.stop_reason == "max_tokens":
         raise RuntimeError("Resposta cortada (max_tokens); pede menos itens de cada vez.")
     text = next(b.text for b in response.content if b.type == "text")
-    return json.loads(text)
+    return scrub_always_open(json.loads(text))
+
+
+# ------------------------------------------------------------------ guardas depois da IA (decisão do David, 03/12/2026)
+FIXED_RULES = """- Nunca sugerir atendimento 24/7, «a qualquer hora», «sem esperas», «dia e noite» ou «sempre abertos».
+- Factos concretos (número ou locais das oficinas, franchising, cidades, anos, números da empresa) só se estiverem \
+nos FACTOS CONFIRMADOS acima; senão escreve sem os afirmar.
+- Nunca inventar números: nenhum número no texto, no ecrã ou na legenda que não esteja nos FACTOS CONFIRMADOS \
+(exceto dados técnicos gerais, ex.: «a cada 15 000 km» ou modelos como «C 220»)."""
+
+ALWAYS_OPEN = re.compile(r"24\s*/\s*7|24\s*h(oras)?\s*(por dia)?|a qualquer hora|sem esperas?\b|dia e noite|"
+                         r"sempre abert[oa]s?|non[- ]?stop|qualquer dia da semana|7 dias por semana", re.I)
+
+
+def _drop_always_open(text: str) -> str:
+    if not ALWAYS_OPEN.search(text):
+        return text
+    out = []
+    for line in text.split("\n"):
+        if ALWAYS_OPEN.search(line):
+            parts = re.split(r"(?<=[.!?…])\s+", line)
+            kept = [p for p in parts if not ALWAYS_OPEN.search(p)]
+            if not kept and line.strip():
+                # frase única: corta a partir da vírgula que introduz a promessa (ex.: «…, a qualquer hora»)
+                bits = [b for b in re.split(r"\s*[,;:—–-]\s*", line) if b and not ALWAYS_OPEN.search(b)]
+                kept = [", ".join(bits).rstrip(" ,") + ("." if bits else "")] if bits else []
+            line = " ".join(kept)
+            if not line.strip():
+                continue
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+def scrub_always_open(value):
+    """Tira tudo o que sugira atendimento 24/7 (proibido)."""
+    if isinstance(value, str):
+        return _drop_always_open(value)
+    if isinstance(value, list):
+        return [scrub_always_open(v) for v in value]
+    if isinstance(value, dict):
+        return {k: scrub_always_open(v) for k, v in value.items()}
+    return value
+
+
+_NUM = re.compile(r"(?<![\w.,/])(\d{1,3}(?:[ .\u00a0]\d{3})+|\d+)(?:[.,]\d+)?\s*%?(?![\w])")
+
+
+def _facts_numbers(facts: list[str]) -> set[str]:
+    return {re.sub(r"\D", "", m.group(0)) for f in facts for m in _NUM.finditer(f)}
+
+
+def _unverified(text: str, known: set[str], min_digits: int = 1) -> list[str]:
+    bad = []
+    for m in _NUM.finditer(text or ""):
+        digits = re.sub(r"\D", "", m.group(1))
+        if len(digits) < min_digits or digits in known:
+            continue
+        before = text[max(0, m.start() - 3):m.start()]
+        if re.search(r"(^|\s)[A-Z]{1,3}\s?$", before):      # modelos (C 220, GLE 350, E300)
+            continue
+        if re.search(r"\bkm\b|quil[óo]metros|\bbar\b|\bnm\b|\bcv\b|\bmin|\bseg", text[m.end():m.end() + 14], re.I):
+            continue                                             # dados técnicos gerais
+        bad.append(m.group(0).strip())
+    return bad
+
+
+def guard_numbers(data: dict, facts: list[str] | None = None) -> dict:
+    """Nenhum número inventado: cenas «stat» com números fora dos FACTOS CONFIRMADOS passam a texto sem o número;
+    números soltos no ecrã saem; na legenda ficam [PREENCHER: …] (bloqueia a aprovação até o David confirmar)."""
+    known = _facts_numbers(facts if facts is not None else verified_facts())
+    for sc in data.get("scenes") or []:
+        if sc.get("type") == "stat" and _unverified(sc.get("value", ""), known):
+            sc["type"], sc["value"] = "text", ""
+        for key in ("title", "body", "kicker", "value"):
+            if sc.get(key):
+                for n in _unverified(sc[key], known, 2):
+                    sc[key] = re.sub(r"\s{2,}", " ", sc[key].replace(n, "")).strip(" ,.-")
+    for sl in data.get("slides") or []:
+        if isinstance(sl, dict) and sl.get("texto"):
+            for n in _unverified(sl["texto"], known, 2):
+                sl["texto"] = re.sub(r"\s{2,}", " ", sl["texto"].replace(n, "")).strip(" ,.-")
+    for key in ("cover_text",):
+        if data.get(key):
+            for n in _unverified(data[key], known, 2):
+                data[key] = re.sub(r"\s{2,}", " ", data[key].replace(n, "")).strip(" ,.-")
+    if data.get("caption"):
+        for n in dict.fromkeys(_unverified(data["caption"], known, 3)):
+            data["caption"] = data["caption"].replace(n, f"[PREENCHER: confirmar «{n}»]")
+    return data
 
 
 def _obj(props: dict, required: list[str] | None = None) -> dict:
@@ -306,7 +397,7 @@ verdadeiros; nunca inventes estatísticas da empresa; o n.º de oficinas só pel
 - visual: palavras-chave EM INGLÊS para procurar o fundo (ex.: "mercedes engine close up", \
 "mechanic workshop"); dá prioridade a estes ficheiros reais do David se fizerem sentido: {library or []}
 - caption, hashtags e cover_text (máx. 5 palavras) prontos a publicar."""
-    return _ask(prompt, STORYBOARD_SCHEMA, effort="high")
+    return guard_numbers(_ask(prompt, STORYBOARD_SCHEMA, effort="high"))
 
 
 MONTAGE_SCHEMA = _obj({
@@ -555,4 +646,4 @@ slides: exatamente {n} item(s), por ordem.
   logótipos ou marcas visíveis; carros SEMPRE parados ou estacionados (nunca velocidade, corridas ou condução
   perigosa); cenários possíveis: oficina, escritório, palco, reunião vazia, rua calma, dentro de um carro parado.
 caption (inclui no fim a linha «Conteúdo gerado com IA»), hashtags e cover_text (máx. 5 palavras)."""
-    return _ask(prompt, FACE_PLAN_SCHEMA, effort="high")
+    return guard_numbers(_ask(prompt, FACE_PLAN_SCHEMA, effort="high"))

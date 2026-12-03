@@ -358,7 +358,7 @@ def _subtitle_segments(scene: dict, offset: float, speech: float) -> list[dict]:
 def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int] = (1080, 1920), handle: str = "",
                  narration: bool = True, voice_speed: float = 1.08, subtitles: bool = True,
                  music: str | None = "auto", stock_footage: bool = True, max_seconds: float | None = None,
-                 narrator: str | None = None, own_only: bool = False) -> dict:
+                 narrator: str | None = None, own_only: bool = False, subs_top: bool = False) -> dict:
     """own_only=True (contas pessoais do David): fundos só das fotos/vídeos reais dele, nunca bancos de imagens."""
     """Constrói o vídeo final a partir de um storyboard. Devolve caminhos e metadados."""
     W, H = size
@@ -430,7 +430,7 @@ def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int]
                                       music=music, max_seconds=max_seconds,
                                       # com narração a música fica por baixo da voz; sem narração é o som principal
                                       music_volume=0.12 if total_speech else 0.9,
-                                      intro_outro=True))
+                                      intro_outro=True, extra={"subs_top": subs_top}))
     # capa: frame da cena com mais impacto (gancho) sem legendas
     frame = out_dir / f"{slug}_frame.jpg"
     try:

@@ -34,3 +34,19 @@ página «🧑 O meu rosto» (`/rosto`); comandos `rosto-treinar`, `rosto-testar
 - Tudo em rascunho («Para aprovar»), com «Conteúdo gerado com IA» na legenda; no YouTube também a etiqueta
   oficial (`containsSyntheticMedia`); no TikTok o email/Telegram da legenda lembra de ativar a etiqueta na app.
 - Custo estimado antes de gerar (página e agente pedem confirmação) e custo real na publicação.
+
+## Correções de 03/12/2026 (depois dos testes ao 1aaeff5)
+- **Lip-sync nunca abaixo de 3 s**: o áudio ElevenLabs leva uma pausa (respiração) antes e depois da frase, até
+  pelo menos 3,5 s; a frase nunca se repete. As legendas começam quando a voz começa. A estimativa já conta a pausa.
+- **Corpo inteiro**: prompt começa pelo enquadramento (da cabeça aos pés, sapatos e chão visíveis, espaço livre por
+  cima da cabeça); palavras de grande plano são retiradas; Kling com `aspect_ratio: 9:16`; nenhuma caixa de texto a
+  meio do vídeo (legendas no topo).
+- **Custo real = estimado**: o n.º de clipes e os segundos por clipe são os mesmos na estimativa e na geração.
+- **Locução**: os vídeos com o rosto mostram «🎙 Locução: …» na publicação.
+- **Contas pessoais**: os vídeos «do zero» usam só fotos/vídeos reais do David (biblioteca `assets/library/david` e
+  as fotos reais de «🧑 O meu rosto»). Sem nenhuma, o vídeo não é criado e o Studio/agente propõe o rosto por IA
+  com o custo estimado (pede confirmação).
+- **Rascunhos sem data**, salvo pedido explícito de data.
+- **Legendas**: nunca 24/7, «a qualquer hora», «sem esperas» (frases retiradas automaticamente); números que não
+  estejam nos FACTOS CONFIRMADOS saem do ecrã e ficam `[PREENCHER: confirmar «…»]` na legenda (bloqueia a aprovação).
+- ⚙: teto mensal com 2 casas decimais.

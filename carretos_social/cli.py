@@ -34,9 +34,13 @@ def _narrator_ready(name: str) -> bool:
 
 
 def _when(conn, account_id: str, schedule: str | None) -> str | None:
-    """Data pedida, ou o próximo horário livre da conta (nenhuma publicação fica sem data)."""
+    """Só a data pedida. Rascunhos novos ficam sem data, salvo pedido (decisão do David, 03/12/2026)."""
     if schedule:
         return _aware(schedule)
+    return None
+
+
+def _next_slot(conn, account_id: str) -> str | None:
     from .content.planner import next_free_slot
     return next_free_slot(conn, account_id)
 
@@ -438,7 +442,7 @@ def make_quote_carousel(conn, acc_id: str, frases: list[str], *, title: str = ""
     out = _out_dir("images", f"carrossel_frases_{datetime.now():%Y%m%d_%H%M%S}")
     paths = [image_gen.quote_card(f, out / f"{i:02d}.jpg", size=size) for i, f in enumerate(frases, 1)]
     ids = [add_media(conn, "image", str(p), None, {"frase": f}) for p, f in zip(paths, frases)]
-    when = scheduled_at if scheduled_at is not None else (_when(conn, acc_id, None) if auto_date else None)
+    when = scheduled_at if scheduled_at is not None else (_next_slot(conn, acc_id) if auto_date else None)
     hashtags: list[str] = []
     if not caption and use_ai:
         caption, hashtags = _ai_caption(acc, "carrossel", "Uma imagem por frase, por esta ordem:\n"
@@ -832,6 +836,22 @@ def _voice_used(narrator: str) -> str:
     return "Voz genérica" + ("" if narrator in ("generica", "") else f" (a voz «{narrator}» ainda não está pronta/aprovada)")
 
 
+def no_own_media_message(acc, seconds: int = 35) -> str:
+    """Conta pessoal sem fotos/vídeos reais do David: não se faz um vídeo com cenas sem ele; propõe o rosto IA."""
+    from .media import fal_video
+    est = fal_video.estimate_narration(min(int(seconds or 35), 30))
+    return (f"A conta {acc.name} é pessoal: o vídeo só usa fotos/vídeos reais do David e não há nenhum na biblioteca "
+            f"do servidor (assets/library/david) nem em «🧑 O meu rosto». Não criei o vídeo (não faço cenas sem o "
+            f"David). Opções: carregar fotos/vídeos do David, ou criar com o rosto do David por IA (fal.ai, "
+            f"custo estimado ≈ {est['usd_total']:.2f} USD para {est['clipes']} clipe(s); pede confirmação antes).")
+
+
+def _require_own_media(acc, seconds: int = 35) -> None:
+    from .media import stock
+    if not stock.own_media():
+        raise SystemExit(no_own_media_message(acc, seconds))
+
+
 def _create_for(conn, acc, *, topic: str = "", post_id: int | None = None, storyboard_file: str | None = None,
                 seconds: int = 35, narration: bool = True, music: bool = True, schedule: str | None = None,
                 use_ai: bool = True) -> dict:
@@ -860,6 +880,8 @@ def _create_for(conn, acc, *, topic: str = "", post_id: int | None = None, story
     (out_dir / "storyboards").mkdir(exist_ok=True)
     from .media.rosto import PERSONAL
     own_only = acc.id in PERSONAL                 # contas pessoais do David: só fotos/vídeos dele, nunca stock
+    if own_only:
+        _require_own_media(acc, seconds)
     speaks = narration and _narrator_ready(acc.narrator)
     res = create_video(sb, out_dir, size=(w, h), handle=acc.handle,
                        narration=speaks, narrator=acc.narrator,
@@ -1158,6 +1180,8 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
     # enquadramento: corpo inteiro por omissão; no lip-sync, plano americano (a boca tem de se ver bem)
     framing = framing or ("americano" if (kind == "video" and mode == "lipsync") else rosto.DEFAULT_FRAMING)
     extra: dict = {"ai_generated": True, "fal": {}, "framing": framing}
+    if kind == "video":
+        extra["locucao"] = _voice_used(acc.narrator)            # a voz que fica no vídeo (ElevenLabs da conta)
     if kind in ("imagem", "carrossel"):
         from .content.ai import face_post_plan
         plan = face_post_plan(acc, topic, kind, slides, framing)

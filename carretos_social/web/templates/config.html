@@ -54,7 +54,7 @@ Os outros campos foram guardados.</div>{% endif %}
 {% set fq = request.query_params.get('fal') %}{% if fq %}<p class="fmt-line {{ 'ok' if fq.startswith('✓') else 'editar' }}" style="margin:6px 0;word-break:break-word">{{ fq }}</p>
 {% set fimg = request.query_params.get('falimg') %}{% if fimg and fimg.startswith('https://') %}<img src="{{ fimg }}" alt="imagem de teste" style="width:128px;height:128px;object-fit:cover;margin:4px 0">{% endif %}{% endif %}
 <p style="margin:6px 0">Chave: {% if fal.configured %}<span class="gold">✓ definida</span>{% else %}<span class="muted">(vazia: cola-a acima em «fal.ai · chave» e guarda)</span>{% endif %}
- · Teto mensal: <b>{{ '%.0f'|format(fal.cap) }} USD</b>
+ · Teto mensal: <b>{{ '%.2f'|format(fal.cap) }} USD</b>
  · Gasto em {{ fal.month[5:7] }}/{{ fal.month[:4] }}: <b>{{ '%.2f'|format(fal.spent) }} USD</b> ({{ fal.pct }} %)</p>
 <div style="height:8px;background:var(--surface-alt);margin:4px 0 8px"><div style="height:8px;width:{{ [fal.pct, 100]|min }}%;background:{{ 'var(--danger)' if fal.blocked else ('var(--warning)' if fal.warn else 'var(--success)') }}"></div></div>
 {% if fal.blocked %}<p class="fmt-line editar" style="margin:0 0 8px">🛑 Teto atingido: a geração com o fal.ai está bloqueada até subires o teto ou até ao próximo mês.</p>

@@ -66,7 +66,7 @@ def test_budget_warn_80_and_block_100(fal, monkeypatch):
     fal.record("teste", "fal-ai/flux-lora", 40, now=NOW)
     assert sent == []
     fal.record("teste", "fal-ai/flux-lora", 9, now=NOW)            # 49 USD = 82 %
-    assert len(sent) == 1 and "82%" in sent[0] and "49.00 de 60 USD" in sent[0]
+    assert len(sent) == 1 and "82%" in sent[0] and "49.00 de 60.00 USD" in sent[0]
     fal.record("teste", "fal-ai/flux-lora", 1, now=NOW)             # não repete o aviso dos 80 %
     assert len(sent) == 1
     with pytest.raises(fal.BudgetError) as e:
@@ -109,7 +109,7 @@ def test_config_page_shows_fal_card_without_key(client, fal):  # noqa: F811
     _login(client, "david", "segredo123")
     page = client.get("/configurar").text
     assert "fal.ai · chave (FAL_KEY" in page and "fal.ai · teto mensal" in page
-    assert "✓ definida" in page and "60 USD" in page and "Testar o fal.ai" in page
+    assert "✓ definida" in page and "60.00 USD" in page and "Testar o fal.ai" in page
     assert "0123456789abcdef0123" not in page
 
 

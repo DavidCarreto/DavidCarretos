@@ -5,7 +5,7 @@
 {% if not fal.configured %}<p class="fmt-line ajustar">⚠ Falta a chave do fal.ai: cola-a em <a class="gold" href="/configurar#fal">⚙ Configurar → fal.ai · chave</a>.</p>{% endif %}
 <p class="muted" style="font-size:13px">Imagens e vídeos com o teu rosto, gerados no fal.ai. Por omissão só nas tuas contas pessoais
 ({{ personal|join(', ') }}). Tudo fica como rascunho em «Para aprovar», marcado «Conteúdo gerado com IA».
-Gasto do fal.ai este mês: <b>{{ '%.2f'|format(fal.spent) }} de {{ '%.0f'|format(fal.cap) }} USD</b>{% if fal.blocked %} · <b style="color:var(--danger-text)">bloqueado (teto atingido)</b>{% endif %}.</p>
+Gasto do fal.ai este mês: <b>{{ '%.2f'|format(fal.spent) }} de {{ '%.2f'|format(fal.cap) }} USD</b>{% if fal.blocked %} · <b style="color:var(--danger-text)">bloqueado (teto atingido)</b>{% endif %}.</p>
 
 <div class="card" id="fotos" style="margin-bottom:12px">
 <b>1. Fotos (só tuas): {{ photos|length }} de {{ min }}–{{ max }} · {{ body|length }} de corpo inteiro</b>

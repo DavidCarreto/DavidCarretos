@@ -240,13 +240,16 @@ def _ass_color(hex_color: str) -> str:
 
 
 def build_ass(segments: list[dict], width: int, height: int, hook_text: str = "",
-              hook_seconds: float = 3.0, words_per_line: int = 3, duration: float = 0.0) -> str:
+              hook_seconds: float = 3.0, words_per_line: int = 3, duration: float = 0.0,
+              top: bool = False) -> str:
+    """top=True: legendas no topo (vídeos de corpo inteiro: não tapam o corpo nem os pés)."""
     v = brand()["visual"]
     font = Path(v["font_bold"]).stem.split("-")[0] or "Inter"
     accent = _ass_color(v["colors"]["accent"])
     size = int(width * 0.085)
     hook_size = int(width * 0.068)
-    margin_v = int(height * 0.24)
+    margin_v = int(height * (0.07 if top else 0.24))
+    sub_align = 8 if top else 2
     lines = [
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}",
         "WrapStyle: 0", "ScaledBorderAndShadow: yes", "",
@@ -255,7 +258,7 @@ def build_ass(segments: list[dict], width: int, height: int, hook_text: str = ""
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
         "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
         f"Style: Sub,{font},{size},&H00FFFFFF,{accent},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,"
-        f"{max(4, size // 12)},2,2,60,60,{margin_v},1",
+        f"{max(4, size // 12)},2,{sub_align},60,60,{margin_v},1",
         f"Style: Hook,{font},{hook_size},&H00FFFFFF,&H00FFFFFF,&H00000000,{accent.replace('&H00', '&H20')},"
         f"-1,0,0,0,100,100,0,0,3,{max(10, hook_size // 4)},0,8,80,80,{int(height * 0.12)},1",
         f"Style: Sign,{font},{int(width * 0.03)},{accent},{accent},&H00000000,&H64000000,-1,0,0,0,100,100,"
@@ -384,7 +387,8 @@ def render(src: str | Path, out: str | Path, opt: EditOptions) -> Path:
                      "words": [{**w, "start": w["start"] / opt.speed, "end": w["end"] / opt.speed}
                                for w in s.get("words", [])]} for s in segs]
         ass = tmp / "subs.ass"
-        ass.write_text(build_ass(segs, W, H, opt.hook_text, duration=info.duration / opt.speed),
+        ass.write_text(build_ass(segs, W, H, opt.hook_text, duration=info.duration / opt.speed,
+                                 top=bool(opt.extra.get("subs_top"))),
                        encoding="utf-8")
         fontsdir = str(Path(brand()["visual"]["font_bold"]).parent)
         vchain += f",subtitles='{_ff_path(ass)}':fontsdir='{_ff_path(fontsdir)}'"
