@@ -65,6 +65,18 @@ CREATE TABLE IF NOT EXISTS private_replies (    -- mensagens privadas enviadas a
     sent_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_private_replies ON private_replies(account_id, author_id, sent_at);
+CREATE TABLE IF NOT EXISTS fal_costs (          -- custo de cada pedido ao fal.ai (contagem do Studio; teto mensal)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    month TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    model TEXT NOT NULL,
+    usd REAL NOT NULL,
+    estimate REAL,
+    ref TEXT DEFAULT '',
+    note TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_fal_costs_month ON fal_costs(month);
 
 CREATE TABLE IF NOT EXISTS tg_avisos (          -- avisos de publicação já enviados à equipa (não repetir)
     post_id INTEGER NOT NULL,

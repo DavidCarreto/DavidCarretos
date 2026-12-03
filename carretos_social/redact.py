@@ -7,6 +7,7 @@ import re
 _SECRET_KEYS = re.compile(r"TOKEN|SECRET|KEY|PASSWORD|PASS\b|CODE", re.I)
 _PATTERNS = [
     (re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=\-]+", re.I), r"\1[oculto]"),
+    (re.compile(r"(Authorization:?\s*\"?Key\s+)[A-Za-z0-9._:~+/=\-]+", re.I), r"\1[oculto]"),
     (re.compile(r"((?:access_token|refresh_token|client_secret|code|token)=)[^&\s\"']+", re.I), r"\1[oculto]"),
     (re.compile(r"(\"(?:access_token|refresh_token|client_secret)\"\s*:\s*\")[^\"]+", re.I), r"\1[oculto]"),
 ]

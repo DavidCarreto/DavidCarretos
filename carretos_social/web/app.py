@@ -3001,6 +3001,8 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("ELEVENLABS_API_KEY", "Chave da ElevenLabs", True),
     ("ELEVENLABS_VOICE_ID", "Voice ID da voz 'David Carreto'", False),
     ("ELEVENLABS_VOZES_EXTRA", "Outras vozes da ElevenLabs (Nome = Voice ID; separadas por ;)", False),
+    ("FAL_KEY", "fal.ai · chave (FAL_KEY; imagem e vídeo com o rosto do David)", True),
+    ("FAL_TETO_USD", "fal.ai · teto mensal em USD (60 por omissão; aviso no Telegram aos 80 %, bloqueio aos 100 %)", False),
     ("PIXABAY_API_KEY", "Chave da Pixabay", True),
     ("PEXELS_API_KEY", "Chave do Pexels (opcional; se existir, tem prioridade sobre a Pixabay)", True),
     # envio de emails (convites e "esqueci-me da palavra-passe"): conta PRÓPRIA deste sistema
@@ -3080,6 +3082,8 @@ KEY_FORMATS = {
     "ELEVENLABS_VOICE_ID": (_re.compile(r"^[A-Za-z0-9]{15,40}$"), "só letras e números, sem espaços (~20)"),
     "ELEVENLABS_VOZES_EXTRA": (_re.compile(r"^\s*[^=;:]{1,40}[=:]\s*[A-Za-z0-9]{15,40}\s*(;\s*[^=;:]{1,40}[=:]\s*[A-Za-z0-9]{15,40}\s*)*;?\s*$"),
                                "Nome = VoiceID; Outro nome = VoiceID"),
+    "FAL_KEY": (_re.compile(r"^[A-Za-z0-9_\-]{8,80}(:[A-Za-z0-9_\-]{16,120})?$"), "a chave dada pelo fal.ai (id:segredo)"),
+    "FAL_TETO_USD": (_re.compile(r"^\d{1,5}([.,]\d{1,2})?$"), "um valor em USD, ex.: 60"),
     "PIXABAY_API_KEY": (_re.compile(r"^\d+-[0-9a-fA-F]{20,}$"), "números, um hífen e letras/números"),
     "TELEGRAM_BOT_TOKEN": (_re.compile(r"^\d{6,12}:[A-Za-z0-9_\-]{30,}$"), "números, dois pontos e letras (ex.: 123456:ABC…)"),
     "TELEGRAM_CHAT_ID": (_re.compile(r"^-?\d{4,20}$"), "só números (pode começar por -)"),
@@ -3176,7 +3180,8 @@ def config_page(request: Request, ok: str = "", erro: str = "", teste: str = "",
     _bb = _brand_base()
     _base_cor = {t: ((_bb.get("themes") or {}).get(t) or {}).get("colors", {}).get("accent")
                  or _bb["visual"]["colors"]["accent"] for t in brand_assets.BRANDS}
-    return _render(request, "config.html", {"marcas": {t: brand_assets.get(t) for t in brand_assets.BRANDS}, "marca_cor": _acc,
+    from ..media import fal as _fal
+    return _render(request, "config.html", {"fal": _fal.status(), "marcas": {t: brand_assets.get(t) for t in brand_assets.BRANDS}, "marca_cor": _acc,
                                             "marca_cor_base": _base_cor,"lcard": linkcard.settings(), "lcard_custom": bool(linkcard.custom_default_image()),
                                             "ag": _system.agendador_status(), "web_rev": _system.git_rev(),
                                             "fields": fields, "first": first, "ok": ok, "erros": erros,
@@ -3237,6 +3242,28 @@ def _admin_only(request: Request):
         return None
     request.state.user = me
     return me
+
+
+@app.post("/configurar/testar-fal")
+def fal_test(request: Request):
+    """Chamada de teste ao fal.ai (1 imagem pequena, ~0,001 USD), sempre por IPv4."""
+    from urllib.parse import quote
+    from ..media import fal
+    from ..redact import redact
+    if not _admin_only(request):
+        return _forbidden("Só o administrador.")
+    try:
+        r = fal.test_call()
+    except Exception as exc:  # noqa: BLE001
+        return RedirectResponse("/configurar?fal=" + quote("✕ " + redact(str(exc))[:300]) + "#fal", 303)
+    ip = r.get("ipv4") or "?"
+    msg = (f"✓ fal.ai respondeu por IPv4 em {r['seconds']} s (1 imagem de teste, {r['usd']:.4f} USD). "
+           f"IPv4 de saída: {ip}" + ("" if ip in ("?", fal.SERVER_IPV4) else
+                                     f" (diferente de {fal.SERVER_IPV4}: confirma a lista de IPs da chave)"))
+    if r.get("ipv6"):
+        msg += (f". O servidor também tem IPv6 ({r['ipv6']}), mas o Studio fala com o fal.ai só por IPv4: "
+                f"não é preciso juntar o IPv6 à lista")
+    return RedirectResponse("/configurar?fal=" + quote(msg) + "&falimg=" + quote(r.get("image", "")) + "#fal", 303)
 
 
 @app.post("/configurar/exemplo-aviso/{key}")

@@ -49,6 +49,21 @@ Os outros campos foram guardados.</div>{% endif %}
 <form method="post" action="/configurar/telegram-chat"><button class="btn" {{ 'disabled' if not tg_token }}>🔎 Descobrir o chat</button></form>
 <form method="post" action="/configurar/testar-telegram"><button class="btn" {{ 'disabled' if not tg_ok }}>✈ Enviar mensagem de teste</button></form>
 </div>{% if not tg_ok %}<p class="fmt-line ajustar" style="margin:8px 0 0">⚠ Telegram por configurar: os posts em modo assistido ficam só em "Para publicar à mão" no dashboard.</p>{% endif %}</div>{% endif %}
+{% if not first and fal %}<div class="card" style="margin-top:12px" id="fal">
+<b>fal.ai (imagem e vídeo com o rosto do David)</b>
+{% set fq = request.query_params.get('fal') %}{% if fq %}<p class="fmt-line {{ 'ok' if fq.startswith('✓') else 'editar' }}" style="margin:6px 0;word-break:break-word">{{ fq }}</p>
+{% set fimg = request.query_params.get('falimg') %}{% if fimg and fimg.startswith('https://') %}<img src="{{ fimg }}" alt="imagem de teste" style="width:128px;height:128px;object-fit:cover;margin:4px 0">{% endif %}{% endif %}
+<p style="margin:6px 0">Chave: {% if fal.configured %}<span class="gold">✓ definida</span>{% else %}<span class="muted">(vazia: cola-a acima em «fal.ai · chave» e guarda)</span>{% endif %}
+ · Teto mensal: <b>{{ '%.0f'|format(fal.cap) }} USD</b>
+ · Gasto em {{ fal.month[5:7] }}/{{ fal.month[:4] }}: <b>{{ '%.2f'|format(fal.spent) }} USD</b> ({{ fal.pct }} %)</p>
+<div style="height:8px;background:var(--surface-alt);margin:4px 0 8px"><div style="height:8px;width:{{ [fal.pct, 100]|min }}%;background:{{ 'var(--danger)' if fal.blocked else ('var(--warning)' if fal.warn else 'var(--success)') }}"></div></div>
+{% if fal.blocked %}<p class="fmt-line editar" style="margin:0 0 8px">🛑 Teto atingido: a geração com o fal.ai está bloqueada até subires o teto ou até ao próximo mês.</p>
+{% elif fal.warn %}<p class="fmt-line ajustar" style="margin:0 0 8px">⚠ Já passou 80 % do teto deste mês.</p>{% endif %}
+<p class="muted" style="font-size:12px;margin:0 0 8px">O gasto é a contagem do próprio Studio (custo de cada pedido pela tabela de preços do fal.ai), porque a chave restrita por IP não pode ler a faturação do fal.ai. Todas as chamadas saem por IPv4 (a chave só aceita {{ fal.server_ipv4 }}).</p>
+{% if fal.rows %}<table class="perm" style="font-size:12px;margin-bottom:8px"><tr><th style="text-align:left">Quando</th><th style="text-align:left">O quê</th><th>Custo (USD)</th></tr>
+{% for c in fal.rows %}<tr><td style="text-align:left">{{ c.at[8:10] }}/{{ c.at[5:7] }} {{ c.at[11:16] }}</td><td style="text-align:left">{{ c.kind }} · <span class="muted">{{ c.model }}</span>{% if c.note %} · {{ c.note }}{% endif %}</td><td>{{ '%.4f'|format(c.usd) }}</td></tr>{% endfor %}</table>{% endif %}
+<form method="post" action="/configurar/testar-fal" data-confirm="Fazer uma chamada de teste ao fal.ai (1 imagem pequena, cerca de 0,001 USD)?"><button class="btn" {{ 'disabled' if not fal.configured }}>⚡ Testar o fal.ai (por IPv4)</button></form>
+</div>{% endif %}
 {% if not first %}<div class="card" style="margin-top:12px" id="marcas-imagem">
 <b>Logótipo e assinatura das imagens (por marca)</b>
 {% set mq = request.query_params.get('marca') %}{% if mq == 'ok' %}<p style="color:var(--success-text);margin:6px 0">✓ Guardado.</p>{% elif mq %}<p class="fmt-line editar" style="margin:6px 0">✕ {{ mq }}</p>{% endif %}
