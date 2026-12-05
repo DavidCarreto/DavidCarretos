@@ -1093,6 +1093,88 @@ def cmd_montage_mixed(a):
 
 
 
+def _resolve_files(names: list[str]) -> list[Path]:
+    from .media.montage_mixed import resolve_upload
+    out = []
+    for f in names:
+        p = Path(f) if Path(f).exists() else resolve_upload(f)
+        if not p:
+            raise SystemExit(f"Ficheiro não encontrado: {f}")
+        out.append(p)
+    return out
+
+
+def cmd_plano_cortes(a):
+    """Analisa os vídeos e fotos e faz o PLANO de cortes ao ritmo da música (ainda não cria o vídeo)."""
+    from .media import smart_cuts as sc
+    acc = account(a.account)
+    files = _resolve_files(a.files)
+    music = None if a.no_music else sc.pick_music()
+    plan = sc.plan_cuts(files, a.seconds, music)
+    plan.update(conta=acc.id, contas=[x for x in (a.accounts or acc.id).split(",") if x],
+                quando=_json_or_empty(a.when), goal=a.goal or "", com_musica=not a.no_music)
+    pid = sc.save_plan(plan)
+    print(sc.plan_table(plan))
+    for w in plan["warnings"]:
+        print("AVISO: " + w)
+    print(f"Plano de cortes #{pid} — vê e confirma em /montagem/plano/{pid} (o vídeo só é criado depois)")
+
+
+def _json_or_empty(txt):
+    import json as _j
+    try:
+        return _j.loads(txt) if txt else {}
+    except ValueError:
+        return {}
+
+
+def cmd_montagem_cortes(a):
+    """Cria o vídeo a partir de um plano de cortes (ou planeia e cria logo, com ficheiros)."""
+    from .media import image_gen, smart_cuts as sc
+    acc = account(a.account)
+    if a.plan:
+        plan = sc.load_plan(a.plan)
+        if not plan:
+            raise SystemExit(f"Plano de cortes #{a.plan} não encontrado")
+    else:
+        files = _resolve_files(a.files)
+        plan = sc.plan_cuts(files, a.seconds, None if a.no_music else sc.pick_music())
+        plan["goal"] = a.goal or ""
+        print(sc.plan_table(plan))
+    w, h = _render_size(acc)
+    out_dir = _out_dir(acc.id, "montagens")
+    res = sc.render_plan(plan, out_dir, width=w, height=h, music=not a.no_music and plan.get("com_musica", True),
+                         subtitles=not a.no_subs)
+    meta = {}
+    if not a.no_ai:
+        try:
+            from .content.ai import montage_caption
+            meta = montage_caption(acc, [{k: c[k] for k in ("ficheiro", "tipo", "dur", "motivo")} for c in plan["cuts"]],
+                                   plan.get("goal", ""))
+        except Exception as exc:  # noqa: BLE001
+            print(f"AVISO: legenda não escrita pela IA ({str(exc).splitlines()[0][:120] if str(exc) else exc.__class__.__name__}) — escreve-a no rascunho")
+    stem = Path(res["video"]).stem
+    cover = image_gen.cover(res["cover_frame"], meta.get("cover_text") or acc.name, out_dir / f"{stem}_capa.jpg",
+                            size=(w, h))
+    cortes = [{k: c.get(k) for k in ("n", "ficheiro", "tipo", "de", "ate", "dur", "voz", "motivo", "gancho")}
+              for c in plan["cuts"]]
+    extra = {"cortes": cortes, "cortes_total": plan["total"], "cortes_bpm": plan.get("bpm"),
+             "cortes_musica": res["music"], "plano_cortes": plan.get("id")}
+    with connect() as conn:
+        vid_id = add_media(conn, "video", res["video"], None, {"account": acc.id, "cortes": cortes})
+        cov_id = add_media(conn, "cover", cover, vid_id)
+        pid = add_post(conn, account_id=acc.id, format="reel" if acc.platform == "instagram" else "video",
+                       title=meta.get("title") or stem, hook=meta.get("hook_text") or "",
+                       caption=meta.get("caption") or "", hashtags=meta.get("hashtags") or [], media_ids=[vid_id],
+                       cover_id=cov_id, scheduled_at=_when(conn, acc.id, a.schedule), status="draft",
+                       script=json.dumps(extra, ensure_ascii=False))
+    for w_ in plan.get("warnings", []):
+        print("AVISO: " + w_)
+    print(f"{len(cortes)} cortes, {res['duration']} s, música: {res['music'] or 'sem'}, {res['subtitles']} legendas")
+    print("Custo externo: 0 USD (tudo feito no servidor)")
+    print(f"Vídeo: {res['video']}\nCapa:  {cover}\nPublicação #{pid}")
+
+
 def cmd_avatar_video(a):
     """Vídeo com o teu avatar a falar (HeyGen, pago) + acabamento do sistema (legendas, música, capa)."""
     from .media import avatar, image_gen
@@ -1547,6 +1629,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--photo-seconds", type=float, default=2.5); s.add_argument("--goal"); s.add_argument("--schedule")
     s.add_argument("--no-ai", action="store_true"); s.add_argument("--no-subs", action="store_true")
     s.add_argument("--no-music", action="store_true")
+    s = add("plano-cortes", cmd_plano_cortes, "analisa vídeos/fotos e propõe os cortes ao ritmo da música")
+    s.add_argument("files", nargs="+"); s.add_argument("--account", required=True)
+    s.add_argument("--accounts", help="contas (vírgulas) para criar depois"); s.add_argument("--when")
+    s.add_argument("--seconds", type=float, default=25); s.add_argument("--goal")
+    s.add_argument("--no-music", action="store_true")
+    s = add("montagem-cortes", cmd_montagem_cortes, "cria o vídeo com cortes (de um plano ou de ficheiros)")
+    s.add_argument("files", nargs="*"); s.add_argument("--account", required=True); s.add_argument("--plan", type=int)
+    s.add_argument("--seconds", type=float, default=25); s.add_argument("--goal"); s.add_argument("--schedule")
+    s.add_argument("--no-music", action="store_true"); s.add_argument("--no-subs", action="store_true")
+    s.add_argument("--no-ai", action="store_true")
     s = add("avatar-video", cmd_avatar_video, "vídeo com o teu avatar a falar (HeyGen, pago)")
     s.add_argument("--account", required=True); s.add_argument("--text"); s.add_argument("--topic", default="")
     s.add_argument("--seconds", type=int, default=30); s.add_argument("--cover-text")

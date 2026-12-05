@@ -4,7 +4,7 @@
  <div class="tabsel">
   <label><input type="radio" name="tipo" value="zero" {{ 'checked' if form.tipo == 'zero' }}><span>✦ Vídeo do zero</span></label>
   <label><input type="radio" name="tipo" value="editar" {{ 'checked' if form.tipo == 'editar' }}><span>✂ Editar vídeo meu</span></label>
-  <label><input type="radio" name="tipo" value="montagem" {{ 'checked' if form.tipo == 'montagem' }}><span>⧉ Juntar vídeos</span></label>
+  <label><input type="radio" name="tipo" value="montagem" {{ 'checked' if form.tipo == 'montagem' }}><span>⧉ Juntar vídeos (cortes)</span></label>
   <label><input type="radio" name="tipo" value="mista" {{ 'checked' if form.tipo == 'mista' }}><span>🎞 Vídeos + fotos</span></label>
   <label><input type="radio" name="tipo" value="imagem" {{ 'checked' if form.tipo == 'imagem' }}><span>▢ Imagem com frase</span></label>
   <label><input type="radio" name="tipo" value="carrossel" {{ 'checked' if form.tipo == 'carrossel' }}><span>❐ Carrossel de frases</span></label>
@@ -19,7 +19,7 @@
  </div>{% endfor %}</div>
  <label id="lt">Tema ou mensagem</label><textarea name="tema" rows="3" placeholder="Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala" data-mic>{{ form.tema or '' }}</textarea>
  <div id="up" style="display:none"><label id="lup">Vídeo(s) ou fotos</label><input type="file" name="ficheiros" accept="video/*,image/*" multiple>
-  <p class="muted" style="font-size:12px;margin:4px 0">Ficam guardados no servidor em <code>data/uploads/&lt;data_hora&gt;/</code> (os originais nunca são alterados nem apagados). Vídeos do telemóvel (HEVC, 120 fps, sem som) são convertidos automaticamente. <span id="mista-info">«Vídeos + fotos»: 3 a 8 peças, pela ordem em que as escolhe; fotos com 2–3 s e zoom lento, som original dos vídeos, legendas onde há voz.</span></p>
+  <p class="muted" style="font-size:12px;margin:4px 0">Ficam guardados no servidor em <code>data/uploads/&lt;data_hora&gt;/</code> (os originais nunca são alterados nem apagados). Vídeos do telemóvel (HEVC, 120 fps, sem som) são convertidos automaticamente. <span id="mista-info">Edição com cortes (2 a 12 peças): de cada vídeo ficam só os melhores 1,5–4 s, cortados ao ritmo da música, com o plano mais forte a abrir; voz original com legendas (música baixa por baixo); fotos 1,5–2,5 s com zoom lento. Primeiro vê o plano de cortes (em Tarefas) e só depois cria o vídeo.</span></p>
   {% if carregados %}<details style="margin:6px 0"{{ ' open' if form.existentes }}><summary>Ou escolher ficheiros já carregados ({{ carregados|length }})</summary>
    <div id="exist" style="max-height:260px;overflow:auto;margin-top:6px">{% for u in carregados %}
     <label style="display:block;font-size:13px;margin:2px 0"><input type="checkbox" name="existentes" value="{{ u.ficheiro }}" {{ 'checked' if u.ficheiro in (form.existentes or []) }} style="width:auto"> {{ '🖼' if u.tipo == 'foto' else '🎬' }} {{ u.ficheiro }} <span class="muted">· {{ u.mb }} MB</span> <span class="ord muted"></span></label>{% endfor %}</div>
@@ -34,7 +34,7 @@
  <p class="muted" style="font-size:13px">A criação corre em segundo plano (alguns minutos). Depois aparece em "Aprovar".</p>
 </form>
 <script>
-const f=document.getElementById('f');function upd(){const t=f.tipo.value;document.getElementById('up').style.display=(t=='editar'||t=='montagem'||t=='mista')?'block':'none';document.getElementById('mista-info').style.display=t=='mista'?'':'none';
+const f=document.getElementById('f');function upd(){const t=f.tipo.value;document.getElementById('up').style.display=(t=='editar'||t=='montagem'||t=='mista')?'block':'none';document.getElementById('mista-info').style.display=(t=='mista'||t=='montagem')?'':'none';
 document.getElementById('lt').textContent=t=='imagem'?'Frase':t=='texto'?'Texto da publicação (LinkedIn ou Facebook; links e #hashtags incluídos)':t=='carrossel'?'Frases (2 a 10, uma por linha: cada linha dá uma imagem)':t=='zero'?'Tema ou mensagem':'Objetivo (opcional)';
 const ta=f.tema;ta.rows=(t=='carrossel'||t=='texto')?7:3;ta.placeholder=t=='carrossel'?'Uma frase por linha. Ex.:\nA consistência vence o talento.\nNão vendemos peças. Vendemos confiança.':'Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala';
 document.querySelector('input[name=segundos]').closest('div').style.display=(t=='imagem'||t=='carrossel'||t=='texto')?'none':'';}

@@ -460,9 +460,100 @@ def montar_clips(conta: str, ficheiros: list[str], segundos: int = 0, musica: bo
             "sem data. Se algum vídeo não tiver som, entra sem legendas e o aviso fica em Tarefas.")
 
 
+def _resolve_list(ficheiros: list[str]) -> tuple[list[str], list[str]]:
+    from ..media.montage_mixed import resolve_upload
+    paths, missing = [], []
+    for f in ficheiros or []:
+        parts = [p for p in str(f).replace("\\", "/").split("/") if p and p not in (".", "..")][-2:]
+        p = resolve_upload("/".join(parts))
+        (paths if p else missing).append(str(p) if p else str(f))
+    return paths, missing
+
+
+@beta_tool
+def planear_cortes(conta: str, ficheiros: list[str], segundos: int = 25, musica: bool = True,
+                   objetivo: str = "") -> str:
+    """EDIÇÃO COM CORTES de 2–12 vídeos e fotos do David (ex.: «junta estes vídeos com cortes rápidos, 25 s, com
+    música»): analisa cada clipe e aproveita só os melhores 1,5–4 s (movimento, rosto, voz; tira partes mortas,
+    tremidas, desfocadas, escuras), corta ao ritmo da música, gancho primeiro, fotos 1,5–2,5 s com zoom, voz
+    original com legendas e música baixa nesses planos. 1.º passo: faz o PLANO (tarefa em segundo plano); depois
+    mostra-o com ver_plano_cortes e só cria o vídeo com criar_video_do_plano, depois de o David confirmar.
+    Sem custo externo.
+
+    Args:
+        conta: id da conta.
+        ficheiros: ficheiros como aparecem em listar_videos_gravados (pasta/nome), pela ordem desejada.
+        segundos: duração total pedida (8–90).
+        musica: com música (true/false).
+        objetivo: ideia para o título/legenda (opcional).
+    """
+    if conta not in accounts():
+        return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
+    if (err := _deny(conta, "criar")):
+        return err
+    if not 2 <= len(ficheiros or []) <= 12:
+        return f"A edição com cortes junta 2 a 12 vídeos e fotos (recebi {len(ficheiros or [])})."
+    paths, missing = _resolve_list(ficheiros)
+    if missing:
+        return "Não encontrei: " + ", ".join(missing) + " (usa listar_videos_gravados)."
+    from ..media.montage_mixed import is_image
+    if all(is_image(p) for p in paths):
+        return "Preciso de pelo menos um vídeo (só fotos: usa criar_carrossel)."
+    args = [*paths, "--account", conta, "--seconds", str(max(8, min(90, int(segundos or 25))))]
+    if not musica:
+        args.append("--no-music")
+    if objetivo:
+        args += ["--goal", objetivo[:300]]
+    job = jobs.enqueue("plano-cortes", args, f"Plano de cortes: {len(paths)} peças, {segundos} s", user_id=_me().id)
+    return (f"Tarefa #{job}: a analisar os clipes e a fazer o plano de cortes (1–3 min). Quando estiver pronta "
+            "(estado_tarefas), mostra o plano ao David com ver_plano_cortes e pergunta se cria o vídeo.")
+
+
+@beta_tool
+def ver_plano_cortes(plano: int = 0) -> str:
+    """Mostra um plano de cortes (peça, de–até, duração, total). plano=0: o último do David.
+
+    Args:
+        plano: número do plano (0 = o mais recente).
+    """
+    from ..media import smart_cuts as sc
+    p = sc.load_plan(plano) if plano else sc.latest_plan(_me().id)
+    if not p:
+        return "Ainda não há plano de cortes pronto (vê estado_tarefas)."
+    if (err := _deny(p["conta"], "criar")):
+        return err
+    return (f"Plano de cortes #{p['id']} (conta {p['conta']}):\n" + sc.plan_table(p)
+            + "".join(f"\n⚠ {w}" for w in p.get("warnings", []))
+            + f"\nPágina: /montagem/plano/{p['id']}")
+
+
+@beta_tool
+def criar_video_do_plano(plano: int, musica: bool = True) -> str:
+    """Cria o vídeo a partir de um plano de cortes já mostrado e confirmado pelo David. Rascunho em «Para
+    aprovar», sem data. Sem custo externo.
+
+    Args:
+        plano: número do plano de cortes.
+        musica: com música (true/false).
+    """
+    from ..media import smart_cuts as sc
+    p = sc.load_plan(plano)
+    if not p:
+        return f"O plano #{plano} não existe."
+    if (err := _deny(p["conta"], "criar")):
+        return err
+    args = ["--plan", str(plano), "--account", p["conta"]]
+    if not musica:
+        args.append("--no-music")
+    job = jobs.enqueue("montagem-cortes", args, f"Montagem com cortes (plano #{plano}, {p['total']:.0f} s)",
+                       user_id=_me().id)
+    return f"Tarefa #{job}: o vídeo com {len(p['cuts'])} cortes ({p['total']:.0f} s) aparece em «Para aprovar», sem data."
+
+
 TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, aprovar, rejeitar, criar_video,
          planear_semana, relatorio, estado_tarefas, analisar_conta, criar_carrossel, criar_com_rosto,
-         listar_videos_gravados, editar_video_gravado, montar_clips]
+         listar_videos_gravados, editar_video_gravado, montar_clips, planear_cortes, ver_plano_cortes,
+         criar_video_do_plano]
 
 WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -480,9 +571,14 @@ O que fazes e quanto custa (aproximado):
 - Vídeos gravados pelo David: som original (voz real, sem locução por cima), legendas automáticas em português,
   cortes do início/fim mortos, formato Reel/Short/TikTok: sem custo externo. Ferramenta editar_video_gravado
   (um vídeo). Vídeos sem som (ex.: clipes de fotos animadas do telemóvel) também servem: entram sem legendas.
-- Montagem de 3–8 vídeos E fotos do David pela ordem que ele escolher (som original, fotos 2–3 s com zoom lento,
-  fundidos, legendas onde há voz, música opcional): sem custo externo. Ferramenta montar_clips; os ficheiros
-  carregados (vídeos e fotos, pasta data/uploads/<data_hora>/ no servidor) vêm de listar_videos_gravados.
+- EDIÇÃO COM CORTES (o normal quando o David pede para juntar vários vídeos/fotos, «com cortes», «rápido»,
+  «ao ritmo da música»): só os melhores 1,5–4 s de cada clipe, cortes na batida, gancho primeiro, voz original
+  com legendas e música baixa por baixo, fotos 1,5–2,5 s com zoom; fotos com movimento do Samsung entram como
+  foto. Fluxo: planear_cortes → (tarefa pronta) ver_plano_cortes → mostra peça/de–até/duração/total →
+  criar_video_do_plano só depois de ele confirmar. Sem custo externo.
+- Montagem simples (peças inteiras pela ordem, com fundidos): montar_clips, só se ele pedir sem cortes.
+  Os ficheiros carregados (vídeos e fotos, pasta data/uploads/<data_hora>/ no servidor) vêm de
+  listar_videos_gravados.
   Se uma tarefa falhar, estado_tarefas traz o «motivo» numa frase: diz-lho assim.
 - Imagens, carrosséis (5–7 slides) e vídeos com o David gerado por IA no fal.ai, do rosto ao CORPO INTEIRO
   (corpo inteiro por omissão; no lip-sync, plano americano, dos joelhos para cima; precisa do modelo treinado em

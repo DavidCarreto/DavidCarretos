@@ -195,12 +195,12 @@ def test_criar_accepts_images_and_existing_uploads(client, monkeypatch, tmp_path
                     follow_redirects=False)
     assert r.status_code == 303, r.text[:500]
     kind, args, label = got[0]
-    assert kind == "montagem-mista" and "vídeos e fotos" in label
+    assert kind == "plano-cortes" and "Plano de cortes" in label           # edição com cortes: plano primeiro
     files = [a for a in args if a.endswith((".jpg", ".mp4"))]
     assert [Path(x).name for x in files] == ["f1.jpg", "v1.mp4", "nova.jpg"]       # ordem escolhida
     r = client.post("/criar", data={"tipo": "mista", "contas": "ig_davidcarreto",
                                     "existentes": ["20261205_090746/f1.jpg"]}, follow_redirects=False)
-    assert "3 a 8" in r.text
+    assert "2 a 12" in r.text
 
 
 def test_assistant_lists_photos_and_mounts_clips(uploads, monkeypatch):

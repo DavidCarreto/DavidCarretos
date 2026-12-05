@@ -31,3 +31,39 @@ do registo técnico.
 - Custo externo: 0 USD (ffmpeg e whisper no servidor). Só a legenda usa a IA de texto (cêntimos); com
   `--no-ai` não usa nada.
 - Assistente: `montar_clips(conta, ficheiros, segundos, musica, objetivo)`.
+
+## Edição com cortes ao ritmo da música (05/12/2026, pedido do David)
+Os separadores «⧉ Juntar vídeos (cortes)» e «🎞 Vídeos + fotos» em Criar (com 2 a 12 peças) passam a fazer
+**edição com cortes**. Já não juntam as peças inteiras.
+
+1. **Análise de cada clipe** (`media/smart_cuts.py`, 5 imagens por segundo). Mede o movimento, o rosto (OpenCV),
+   a voz (palavras do whisper, com filtro de voz), a nitidez, a luz e o tremido.
+   - Contam a favor: ação, rosto e voz.
+   - Descontam: partes escuras, desfocadas, tremidas e mudanças bruscas.
+   - Uma janela com mais de 20 % de partes escuras nunca entra.
+2. **Batida** da música escolhida, detetada por autocorrelação das subidas de energia (70–180 BPM).
+   - Cada plano dura um número inteiro de batidas: 1,5–3 s, ou até 4 s com voz (sem cortar palavras a meio).
+   - As fotos ficam 1,5–2,5 s.
+   - A música arranca na 1.ª batida.
+3. **Plano**:
+   - cada peça entra pelo menos uma vez;
+   - os clipes longos e bons dão vários cortes;
+   - o plano mais forte (de preferência com voz ou rosto) abre o vídeo, como gancho;
+   - o resto segue a ordem do David;
+   - a duração é acertada à pedida (±1,5 batidas).
+   As «fotos com movimento» do Samsung (sem som e quase paradas) entram como foto, com o frame do meio e zoom.
+4. **Som**: nos planos com voz, o som original fica com legendas e a música baixa para 18 %. Nos outros planos, a
+   música fica a 90 % e o som do clipe sai.
+5. **Fluxo**: a tarefa «Plano de cortes» mostra o link «✂ Ver o plano de cortes #N» em Tarefas. A página
+   `/montagem/plano/N` mostra a peça, o de–até, a duração, quando entra e o total. Tem os botões «Criar o vídeo»
+   e «Refazer o plano» (com outra duração).
+   O vídeo fica em rascunho, sem data (salvo hora escolhida em Criar). O rascunho lista os cortes usados
+   («✂ N cortes usados»).
+6. **Assistente**: `planear_cortes` → `ver_plano_cortes` → `criar_video_do_plano` (só depois de o David
+   confirmar).
+7. **CLI**:
+   - `plano-cortes <ficheiros> --account X --seconds 25`;
+   - `montagem-cortes --plan N --account X`;
+   - ou `montagem-cortes <ficheiros> --account X --seconds 25` para planear e criar logo.
+
+Custo externo: 0 USD.

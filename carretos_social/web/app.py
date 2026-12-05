@@ -2909,12 +2909,11 @@ def _inner_args(tipo: str, conta: str, tema: str, segundos: int, texto: str, pat
     if tipo == "editar" and len(paths) == 1:
         return ("edit-video", [paths[0], "--account", conta, "--seconds", str(segundos), "--fill", "crop",
                                *(["--goal", tema] if tema else [])], f"Editar vídeo: {Path(paths[0]).name}")
-    if tipo == "mista" or (tipo in ("editar", "montagem") and any(is_image(p) for p in paths)):
-        return ("montagem-mista", [*paths, "--account", conta, "--seconds", str(segundos),
-                                   *(["--goal", tema] if tema else [])], f"Montagem de {len(paths)} vídeos e fotos")
-    if tipo in ("editar", "montagem"):
-        return ("montage", [*paths, "--account", conta, "--seconds", str(segundos), *(["--goal", tema] if tema else [])],
-                f"Montagem de {len(paths)} vídeos")
+    if tipo in ("editar", "montagem", "mista"):     # vários vídeos/fotos: edição com cortes (plano primeiro)
+        n_f = sum(is_image(p) for p in paths)
+        return ("plano-cortes", [*paths, "--account", conta, "--seconds", str(segundos),
+                                 *(["--goal", tema] if tema else [])],
+                f"Plano de cortes: {len(paths) - n_f} vídeos" + (f" + {n_f} fotos" if n_f else ""))
     if tipo == "carrossel":
         frases = [x.strip() for x in (texto or tema).splitlines() if x.strip()]
         return "carrossel-frases", ["--account", conta, *sum((["--frase", x] for x in frases), [])], f"Carrossel de {len(frases)} frases"
@@ -2963,7 +2962,7 @@ async def create(request: Request):
         return RedirectResponse(f"/post/{ids[0]}" if len(ids) == 1 else "/aprovar", 303)
     paths = []
     if tipo in ("editar", "montagem", "mista"):
-        from ..media.montage_mixed import MAX_ITEMS, MIN_ITEMS, is_image, resolve_upload
+        from ..media.montage_mixed import is_image, resolve_upload
         chosen = [x for x in str(form.get("ordem") or "").splitlines() if x.strip()]
         chosen += [str(x) for x in form.getlist("existentes") if str(x) not in chosen]
         keep["existentes"] = chosen
@@ -2973,10 +2972,11 @@ async def create(request: Request):
         paths = [str(p) for p in existing] + _save_uploads(form.getlist("ficheiros"))
         if not paths:
             return create_page(request, "Escolha pelo menos um vídeo (ou fotos, em «Vídeos + fotos»).", keep)
-        mixed = tipo == "mista" or any(is_image(p) for p in paths)
-        if mixed and not MIN_ITEMS <= len(paths) <= MAX_ITEMS:
-            return create_page(request, f"«Vídeos + fotos» junta {MIN_ITEMS} a {MAX_ITEMS} peças (escolheu {len(paths)}).", keep)
-        if mixed and all(is_image(p) for p in paths):
+        if tipo == "editar" and len(paths) == 1 and is_image(paths[0]):
+            return create_page(request, "Para editar escolha um vídeo (fotos: use «Vídeos + fotos» ou «Carrossel»).", keep)
+        if (tipo != "editar" or len(paths) > 1) and not 2 <= len(paths) <= 12:
+            return create_page(request, f"A montagem com cortes junta 2 a 12 vídeos e fotos (escolheu {len(paths)}).", keep)
+        if all(is_image(p) for p in paths):
             return create_page(request, "Junte pelo menos um vídeo às fotos (só fotos: use «Carrossel»).", keep)
     if tipo == "carrossel":
         n = len([x for x in (texto or tema).splitlines() if x.strip()])
@@ -2984,6 +2984,10 @@ async def create(request: Request):
             return create_page(request, f"Um carrossel de frases leva 2 a 10 frases, uma por linha (escreveu {n}).", keep)
     for grupo in multi.groups_of(contas):                    # cada marca à parte (nunca mistura factos)
         kind, args, label = _inner_args(tipo, grupo[0], tema, segundos, texto, paths)
+        if kind == "plano-cortes":                           # o plano vê-se antes; as contas e horas seguem com ele
+            jobs.enqueue(kind, [*args, "--accounts", ",".join(grupo), "--when",
+                                _json.dumps({c: when[c] for c in grupo})], label, user_id=me.id)
+            continue
         if len(grupo) == 1 and tipo != "imagem":
             jobs.enqueue(kind, [*args, "--schedule", when[grupo[0]]] if when.get(grupo[0]) else args, label, user_id=me.id)
         else:
@@ -3028,7 +3032,76 @@ def jobs_page(request: Request):
         else:
             rows = conn.execute("SELECT * FROM jobs WHERE created_by=? ORDER BY id DESC LIMIT 30", (me.id,))
         rows = [dict(r) for r in rows]
+    import re as _re
+    for r in rows:
+        m = _re.search(r"Plano de cortes #(\d+)", r.get("log") or "")
+        r["plano"] = int(m.group(1)) if m and r["status"] == "done" else None
     return _render(request, "jobs.html", {"jobs": rows, "page": "jobs"})
+
+
+def _plan_for(request: Request, pid: int):
+    from ..media import smart_cuts as sc
+    plan = sc.load_plan(pid)
+    if not plan:
+        return _not_found_page(request, f"O plano de cortes #{pid} não existe.")
+    if not request.state.user.can_create(plan.get("conta", "")):
+        return _forbidden("Não tem permissão para criar nesta conta.")
+    return plan
+
+
+@app.get("/montagem/plano/{pid}", response_class=HTMLResponse)
+def cut_plan_page(request: Request, pid: int):
+    plan = _plan_for(request, pid)
+    if not isinstance(plan, dict):
+        return plan
+    nomes = [accounts()[c].name for c in plan.get("contas", []) if c in accounts()]
+    return _render(request, "plano_cortes.html", {"plan": plan, "nomes": nomes, "page": "create",
+                                                 "musica": Path(plan["music"]).name if plan.get("music") else ""})
+
+
+@app.post("/montagem/plano/{pid}/criar")
+async def cut_plan_create(request: Request, pid: int):
+    import json as _json
+    plan = _plan_for(request, pid)
+    if not isinstance(plan, dict):
+        return plan
+    me = request.state.user
+    form = await request.form()
+    contas = [c for c in plan.get("contas", [plan["conta"]]) if c in accounts() and me.can_create(c)] or [plan["conta"]]
+    when = plan.get("quando") or {}
+    args = ["--plan", str(pid), "--account", contas[0]]
+    if form.get("sem_musica"):
+        args.append("--no-music")
+    label = f"Montagem com cortes (plano #{pid}, {len(plan['cuts'])} cortes, {plan['total']:.0f} s)"
+    if len(contas) == 1:
+        jobs.enqueue("montagem-cortes", [*args, "--schedule", when[contas[0]]] if when.get(contas[0]) else args,
+                     label, user_id=me.id)
+    else:
+        jobs.enqueue("multi", ["--accounts", ",".join(contas), "--when", _json.dumps({c: when.get(c, "") for c in contas}),
+                               "--", "montagem-cortes", *args], f"{label} · {len(contas)} conta(s)", user_id=me.id)
+    return RedirectResponse("/tarefas", 303)
+
+
+@app.post("/montagem/plano/{pid}/refazer")
+async def cut_plan_redo(request: Request, pid: int):
+    import json as _json
+    plan = _plan_for(request, pid)
+    if not isinstance(plan, dict):
+        return plan
+    me = request.state.user
+    form = await request.form()
+    try:
+        secs = max(8, min(90, int(form.get("segundos") or plan["target"])))
+    except ValueError:
+        secs = int(plan["target"])
+    args = [*plan["items"], "--account", plan["conta"], "--seconds", str(secs),
+            "--accounts", ",".join(plan.get("contas", [plan["conta"]])), "--when", _json.dumps(plan.get("quando") or {})]
+    if plan.get("goal"):
+        args += ["--goal", plan["goal"]]
+    if form.get("sem_musica"):
+        args.append("--no-music")
+    jobs.enqueue("plano-cortes", args, f"Plano de cortes (refeito, {secs} s)", user_id=me.id)
+    return RedirectResponse("/tarefas", 303)
 
 
 @app.get("/assistente", response_class=HTMLResponse)
