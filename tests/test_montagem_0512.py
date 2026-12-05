@@ -220,3 +220,51 @@ def test_assistant_lists_photos_and_mounts_clips(uploads, monkeypatch):
     assert "#7" in out and "sem data" in out
     assert got[0][0] == "montagem-mista" and "--no-music" in got[0][1] and "--schedule" not in got[0][1]
     assert "montar_clips" in [t.name for t in assistant.TOOLS]
+
+
+@pytest.mark.parametrize("tipo,extra", [
+    ("zero", {"tema": "liderança"}), ("editar", {}), ("montagem", {}), ("mista", {}),
+    ("imagem", {"tema": "Arrisca."}), ("carrossel", {"tema": "Frase um.\nFrase dois."}), ("texto", {"texto": "Olá"})])
+def test_criar_empty_time_means_no_date(client, monkeypatch, tipo, extra):  # noqa: F811
+    """Hora apagada em «Hora de cada rede» (campo enviado vazio) → rascunho sem data, em todos os separadores."""
+    import json
+    import carretos_social.config as cfg
+    from carretos_social import multi
+    from carretos_social.db import connect
+    from carretos_social.web import app as app_mod
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    monkeypatch.setattr(multi, "suggest", lambda ids, dia="": {c: "2026-12-07T06:00" for c in ids})
+    d = cfg.DATA_DIR / "uploads" / "20261205_090746"
+    d.mkdir(parents=True, exist_ok=True)
+    for n in ("v1.mp4", "v2.mp4"):
+        _clip_with_sound(d / n, 1.0)
+    _photo(d / "f1.jpg")
+    files = {"editar": ["v1.mp4"], "montagem": ["v1.mp4", "v2.mp4"], "mista": ["v1.mp4", "f1.jpg", "v2.mp4"]}
+    got = []
+    monkeypatch.setattr(app_mod.jobs, "enqueue", lambda kind, args, label, **k: got.append(args) or 1)
+    conta = "li_davidcarreto" if tipo == "texto" else "ig_davidcarreto"
+    data = {"tipo": tipo, "contas": conta, "segundos": "30", f"quando_{conta}": "", **extra,
+            "existentes": [f"20261205_090746/{n}" for n in files.get(tipo, [])]}
+    r = client.post("/criar", data=data, follow_redirects=False)
+    assert r.status_code == 303, r.text[:300]
+    if tipo == "texto":
+        with connect() as conn:
+            assert conn.execute("SELECT scheduled_at FROM posts ORDER BY id DESC").fetchone()[0] is None
+        return
+    args = got[0]
+    assert "--schedule" not in args and "2026-12-07T06:00" not in args
+    if "--when" in args:
+        assert all(not v for v in json.loads(args[args.index("--when") + 1]).values())
+
+
+def test_criar_absent_time_field_still_suggests(client, monkeypatch):  # noqa: F811
+    from carretos_social import multi
+    from carretos_social.web import app as app_mod
+    _setup_admin(client)
+    _login(client, "david", "segredo123")
+    monkeypatch.setattr(multi, "suggest", lambda ids, dia="": {c: "2026-12-07T06:00" for c in ids})
+    got = []
+    monkeypatch.setattr(app_mod.jobs, "enqueue", lambda kind, args, label, **k: got.append(args) or 1)
+    client.post("/criar", data={"tipo": "zero", "contas": "ig_davidcarreto", "tema": "x"}, follow_redirects=False)
+    assert got[0][-2:] == ["--schedule", "2026-12-07T06:00"]

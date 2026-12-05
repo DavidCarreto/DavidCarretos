@@ -2942,7 +2942,9 @@ async def create(request: Request):
     if bad:
         return _forbidden("Não tem permissão para criar em: " + ", ".join(bad))
     when = {c: str(form.get(f"quando_{c}") or "").strip() for c in contas}
-    when.update({c: v for c, v in multi.suggest([c for c in contas if not when[c]]).items()})   # sem hora → a melhor
+    # Campo enviado vazio = o utilizador apagou a hora → rascunho SEM data (05/12/2026). Só se sugere a melhor hora
+    # quando o campo nem veio no formulário (ex.: página sem JavaScript).
+    when.update({c: v for c, v in multi.suggest([c for c in contas if f"quando_{c}" not in form]).items()})
     if tipo == "texto":
         from ..db import add_post
         from ..media.formats import kinds_for
