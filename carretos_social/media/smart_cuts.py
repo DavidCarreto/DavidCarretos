@@ -1,16 +1,20 @@
-"""Montagem com cortes inteligentes ao ritmo da música (05/12/2026).
+"""Montagem com cortes NA BATIDA da música (05/12/2026, 2.ª versão depois do #117/#118).
 
-  vídeos e fotos do David → análise de cada clipe (movimento, rosto, voz, nitidez, luz, tremido)
-  → batida da música → plano de cortes (1,5–3 s por plano, até 4 s com voz; gancho primeiro; duração pedida)
-  → (o David vê o plano) → corta, junta ao ritmo, voz original com legendas e música baixa por baixo,
-  música alta nos outros planos.
-
+  vídeos e fotos do David → análise de cada clipe (movimento, nitidez, luz, tremido, rosto; voz e voz de
+  criança) → faixa «Impacto» (BPM, batidas e drop já analisados) → plano em batidas inteiras:
+    • a música começa no momento forte (drop) e o 1.º corte cai nele;
+    • os 2–3 primeiros cortes têm 2 batidas; depois alternam 4 e 2; fotos 2 batidas com zoom suave;
+    • cada mudança de imagem cai numa batida (frames arredondados: erro ≤ 17 ms);
+    • a duração total fecha numa frase musical (múltiplo de 16 ou 8 batidas), com fade de 0,3 s.
+  Som:
+    • «musica» (por omissão): só música. O som dos vídeos fica desligado e não há legendas de fala.
+    • «voz»: música + voz original em no máximo 2 cortes de 3–4 s com uma frase completa (alinhada pela
+      transcrição, nunca a meio de uma palavra). A música baixa para −18 dB nesses cortes.
 Tudo corre no servidor (ffmpeg, OpenCV, whisper): sem custo externo.
 """
 from __future__ import annotations
 
 import json
-import math
 import shutil
 import subprocess
 import tempfile
@@ -26,10 +30,13 @@ from .video_editor import (EditOptions, NoAudio, VideoError, best_frame, normali
 
 FPS = 30
 SAMPLE_FPS = 5
-MIN_SHOT, MAX_SHOT, MAX_VOICE_SHOT = 1.5, 3.0, 4.0
-PHOTO_MIN, PHOTO_MAX = 1.5, 2.5
-DEFAULT_BEAT = 0.5                      # 120 BPM quando não há música
-MUSIC_LOW, MUSIC_HIGH = 0.18, 0.9       # música por baixo da voz / nos outros planos
+DEFAULT_BPM = 120.0                    # sem música
+VOICE_MIN, VOICE_MAX = 3.0, 4.3        # cortes com voz: 3–4 s
+MAX_VOICE_CUTS = 2
+MUSIC_UNDER_VOICE_DB = -18.0
+END_FADE = 0.3
+SOUND_MODES = {"musica": "Só música (recomendado)", "voz": "Música + voz original"}
+CHILD_F0 = 285.0                       # Hz: acima disto, em mediana, é provavelmente voz de criança
 
 
 # ------------------------------------------------------------------ análise de cada clipe
@@ -48,6 +55,23 @@ class ClipInfo:
     words: list[dict] = field(default_factory=list)
     segments: list[dict] = field(default_factory=list)
     still: bool = False                  # «foto com movimento» (quase parado, sem som) → tratado como foto
+    child_voice: bool = False
+
+    def to_json(self) -> dict:
+        return {"path": str(self.path), "src": str(self.src), "duration": self.duration,
+                "has_audio": self.has_audio, "still": self.still, "child_voice": self.child_voice,
+                "segments": self.segments,
+                **{k: [round(float(x), 3) for x in getattr(self, k)] for k in
+                   ("t", "motion", "sharp", "bright", "shake", "face")}}
+
+    @classmethod
+    def from_json(cls, d: dict) -> "ClipInfo":
+        ci = cls(path=Path(d["path"]), src=Path(d["src"]), duration=d["duration"], has_audio=d["has_audio"],
+                 still=d["still"], child_voice=d.get("child_voice", False), segments=d.get("segments", []))
+        for k in ("t", "motion", "sharp", "bright", "shake", "face"):
+            setattr(ci, k, np.array(d[k], dtype=float))
+        ci.words = [w for s in ci.segments for w in s.get("words", []) if w.get("end", 0) > w.get("start", 0)]
+        return ci
 
 
 def _frames(src: Path, info, width: int = 320) -> np.ndarray:
@@ -59,10 +83,51 @@ def _frames(src: Path, info, width: int = 320) -> np.ndarray:
     return np.frombuffer(out[: n * width * h], dtype=np.uint8).reshape(n, h, width)
 
 
-def analyze(path: str | Path, transcriber=transcribe, warnings: list | None = None) -> ClipInfo:
+def _cache_file(src: Path) -> Path:
+    from ..config import DATA_DIR
+    d = DATA_DIR / "cache" / "analise_clipes"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{src.stem}.json"
+
+
+def child_voice(src: Path, segments: list[dict]) -> bool:
+    """Voz de criança provável: frequência fundamental mediana alta nas palavras ditas (autocorrelação)."""
+    from .video_editor import load_audio
+    words = [w for s in segments for w in s.get("words", []) if w.get("end", 0) > w.get("start", 0)]
+    if not words:
+        return False
+    try:
+        y = load_audio(src, 16000)
+    except Exception:  # noqa: BLE001
+        return False
+    sr, win, hop = 16000, 640, 320
+    f0s = []
+    for w in words:
+        seg = y[int(w["start"] * sr):int(w["end"] * sr)]
+        for i in range(0, max(0, len(seg) - win), hop):
+            fr = seg[i:i + win] * np.hanning(win)
+            if np.sqrt(np.mean(fr ** 2)) < 0.01:
+                continue
+            ac = np.correlate(fr, fr, mode="full")[win - 1:]
+            lo, hi = int(sr / 500), int(sr / 80)
+            j = lo + int(np.argmax(ac[lo:hi]))
+            if ac[0] > 0 and ac[j] / ac[0] > 0.45:
+                f0s.append(sr / j)
+    return len(f0s) >= 10 and float(np.median(f0s)) > CHILD_F0
+
+
+def analyze(path: str | Path, transcriber=transcribe, warnings: list | None = None, use_cache: bool = True) -> ClipInfo:
     import cv2
     path = Path(path)
     src = normalize_input(path)
+    cache = _cache_file(src)
+    if use_cache and cache.exists():
+        try:
+            ci = ClipInfo.from_json(json.loads(cache.read_text()))
+            ci.path = path
+            return ci
+        except (ValueError, KeyError):
+            pass
     info = probe(src)
     ci = ClipInfo(path=path, src=src, duration=info.duration, has_audio=info.has_audio)
     frames = _frames(src, info)
@@ -73,52 +138,37 @@ def analyze(path: str | Path, transcriber=transcribe, warnings: list | None = No
     small = [cv2.resize(f, (160, int(160 * f.shape[0] / f.shape[1]))) for f in frames]
     ci.bright = np.array([float(f.mean()) for f in frames])
     ci.sharp = np.array([float(cv2.Laplacian(f, cv2.CV_64F).var()) for f in frames])
-    diffs = [0.0] + [float(np.abs(small[i].astype(np.int16) - small[i - 1]).mean()) for i in range(1, n)]
-    ci.motion = np.array(diffs)
-    shifts = [(0.0, 0.0)]
-    for i in range(1, n):
-        (dx, dy), _ = cv2.phaseCorrelate(np.float32(small[i - 1]), np.float32(small[i]))
-        shifts.append((dx, dy))
+    ci.motion = np.array([0.0] + [float(np.abs(small[i].astype(np.int16) - small[i - 1]).mean())
+                                  for i in range(1, n)])
+    shifts = [(0.0, 0.0)] + [cv2.phaseCorrelate(np.float32(small[i - 1]), np.float32(small[i]))[0]
+                             for i in range(1, n)]
     sh = np.array(shifts)
     jitter = np.zeros(n)
     if n > 2:                             # tremido: a câmara vai e volta (2.ª diferença do deslocamento)
-        acc = np.abs(np.diff(sh, n=2, axis=0)).sum(axis=1)
-        jitter[1:-1] = acc
+        jitter[1:-1] = np.abs(np.diff(sh, n=2, axis=0)).sum(axis=1)
     ci.shake = jitter
     casc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
     faces = np.zeros(n)
-    for i in range(0, n, 2):              # rosto: de 0,4 em 0,4 s chega
+    for i in range(0, n, 2):
         found = casc.detectMultiScale(frames[i], scaleFactor=1.15, minNeighbors=5, minSize=(28, 28))
-        faces[i] = 1.0 if len(found) else 0.0
-        if i + 1 < n:
-            faces[i + 1] = faces[i]
+        faces[i:i + 2] = 1.0 if len(found) else 0.0
     ci.face = faces
     if info.has_audio:
         try:
             ci.segments = transcriber(src) or []
         except NoAudio:
             ci.has_audio = False
-        except Exception as exc:  # noqa: BLE001  (sem legendas, mas segue)
+        except Exception as exc:  # noqa: BLE001  (sem voz analisada, mas segue)
             if warnings is not None:
                 warnings.append(f"{path.name}: voz não analisada ({str(exc).splitlines()[0][:100] if str(exc) else exc.__class__.__name__})")
-        ci.words = [w for s in ci.segments for w in s.get("words", [])
-                    if w.get("end", 0) > w.get("start", 0)]
+        ci.words = [w for s in ci.segments for w in s.get("words", []) if w.get("end", 0) > w.get("start", 0)]
+        ci.child_voice = child_voice(src, ci.segments) if ci.words else False
     ci.still = (not ci.has_audio) and float(np.percentile(ci.motion, 90)) < 1.2
+    try:
+        cache.write_text(json.dumps(ci.to_json(), ensure_ascii=False))
+    except OSError:
+        pass
     return ci
-
-
-def score_samples(ci: ClipInfo, ref: dict) -> np.ndarray:
-    """Pontuação de cada amostra: movimento/ação, rosto e voz contam; escuro, desfocado e tremido descontam."""
-    mot = np.clip(ci.motion / max(ref["motion"], 1e-6), 0, 1.3)
-    voice = np.zeros(len(ci.t))
-    for w in ci.words:
-        voice[(ci.t >= w["start"] - 0.1) & (ci.t <= w["end"] + 0.1)] = 1.0
-    s = 0.45 * np.minimum(mot, 1.0) + 0.3 * ci.face + 0.45 * voice + 0.1
-    s -= np.where(ci.bright < 35, 0.8, 0.0)                               # escuro
-    s -= np.where(ci.sharp < 0.3 * ref["sharp"], 0.6, 0.0)                # desfocado
-    s -= np.where(ci.shake > ref["shake"], 0.6, 0.0)                      # tremido
-    s -= np.where(mot > 1.25, 0.2, 0.0)                                   # mudança brusca (passagem/arrasto)
-    return s
 
 
 def reference(clips: list[ClipInfo]) -> dict:
@@ -132,97 +182,101 @@ def reference(clips: list[ClipInfo]) -> dict:
             "shake": max(6.0, float(np.percentile(shake, 95)))}
 
 
-def _why(ci: ClipInfo, a: int, b: int, voice: bool) -> str:
-    bits = []
-    if voice:
-        bits.append("voz")
-    if ci.face[a:b].mean() > 0.4:
-        bits.append("rosto")
-    if ci.motion[a:b].mean() > 0.5 * max(1e-6, float(np.percentile(ci.motion, 90))):
+def score_samples(ci: ClipInfo, ref: dict) -> np.ndarray:
+    """Melhor movimento e nitidez (o rosto ajuda um pouco); escuro, desfocado e tremido nunca entram."""
+    mot = np.clip(ci.motion / max(ref["motion"], 1e-6), 0, 1.3)
+    sharp = np.clip(ci.sharp / max(ref["sharp"], 1e-6), 0, 2) / 2
+    s = 0.55 * np.minimum(mot, 1.0) + 0.3 * sharp + 0.15 * ci.face + 0.05
+    s -= np.where(ci.bright < 35, 2.0, 0.0)                               # escuro
+    s -= np.where(ci.sharp < 0.3 * ref["sharp"], 1.0, 0.0)                # desfocado
+    s -= np.where(ci.shake > ref["shake"], 1.0, 0.0)                      # tremido
+    s -= np.where(mot > 1.25, 0.25, 0.0)                                  # mudança brusca (arrasto)
+    return s
+
+
+def _why(ci: ClipInfo, a: float, b: float, voice: bool) -> str:
+    m = (ci.t >= a) & (ci.t < b)
+    if not m.any():
+        return "melhor parte"
+    bits = ["voz (frase completa)"] if voice else []
+    if ci.motion[m].mean() > 0.5 * max(1e-6, float(np.percentile(ci.motion, 90))):
         bits.append("movimento")
+    if ci.sharp[m].mean() >= np.median(ci.sharp):
+        bits.append("nítido")
+    if ci.face[m].mean() > 0.4:
+        bits.append("rosto")
     return " + ".join(bits) or "melhor parte"
 
 
-# ------------------------------------------------------------------ batida da música
-def beat_grid(music: str | Path | None, sr: int = 22050) -> tuple[float, float]:
-    """(duração de uma batida em s, posição da 1.ª batida em s). Sem música: 120 BPM a partir de 0."""
-    if not music or not Path(music).exists():
-        return DEFAULT_BEAT, 0.0
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(music), "-t", "60", "-ac", "1", "-ar", str(sr),
-                          "-f", "s16le", "-"], capture_output=True).stdout
-    y = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-    hop = 512
-    if len(y) < sr * 4:
-        return DEFAULT_BEAT, 0.0
-    frames = len(y) // hop
-    energy = np.array([float(np.sum(y[i * hop:(i + 1) * hop] ** 2)) for i in range(frames)])
-    env = np.log1p(energy * 100)
-    onset = np.maximum(0.0, np.diff(env, prepend=env[0]))
-    onset -= onset.mean()
-    fps = sr / hop
-    ac = np.correlate(onset, onset, mode="full")[len(onset) - 1:]
-    lo, hi = int(fps * 60 / 180), int(fps * 60 / 70)       # 70–180 BPM
-    if hi >= len(ac) or lo >= hi:
-        return DEFAULT_BEAT, 0.0
-    lag = lo + int(np.argmax(ac[lo:hi]))
-    beat = lag / fps
-    phases = [float(onset[p::lag].sum()) for p in range(lag)]
-    first = int(np.argmax(phases)) / fps
-    while beat < 0.4:                                       # muito rápido: conta em meias batidas
-        beat *= 2
-    return round(beat, 4), round(first, 4)
+# ------------------------------------------------------------------ grelha de batidas
+def music_grid(track: dict | None, target: float) -> tuple[float, list[float], str]:
+    """(início da música em s, batidas relativas a esse início, onde começa). Começa no drop (o 1.º corte cai
+    no momento forte); se não houver música suficiente depois dele, começa onde a energia arranca."""
+    if not track or not track.get("beats"):
+        beat = 60 / DEFAULT_BPM
+        return 0.0, [round(i * beat, 4) for i in range(400)], "sem música"
+    beats = np.array(track["beats"])
+    for where, t0 in (("no momento forte (drop)", track.get("drop", 0.0)),
+                      ("onde a energia arranca", track.get("energy_start", 0.0)), ("no início", 0.0)):
+        i = int(np.argmin(np.abs(beats - t0)))
+        rel = beats[i:] - beats[i]
+        if rel[-1] >= min(target, 8.0) and (rel[-1] >= target or where == "no início"):
+            return float(beats[i]), [round(float(x), 4) for x in rel], where
+    i = 0
+    return float(beats[0]), [round(float(x - beats[0]), 4) for x in beats], "no início"
 
 
-def shot_lengths(beat: float, lo: float = MIN_SHOT, hi: float = MAX_SHOT) -> list[float]:
-    """Durações possíveis de um plano em múltiplos inteiros da batida, entre lo e hi."""
-    out = [k * beat for k in range(1, 33) if lo - 1e-6 <= k * beat <= hi + 1e-6]
-    return out or [max(lo, min(hi, round(lo / beat) * beat or beat))]
+def total_beats(grid: list[float], target: float) -> int:
+    """Nº de batidas do vídeo: fecha numa frase musical (múltiplo de 16; de 8 se ficar muito longe)."""
+    beat = float(np.median(np.diff(grid[:64]))) if len(grid) > 2 else 0.5
+    avail = len(grid) - 1
+    best, best_cost = 8, 1e9
+    for mult, penalty in ((16, 0.0), (8, 0.8)):
+        for n in range(mult, avail + 1, mult):
+            cost = abs(grid[n] - target) + penalty
+            if cost < best_cost:
+                best, best_cost = n, cost
+    return min(best, avail) if avail >= 8 else max(2, avail - avail % 2)
 
 
 # ------------------------------------------------------------------ plano
 def _best_window(ci: ClipInfo, s: np.ndarray, length: float, taken: list[tuple[float, float]],
-                 gap: float = 0.4) -> tuple[float, float, float] | None:
-    """Melhor janela [a, a+length) do clipe que não toca nas já usadas. Devolve (início, fim, pontuação)."""
+                 gap: float = 0.3, min_score: float = 0.15) -> tuple[float, float, float] | None:
+    """Melhor trecho de `length` s que não repete nenhum já usado (nem encosta a ele)."""
     if ci.duration < length + 0.05:
         return None
     best = None
-    step = 1.0 / SAMPLE_FPS
-    a = 0.15 if ci.duration > length + 0.5 else 0.0          # nunca o primeiro instante (arranque morto)
-    while a + length <= ci.duration - 0.05:
+    a = 0.1 if ci.duration > length + 0.4 else 0.0
+    while a + length <= ci.duration - 0.03:
         b = a + length
         if not any(a < e + gap and b > s0 - gap for s0, e in taken):
             m = (ci.t >= a) & (ci.t < b)
-            val = float(s[m].mean()) if m.any() else -9
-            if m.any() and (ci.bright[m] < 35).mean() > 0.2:    # janelas com partes escuras ficam de fora
-                val = -9 if taken or best is not None else val - 1
-            if best is None or val > best[2]:
-                best = (a, b, val)
-        a += step
+            if m.any():
+                val = float(s[m].mean())
+                if (ci.bright[m] < 35).any():          # nada escuro
+                    val = -9
+                if val >= min_score and (best is None or val > best[2]):
+                    best = (a, b, val)
+        a += 1.0 / SAMPLE_FPS
     return best
 
 
-def _voice_in(ci: ClipInfo, a: float, b: float) -> bool:
-    return any(w["start"] < b and w["end"] > a for w in ci.words)
+def _sentences(ci: ClipInfo) -> list[dict]:
+    """Frases completas (segmentos da transcrição) com 1–3,9 s, para os cortes com voz."""
+    out = []
+    for seg in ci.segments:
+        ws = [w for w in seg.get("words", []) if w.get("end", 0) > w.get("start", 0)]
+        if len(ws) < 2:
+            continue
+        a, b = ws[0]["start"], ws[-1]["end"]
+        if 1.0 <= b - a <= VOICE_MAX - 0.3:
+            out.append({"de": a, "ate": b, "texto": " ".join(w["word"].strip() for w in ws), "words": ws})
+    return out
 
 
-def _snap_voice(ci: ClipInfo, a: float, b: float, beat: float) -> tuple[float, float]:
-    """Plano com voz: não corta palavras a meio (estica até ao fim da frase, máx. 4 s, em batidas)."""
-    ws = [w for w in ci.words if w["start"] < b and w["end"] > a]
-    if not ws:
-        return a, b
-    a2 = min(a, max(0.0, ws[0]["start"] - 0.08))
-    end_word = max(w["end"] for w in ws)
-    need = max(b, end_word + 0.12) - a2
-    k = max(1, math.ceil(need / beat - 1e-6))
-    length = min(k * beat, max(shot_lengths(beat, MIN_SHOT, MAX_VOICE_SHOT)))
-    if a2 + length > ci.duration:
-        a2 = max(0.0, ci.duration - length)
-    return a2, a2 + length
-
-
-def plan_cuts(items: list[str | Path], target: float = 25.0, music: str | Path | None = None,
+def plan_cuts(items: list[str | Path], target: float = 25.0, track: dict | None = None, som: str = "musica",
               transcriber=transcribe, clips: list | None = None) -> dict:
-    """Plano de cortes. items pela ordem do David; target em segundos."""
+    """Plano de cortes em batidas inteiras. items pela ordem do David; target em segundos."""
     require_ffmpeg()
     items = [Path(i) for i in items]
     missing = [i.name for i in items if not i.exists()]
@@ -230,132 +284,246 @@ def plan_cuts(items: list[str | Path], target: float = 25.0, music: str | Path |
         raise VideoError("Ficheiro não encontrado: " + ", ".join(missing))
     if not 2 <= len(items) <= 12:
         raise VideoError(f"A montagem com cortes junta 2 a 12 vídeos e fotos (recebi {len(items)}).")
+    som = som if som in SOUND_MODES else "musica"
     target = max(8.0, min(90.0, float(target)))
     warnings: list[str] = []
-    beat, first_beat = beat_grid(music)
     analyzed: list[ClipInfo | None] = list(clips) if clips is not None else \
         [None if is_image(p) else analyze(p, transcriber, warnings) for p in items]
+    for p, ci in zip(items, analyzed):
+        if ci is not None and ci.child_voice:
+            warnings.append(f"⚠ voz de criança no vídeo {p.name} — som desligado")
+        if ci is not None and ci.still:
+            warnings.append(f"{p.name}: quase parado e sem som — tratado como foto (2 batidas)")
     ref = reference([c for c in analyzed if c])
-    photo_len = min(shot_lengths(beat, PHOTO_MIN, PHOTO_MAX), key=lambda x: abs(x - 2.0))
-    shots = shot_lengths(beat)
     scores = {i: score_samples(c, ref) for i, c in enumerate(analyzed) if c and not c.still}
-
-    cuts: list[dict] = []
-    taken: dict[int, list[tuple[float, float]]] = {i: [] for i in range(len(items))}
-
-    def add_video_cut(i: int, length: float) -> dict | None:
-        ci = analyzed[i]
-        w = _best_window(ci, scores[i], length, taken[i])
-        if w is None:
-            if ci.duration >= MIN_SHOT * 0.9 and not taken[i]:   # clipe curto: usa-o todo (em batidas)
-                k = max(1, int(ci.duration / beat))
-                w = (0.0, k * beat, float(scores[i].mean()))
-            else:
-                return None
-        a, b, val = w
-        voice = _voice_in(ci, a, b)
-        if voice:
-            a, b = _snap_voice(ci, a, b, beat)
-        taken[i].append((a, b))
-        ia, ib = int(a * SAMPLE_FPS), max(int(a * SAMPLE_FPS) + 1, int(b * SAMPLE_FPS))
-        return {"item": i, "ficheiro": items[i].name, "tipo": "vídeo", "de": round(a, 2), "ate": round(b, 2),
-                "dur": round(b - a, 3), "voz": voice, "score": round(val, 3), "motivo": _why(ci, ia, ib, voice)}
-
-    # 1) cada peça entra pelo menos uma vez
-    for i, p in enumerate(items):
-        ci = analyzed[i]
-        if ci is None or ci.still:
-            kind = "foto" if ci is None else "foto com movimento"
-            if ci is not None:
-                warnings.append(f"{p.name}: quase parado e sem som — tratado como foto ({photo_len:.1f} s)")
-            cuts.append({"item": i, "ficheiro": p.name, "tipo": kind, "de": 0.0, "ate": round(photo_len, 2),
-                         "dur": round(photo_len, 3), "voz": False, "score": 0.15, "motivo": "foto com zoom lento"})
-            continue
-        best = max(shots, key=lambda L: (_best_window(ci, scores[i], L, []) or (0, 0, -9))[2] - 0.02 * L)
-        c = add_video_cut(i, best)
-        if c:
-            cuts.append(c)
-        else:
-            warnings.append(f"{p.name}: demasiado curto, ficou de fora")
-    if not any(c["tipo"] == "vídeo" for c in cuts):
+    if not scores:
         raise VideoError("Preciso de pelo menos um vídeo com imagem a mexer (só fotos: use «Carrossel»).")
+    music_start, grid, start_where = music_grid(track, target)
+    n_total = total_beats(grid, target)
+    beat = float(np.median(np.diff(grid[:64])))
 
-    def total() -> float:
-        return sum(c["dur"] for c in cuts)
+    # frases para cortes com voz (modo «voz»): no máximo 2, vídeos sem vozes de criança, 3–4 s em batidas
+    voice_pick: dict[int, dict] = {}
+    if som == "voz":
+        cands = []
+        for i, ci in enumerate(analyzed):
+            if ci is None or ci.still or ci.child_voice or not ci.has_audio:
+                continue
+            for snt in _sentences(ci):
+                k = next((k for k in range(2, 17) if k * beat >= snt["ate"] - snt["de"] + 0.25
+                          and VOICE_MIN - 0.01 <= k * beat <= VOICE_MAX), None)
+                if k:
+                    m = (ci.t >= snt["de"]) & (ci.t < snt["ate"])
+                    q = float(scores[i][m].mean()) if m.any() else 0
+                    cands.append((q + 0.1 * len(snt["words"]) / 8, i, {**snt, "batidas": k}))
+        for q, i, snt in sorted(cands, key=lambda x: -x[0]):
+            if i not in voice_pick and len(voice_pick) < MAX_VOICE_CUTS:
+                voice_pick[i] = snt
+        if not voice_pick:
+            warnings.append("Nenhuma frase completa de 3–4 s encontrada: ficou só música")
 
-    # 2) mais cortes dos clipes longos e bons até chegar à duração pedida
-    guard = 0
-    while total() < target - beat * 1.5 and guard < 60:
-        guard += 1
-        best = None
-        for i in scores:
-            used = len(taken[i])
-            for L in shots:
-                w = _best_window(analyzed[i], scores[i], L, taken[i])
-                if w and w[2] >= 0.2:                              # só cortes que valem a pena
-                    val = w[2] - 0.12 * used                       # espalha pelos vários clipes
-                    if best is None or val > best[0]:
-                        best = (val, i, L)
-        if best is None:
-            break
-        c = add_video_cut(best[1], best[2])
-        if c:
+    def lengths(seq: list[dict]) -> list[int]:
+        out, last = [], 2
+        for p, e in enumerate(seq):
+            if e.get("voz"):
+                k = e["voz"]["batidas"]
+            elif e["kind"] != "video" or p < 3:
+                k = 2
+            else:
+                k = 4 if last == 2 else 2
+                last = k
+            out.append(k)
+        return out
+
+    def build(extra: dict[int, int]) -> list[dict]:
+        """Ordem: gancho, depois cada peça pela ordem do David (com os cortes extra a seguir ao 1.º)."""
+        seq = [{"item": hook_item, "kind": "video", "gancho": True}]
+        for i, ci in enumerate(analyzed):
+            kind = "video" if (ci is not None and not ci.still) else ("foto" if ci is None else "foto com movimento")
+            n = (1 if i != hook_item else 0) + extra.get(i, 0)
+            for j in range(n):
+                e = {"item": i, "kind": kind}
+                if j == 0 and i in voice_pick:
+                    e["voz"] = voice_pick[i]
+                seq.append(e)
+            if i == hook_item and i in voice_pick and not any(x.get("voz") for x in seq if x["item"] == i):
+                seq.append({"item": i, "kind": "video", "voz": voice_pick[i]})
+        return seq
+
+    # gancho: o melhor trecho de 2 batidas de todos os vídeos
+    hook_len = grid[2] - grid[0]
+    best_hook = max(((w[2], i) for i in scores
+                     if (w := _best_window(analyzed[i], scores[i], hook_len, [], min_score=-1))), default=(0, None))
+    hook_item = best_hook[1] if best_hook[1] is not None else next(iter(scores))
+    extra: dict[int, int] = {}
+
+    def assign(seq: list[dict]) -> tuple[list[dict], list[int]] | None:
+        """Escolhe os trechos de cada corte; devolve None se algum não tiver material bom."""
+        ks = lengths(seq)
+        taken: dict[int, list[tuple[float, float]]] = {}
+        last_end: dict[int, float] = {}
+        cuts, b = [], 0
+        for e, k in zip(seq, ks):
+            if b + k > len(grid) - 1:
+                return None
+            L = grid[b + k] - grid[b]
+            i = e["item"]
+            ci = analyzed[i]
+            c = {"item": i, "ficheiro": items[i].name, "batida": b + 1, "batidas": k, "inicio": round(grid[b], 3),
+                 "dur": round(L, 3), "voz": False, "gancho": bool(e.get("gancho"))}
+            if e["kind"] != "video":
+                c.update(tipo=e["kind"], de=0.0, ate=round(L, 2), motivo="foto com zoom suave")
+            elif e.get("voz"):
+                snt = e["voz"]
+                sd = snt["ate"] - snt["de"]
+                start = max(0.0, min(snt["de"] - (L - sd) / 2, ci.duration - L))
+                if start > snt["de"] or start + L < snt["ate"] + 0.05:
+                    return None
+                taken.setdefault(i, []).append((start, start + L))
+                c.update(tipo="vídeo", de=round(start, 3), ate=round(start + L, 3), voz=True, frase=snt["texto"],
+                         voz_de=round(max(start, snt["de"] - 0.04), 3), voz_ate=round(min(start + L, snt["ate"] + 0.1), 3),
+                         words=snt["words"], motivo=_why(ci, start, start + L, True))
+            else:
+                ms = -1 if e.get("gancho") else 0.15
+                later = [(0.0, last_end[i])] if i in last_end and not e.get("gancho") else []
+                # de preferência mais à frente no mesmo clipe (a ação segue a ordem do vídeo; o gancho não conta)
+                w = (_best_window(ci, scores[i], L, taken.get(i, []) + later, min_score=ms) if later else None) \
+                    or _best_window(ci, scores[i], L, taken.get(i, []), min_score=ms)
+                if w is None:
+                    return None
+                taken.setdefault(i, []).append((w[0], w[1]))
+                if not e.get("gancho"):
+                    last_end[i] = w[1]
+                c.update(tipo="vídeo", de=round(w[0], 3), ate=round(w[1], 3), score=round(w[2], 3),
+                         motivo=_why(ci, w[0], w[1], False))
             cuts.append(c)
-    # 3) passou muito: tira os piores (fora o gancho e a última foto de cada peça)
-    while total() > target + beat * 1.5 and len(cuts) > 2:
-        counts = {}
+            b += k
+        # dentro de cada clipe, os trechos com a mesma duração seguem a ordem do vídeo (o gancho fica à parte)
+        groups: dict[tuple[int, int], list[dict]] = {}
         for c in cuts:
-            counts[c["item"]] = counts.get(c["item"], 0) + 1
-        removable = [c for c in cuts if counts[c["item"]] > 1] or [c for c in cuts if c["tipo"] != "vídeo"] or cuts
-        worst = min(removable, key=lambda c: c["score"])
-        cuts.remove(worst)
-        if worst["tipo"] == "vídeo":
-            taken[worst["item"]] = [(s, e) for s, e in taken[worst["item"]]
-                                    if not (abs(s - worst["de"]) < 1e-6)]
-        if len(cuts) <= 2:
-            break
+            if c["tipo"] == "vídeo" and not c["voz"] and not c["gancho"]:
+                groups.setdefault((c["item"], c["batidas"]), []).append(c)
+        for g in groups.values():
+            wins = sorted(((c["de"], c["ate"], c.get("score"), c["motivo"]) for c in g), key=lambda x: x[0])
+            for c, (de, ate, sc_, mo) in zip(g, wins):
+                c.update(de=de, ate=ate, score=sc_, motivo=mo)
+        return cuts, ks
 
-    # 4) ordem: o gancho (plano mais forte, de preferência com voz ou rosto) primeiro; o resto pela ordem do David
-    vids = [c for c in cuts if c["tipo"] == "vídeo"]
-    hook = max(vids, key=lambda c: c["score"] + (0.15 if c["voz"] else 0) + (0.1 if "rosto" in c["motivo"] else 0))
-    rest = sorted([c for c in cuts if c is not hook], key=lambda c: (c["item"], c["de"]))
-    cuts = [hook, *rest]
-    hook["gancho"] = True
-    # 5) acerta a duração esticando/encurtando planos de vídeo sem voz (sempre em batidas, sem sobrepor)
-    opts = shot_lengths(beat, MIN_SHOT, MAX_SHOT + beat)
-    for c in reversed(cuts):
-        diff = target - total()
-        if abs(diff) < beat * 0.99:
-            break
-        if c["tipo"] != "vídeo" or c["voz"]:
-            continue
-        ci = analyzed[c["item"]]
-        others = [(o["de"], o["ate"]) for o in cuts if o is not c and o["item"] == c["item"] and o["tipo"] == "vídeo"]
-        for new in sorted(opts, key=lambda L: abs(L - (c["dur"] + diff))):
-            end = c["de"] + new
-            if end <= ci.duration and not any(c["de"] < e and end > s0 for s0, e in others):
-                c["dur"], c["ate"] = round(new, 3), round(end, 2)
+    # peças de vídeo sem nenhum trecho bom (escuro, tremido ou curto) ficam de fora
+    dropped: set[int] = set()
+    for i in list(scores):
+        if i != hook_item and i not in voice_pick and \
+                _best_window(analyzed[i], scores[i], grid[2] - grid[0], [], min_score=0.15) is None:
+            dropped.add(i)
+            scores.pop(i)
+            warnings.append(f"{items[i].name}: sem trechos bons (escuro, tremido ou curto) — ficou de fora")
+
+    def seq_for(ex: dict[int, int]) -> list[dict]:
+        return [e for e in build(ex) if e["item"] not in dropped]
+
+    res = assign(seq_for(extra))
+    if res is None:
+        raise VideoError("Não encontrei trechos bons suficientes nos vídeos (escuros, tremidos ou curtos).")
+    cuts, ks = res
+    guard = 0
+    while sum(ks) < n_total and guard < 40:
+        guard += 1
+        order = sorted(scores, key=lambda i: (extra.get(i, 0), -analyzed[i].duration))
+        grown = False
+        for i in order:
+            if extra.get(i, 0) < 0:
+                continue
+            trial = {**extra, i: extra.get(i, 0) + 1}
+            r = assign(seq_for(trial))
+            if r is not None:
+                extra, (cuts, ks), grown = trial, r, True
                 break
-    if total() < target - beat * 2:
-        warnings.append(f"Só há material bom para {total():.0f} s (pedido {target:.0f} s)")
-    t = 0.0
+        if not grown:
+            break
+    # acerta para fechar exatamente na frase musical: passa o último corte de 4 para 2 / tira cortes extra
+    while sum(ks) > n_total and len(cuts) > 2:
+        last = cuts[-1]
+        if ks[-1] == 4 and last["tipo"] == "vídeo" and not last["voz"] and sum(ks) - 2 >= n_total:
+            b = last["batida"] - 1
+            L = grid[b + 2] - grid[b]
+            last.update(batidas=2, dur=round(L, 3), ate=round(last["de"] + L, 3))
+            ks[-1] = 2
+            continue
+        cand = [i for i, n in extra.items() if n > 0]
+        r = None
+        if cand:
+            i = max(cand, key=lambda x: extra[x])
+            trial = {**extra, i: extra[i] - 1}
+            r = assign(seq_for(trial))
+        if r is None:
+            break
+        extra, (cuts, ks) = trial, r
+    if sum(ks) < n_total:                    # falta pouco: estica o último corte de vídeo sem voz (2 → 4)
+        last = cuts[-1]
+        if last["tipo"] == "vídeo" and not last["voz"] and last["batidas"] == 2 and sum(ks) + 2 <= len(grid) - 1:
+            b = last["batida"] - 1
+            L = grid[b + 4] - grid[b]
+            ci = analyzed[last["item"]]
+            if last["de"] + L <= ci.duration:
+                last.update(batidas=4, dur=round(L, 3), ate=round(last["de"] + L, 3))
+                ks[-1] = 4
+    n_used = sum(ks)
+    if n_used % 8:
+        warnings.append(f"Só há material bom para {n_used} batidas ({grid[n_used]:.1f} s)")
     for n, c in enumerate(cuts, 1):
-        c["n"], c["inicio"] = n, round(t, 2)
-        t += c["dur"]
-    return {"cuts": cuts, "total": round(t, 2), "target": target, "beat": beat, "first_beat": first_beat,
-            "bpm": round(60 / beat, 1), "music": str(music) if music else "", "items": [str(p) for p in items],
+        c["n"] = n
+    total = grid[n_used]
+    return {"cuts": cuts, "total": round(total, 3), "target": target, "som": som, "beat": round(beat, 4),
+            "bpm": round(60 / beat, 1), "n_beats": n_used, "music_start": round(music_start, 4),
+            "music_start_where": start_where, "grid": grid[: n_used + 1],
+            "track": {k: track.get(k) for k in ("id", "title", "category", "bpm", "file", "source", "license")}
+            if track else None, "music": track["file"] if track else "", "items": [str(p) for p in items],
             "warnings": list(dict.fromkeys(warnings))}
 
 
 def plan_table(plan: dict) -> str:
-    lines = [f"{'#':>2}  {'peça':28} {'de–até':>13} {'dur.':>5}  notas"]
+    tr = plan.get("track") or {}
+    lines = [f"Som: {SOUND_MODES.get(plan.get('som', 'musica'))}",
+             f"Música: {tr.get('title', 'sem música')}" + (f" ({tr.get('category', '')}, {plan['bpm']:.0f} BPM; "
+                                                          f"começa {plan.get('music_start_where', '')})" if tr else ""),
+             f"{'#':>2}  {'peça':26} {'de–até':>13} {'batida':>6} {'nº':>3} {'dur.':>6}  notas"]
     for c in plan["cuts"]:
         rng = "—" if c["tipo"] != "vídeo" else f"{c['de']:.1f}–{c['ate']:.1f} s"
         notes = ("GANCHO · " if c.get("gancho") else "") + (c["tipo"] if c["tipo"] != "vídeo" else c["motivo"])
-        lines.append(f"{c['n']:>2}  {c['ficheiro'][:28]:28} {rng:>13} {c['dur']:>4.1f}s  {notes}")
-    lines.append(f"Total: {plan['total']:.1f} s (pedido {plan['target']:.0f} s) · música {plan['bpm']:.0f} BPM, "
-                 f"planos cortados na batida")
+        if c.get("frase"):
+            notes += f" «{c['frase'][:40]}»"
+        lines.append(f"{c['n']:>2}  {c['ficheiro'][:26]:26} {rng:>13} {c['batida']:>6} {c['batidas']:>3} "
+                     f"{c['dur']:>5.2f}s  {notes}")
+    lines.append(f"Total: {plan['total']:.1f} s = {plan['n_beats']} batidas (pedido {plan['target']:.0f} s), "
+                 f"cada corte na batida, fade final de {END_FADE:.1f} s")
     return "\n".join(lines)
+
+
+def replan(plan: dict, track: dict | None = None, target: float | None = None, som: str | None = None) -> dict:
+    """Recalcula um plano (outra música, duração ou som) com as análises dos clipes em cache (rápido)."""
+    items = [Path(p) for p in plan["items"]]
+    clips = []
+    for p in items:
+        if is_image(p):
+            clips.append(None)
+            continue
+        cache = _cache_file(normalize_input(p))
+        if not cache.exists():
+            raise VideoError("Análise dos clipes não está em cache: refaça o plano")
+        ci = ClipInfo.from_json(json.loads(cache.read_text()))
+        ci.path = p
+        clips.append(ci)
+    new = plan_cuts(items, target or plan["target"], track if track is not None else _track_of(plan),
+                    som or plan.get("som", "musica"), clips=clips)
+    keep = {k: plan[k] for k in ("id", "conta", "contas", "quando", "goal", "user_id", "criado") if k in plan}
+    return {**new, **keep}
+
+
+def _track_of(plan: dict) -> dict | None:
+    from . import music_library as ml
+    tid = (plan.get("track") or {}).get("id")
+    t = ml.get_track(tid) if tid else None
+    return ml.ensure_analysed(t) if t else None
 
 
 # ------------------------------------------------------------------ guardar / ler planos
@@ -366,13 +534,14 @@ def plans_dir() -> Path:
     return d
 
 
-def save_plan(plan: dict) -> int:
-    d = plans_dir()
-    ids = [int(p.stem) for p in d.glob("*.json") if p.stem.isdigit()]
-    pid = max(ids, default=0) + 1
+def save_plan(plan: dict, pid: int | None = None) -> int:
     import os
+    d = plans_dir()
+    if pid is None:
+        ids = [int(p.stem) for p in d.glob("*.json") if p.stem.isdigit()]
+        pid = max(ids, default=0) + 1
     uid = os.environ.get("CARRETOS_USER_ID", "")
-    plan = {**plan, "id": pid, "criado": datetime.now().isoformat(timespec="seconds"),
+    plan = {**plan, "id": pid, "criado": plan.get("criado") or datetime.now().isoformat(timespec="seconds"),
             "user_id": int(uid) if uid.isdigit() else plan.get("user_id")}
     (d / f"{pid}.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1))
     return pid
@@ -393,10 +562,6 @@ def load_plan(pid: int) -> dict | None:
 
 
 # ------------------------------------------------------------------ render
-def _frames_of(sec: float) -> int:
-    return max(1, int(round(sec * FPS)))
-
-
 def _video_part(src: Path, start: float, nframes: int, out: Path, W: int, H: int, fill: str) -> None:
     if fill == "crop":
         vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={FPS}"
@@ -411,7 +576,7 @@ def _video_part(src: Path, start: float, nframes: int, out: Path, W: int, H: int
 
 
 def _photo_part(img: Path, nframes: int, out: Path, W: int, H: int, n: int) -> None:
-    z = f"1+0.10*on/{nframes}" if n % 2 == 0 else f"1.10-0.10*on/{nframes}"
+    z = f"1+0.06*on/{nframes}" if n % 2 == 0 else f"1.06-0.06*on/{nframes}"      # zoom suave
     vf = (f"scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2},"
           f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={nframes}:s={W}x{H}:fps={FPS},"
           f"setsar=1,format=yuv420p")
@@ -427,101 +592,122 @@ def _still_frame(src: Path, out: Path) -> Path:
     return out
 
 
+def cut_times(plan: dict) -> list[float]:
+    """Instantes (s) de cada mudança de imagem no vídeo final (antes de qualquer abertura da marca)."""
+    grid = plan["grid"]
+    return [round(round(grid[c["batida"] - 1] * FPS) / FPS, 4) for c in plan["cuts"][1:]]
+
+
 def render_plan(plan: dict, out_dir: str | Path, *, width: int = 1080, height: int = 1920, music: bool = True,
-                subtitles: bool = True, fill: str = "crop", max_seconds: float | None = None,
-                transcriber=transcribe) -> dict:
+                fill: str = "crop", max_seconds: float | None = None, intro_outro: bool = False) -> dict:
     require_ffmpeg()
     items = [Path(p) for p in plan["items"]]
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="cortes_"))
     W, H = width, height
-    parts, audio_parts, subs, voice_spans = [], [], [], []
-    seg_cache: dict[int, list[dict]] = {}
-    t_frames, cum = 0, 0.0
+    grid = plan["grid"]
+    frames_at = [int(round(t * FPS)) for t in grid]          # cada batida no frame mais próximo (≤ 17 ms)
+    parts, subs, voice_spans, voice_clips = [], [], [], []
     first_video = None
     for k, c in enumerate(plan["cuts"]):
-        src_item = items[c["item"]]
-        start_t = t_frames / FPS
-        cum += c["dur"]
-        end_frames = max(t_frames + 1, int(round(cum * FPS)))   # cortes no frame certo da batida (sem deriva)
-        nf = end_frames - t_frames
-        dur = nf / FPS
+        b0, b1 = c["batida"] - 1, c["batida"] - 1 + c["batidas"]
+        f0, f1 = frames_at[b0], frames_at[b1]
+        nf = max(1, f1 - f0)
+        start_t, dur = f0 / FPS, nf / FPS
         part = tmp / f"v{k:02d}.mp4"
+        src_item = items[c["item"]]
         if c["tipo"] == "foto":
             _photo_part(src_item, nf, part, W, H, k)
         elif c["tipo"] == "foto com movimento":
-            src = normalize_input(src_item)
-            _photo_part(_still_frame(src, tmp / f"s{k}.jpg"), nf, part, W, H, k)
+            _photo_part(_still_frame(normalize_input(src_item), tmp / f"s{k}.jpg"), nf, part, W, H, k)
         else:
-            src = normalize_input(src_item)
-            _video_part(src, c["de"], nf, part, W, H, fill)
+            _video_part(normalize_input(src_item), c["de"], nf, part, W, H, fill)
             first_video = first_video or part
-        apart = tmp / f"a{k:02d}.wav"
-        if c.get("voz"):
-            src = normalize_input(src_item)
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{c['de']:.3f}", "-i", str(src), "-vn",
-                            "-af", f"aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{dur:.4f},"
-                            f"afade=t=in:d=0.04,afade=t=out:st={max(0.0, dur - 0.06):.4f}:d=0.06",
-                            "-ar", "48000", "-ac", "2", str(apart)], check=True)
+        if c.get("voz") and plan.get("som") == "voz":
+            vd, va = c["voz_de"], c["voz_ate"]
+            at = start_t + (vd - c["de"])
+            wav = tmp / f"voz{k}.wav"
+            ln = max(0.1, min(va - vd, start_t + dur - at))
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{vd:.3f}", "-t", f"{ln:.3f}", "-i",
+                            str(normalize_input(src_item)), "-vn", "-af",
+                            f"aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=0.04,"
+                            f"afade=t=out:st={max(0.0, ln - 0.06):.3f}:d=0.06", str(wav)], check=True)
+            voice_clips.append((at, wav))
             voice_spans.append((start_t, start_t + dur))
-            if subtitles:
-                if c["item"] not in seg_cache:
-                    try:
-                        seg_cache[c["item"]] = transcriber(src) or []
-                    except Exception:  # noqa: BLE001
-                        seg_cache[c["item"]] = []
-                from .montage import _words_in
-                subs += _words_in(seg_cache[c["item"]], c["de"], c["de"] + dur, start_t - c["de"])
-        else:
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
-                            "-t", f"{dur:.4f}", str(apart)], check=True)
+            words = [{**w, "start": w["start"] - c["de"] + start_t, "end": w["end"] - c["de"] + start_t}
+                     for w in c.get("words", []) if w["start"] >= vd - 0.01 and w["end"] <= va + 0.01]
+            if words:
+                subs.append({"start": words[0]["start"], "end": words[-1]["end"],
+                             "text": " ".join(w["word"].strip() for w in words), "words": words})
         parts.append(part)
-        audio_parts.append(apart)
-        t_frames = end_frames
-    total = t_frames / FPS
+    total = frames_at[plan["n_beats"]] / FPS
     lst = tmp / "v.txt"
     lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts))
     video = tmp / "video.mp4"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
                     str(video)], check=True)
-    alst = tmp / "a.txt"
-    alst.write_text("".join(f"file '{p.as_posix()}'\n" for p in audio_parts))
-    voice = tmp / "voz.wav"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(alst), "-c", "copy",
-                    str(voice)], check=True)
-    mix = tmp / "mix.wav"
     track = Path(plan["music"]) if music and plan.get("music") and Path(plan["music"]).exists() else None
+    mix = tmp / "mix.wav"
+    inputs, graph, labels = [], [], []
     if track:
+        low = 10 ** (MUSIC_UNDER_VOICE_DB / 20)
         cond = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in voice_spans) or "0"
-        offset = plan.get("first_beat", 0.0)            # a 1.ª batida cai no 1.º corte
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(voice), "-ss", f"{offset:.3f}", "-stream_loop",
-                        "-1", "-i", str(track), "-filter_complex",
-                        f"[1:a]aresample=48000,aformat=channel_layouts=stereo,"
-                        f"volume='if({cond},{MUSIC_LOW},{MUSIC_HIGH})':eval=frame,"
-                        f"afade=t=out:st={max(0.0, total - 0.8):.3f}:d=0.8[m];"
-                        f"[0:a][m]amix=inputs=2:duration=first:normalize=0[out]", "-map", "[out]",
-                        "-t", f"{total:.4f}", "-ar", "48000", "-ac", "2", str(mix)], check=True)
+        inputs += ["-i", str(track)]
+        graph.append(f"[0:a]atrim=start={plan['music_start']:.4f},asetpts=PTS-STARTPTS,aresample=48000,"
+                     f"aformat=channel_layouts=stereo,volume='if({cond},{low:.4f},1)':eval=frame[m]")
+        labels.append("[m]")
+    for j, (at, wav) in enumerate(voice_clips, start=len(inputs) // 2):
+        inputs += ["-i", str(wav)]
+        graph.append(f"[{j}:a]adelay={int(at * 1000)}|{int(at * 1000)},apad[v{j}]")
+        labels.append(f"[v{j}]")
+    if labels:
+        graph.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0,"
+                     f"apad,atrim=0:{total:.4f},afade=t=out:st={max(0.0, total - END_FADE):.4f}:d={END_FADE}[out]")
+        if not track:                        # sem música: a voz manda na duração
+            graph[-1] = graph[-1].replace("duration=first", "duration=longest")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", ";".join(graph), "-map", "[out]",
+                        "-ar", "48000", "-ac", "2", str(mix)], check=True)
     else:
-        shutil.copy(voice, mix)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t",
+                        f"{total:.4f}", str(mix)], check=True)
     timeline = tmp / "timeline.mp4"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(mix), "-map", "0:v", "-map", "1:a",
-                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(timeline)], check=True)
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.4f}", str(timeline)], check=True)
     stem = f"cortes_{items[0].stem}"[:50]
     final = out_dir / f"{stem}_{W}x{H}.mp4"
     render(timeline, final, EditOptions(width=W, height=H, fill="crop", subtitles=subs if subs else None,
-                                        music=None, max_seconds=max_seconds))
+                                        music=None, max_seconds=max_seconds, intro_outro=intro_outro))
     frame = best_frame(first_video or parts[0], out_dir / f"{stem}_frame.jpg", samples=8)
     res = {"video": str(final), "cover_frame": str(frame), "duration": round(probe(final).duration, 2),
-           "subtitles": len(subs), "music": track.name if track else "", "voice_spans": voice_spans,
-           "cuts": plan["cuts"]}
+           "subtitles": len(subs), "music": (plan.get("track") or {}).get("title", "") if track else "",
+           "voice_spans": voice_spans, "cut_times": cut_times(plan), "cuts": plan["cuts"]}
     shutil.rmtree(tmp, ignore_errors=True)
     return res
 
 
-def pick_music() -> Path | None:
-    from .video_editor import EditOptions as _E, _pick_music
+def verify_cuts(video: str | Path, plan: dict) -> dict:
+    """Mede as mudanças de imagem no vídeo final (diferença entre frames) e o erro à batida mais próxima."""
+    w, h = 64, 114
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf", f"scale={w}:{h},format=rgb24", "-f",
+                          "rawvideo", "-"], capture_output=True).stdout
+    n = len(raw) // (w * h * 3)
+    if n < 3:
+        return {"detetados": 0, "planeados": len(plan["cuts"]) - 1, "erro_max_ms": None}
+    fr = np.frombuffer(raw[: n * w * h * 3], np.uint8).reshape(n, h, w, 3).astype(np.float32)
+    d = np.abs(np.diff(fr, axis=0)).mean(axis=(1, 2, 3))
+    med = float(np.median(d))
+    found = [(i + 1) / FPS for i in range(len(d)) if d[i] > max(6.0, 3 * med) and d[i] >= d[max(0, i - 2):i + 3].max()]
+    beats = np.array(plan["grid"])
+    errs = [float(np.min(np.abs(beats - t))) for t in found]
+    return {"detetados": len(found), "planeados": len(plan["cuts"]) - 1,
+            "erro_max_ms": round(1000 * max(errs), 1) if errs else None}
+
+
+def default_track(target: float, seed: str | None = None) -> dict | None:
+    """Faixa por omissão das montagens com cortes: categoria «Impacto» (nunca piano/corporate/ambient/lo-fi)."""
+    from . import music_library as ml
     try:
-        return _pick_music(_E(music="auto"))
+        return ml.pick("impacto", min_seconds=target, seed=seed)
     except Exception:  # noqa: BLE001
         return None

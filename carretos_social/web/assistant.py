@@ -471,12 +471,12 @@ def _resolve_list(ficheiros: list[str]) -> tuple[list[str], list[str]]:
 
 
 @beta_tool
-def planear_cortes(conta: str, ficheiros: list[str], segundos: int = 25, musica: bool = True,
+def planear_cortes(conta: str, ficheiros: list[str], segundos: int = 25, som: str = "musica",
                    objetivo: str = "") -> str:
-    """EDIÇÃO COM CORTES de 2–12 vídeos e fotos do David (ex.: «junta estes vídeos com cortes rápidos, 25 s, com
-    música»): analisa cada clipe e aproveita só os melhores 1,5–4 s (movimento, rosto, voz; tira partes mortas,
-    tremidas, desfocadas, escuras), corta ao ritmo da música, gancho primeiro, fotos 1,5–2,5 s com zoom, voz
-    original com legendas e música baixa nesses planos. 1.º passo: faz o PLANO (tarefa em segundo plano); depois
+    """EDIÇÃO COM CORTES NA BATIDA de 2–12 vídeos e fotos do David (ex.: «junta os vídeos do jantar com cortes
+    rápidos e música forte, 25 s»): música da categoria «Impacto» (120–150 BPM, começa no momento forte), cada
+    corte com 2 ou 4 batidas (os 2–3 primeiros com 2), trechos com o melhor movimento e nitidez, fotos 2 batidas
+    com zoom, final no fecho de uma frase musical. 1.º passo: faz o PLANO (tarefa em segundo plano); depois
     mostra-o com ver_plano_cortes e só cria o vídeo com criar_video_do_plano, depois de o David confirmar.
     Sem custo externo.
 
@@ -484,8 +484,9 @@ def planear_cortes(conta: str, ficheiros: list[str], segundos: int = 25, musica:
         conta: id da conta.
         ficheiros: ficheiros como aparecem em listar_videos_gravados (pasta/nome), pela ordem desejada.
         segundos: duração total pedida (8–90).
-        musica: com música (true/false).
-        objetivo: ideia para o título/legenda (opcional).
+        som: "musica" (só música, recomendado e por omissão) ou "voz" (música + voz original em no máximo 2
+            cortes de 3–4 s com frases completas). Usa "voz" só se o David pedir a voz/o som original.
+        objetivo: ideia para o título/legenda (opcional; inclui aqui o local/atividade só se o David os disser).
     """
     if conta not in accounts():
         return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
@@ -499,13 +500,13 @@ def planear_cortes(conta: str, ficheiros: list[str], segundos: int = 25, musica:
     from ..media.montage_mixed import is_image
     if all(is_image(p) for p in paths):
         return "Preciso de pelo menos um vídeo (só fotos: usa criar_carrossel)."
-    args = [*paths, "--account", conta, "--seconds", str(max(8, min(90, int(segundos or 25))))]
-    if not musica:
-        args.append("--no-music")
+    som = "voz" if som == "voz" else "musica"
+    args = [*paths, "--account", conta, "--seconds", str(max(8, min(90, int(segundos or 25)))), "--som", som]
     if objetivo:
         args += ["--goal", objetivo[:300]]
     job = jobs.enqueue("plano-cortes", args, f"Plano de cortes: {len(paths)} peças, {segundos} s", user_id=_me().id)
-    return (f"Tarefa #{job}: a analisar os clipes e a fazer o plano de cortes (1–3 min). Quando estiver pronta "
+    return (f"Tarefa #{job}: a analisar os clipes e a fazer o plano de cortes na batida (1–3 min; som: "
+            f"{'música + voz original' if som == 'voz' else 'só música'}; música «Impacto»). Quando estiver pronta "
             "(estado_tarefas), mostra o plano ao David com ver_plano_cortes e pergunta se cria o vídeo.")
 
 
@@ -528,13 +529,12 @@ def ver_plano_cortes(plano: int = 0) -> str:
 
 
 @beta_tool
-def criar_video_do_plano(plano: int, musica: bool = True) -> str:
+def criar_video_do_plano(plano: int) -> str:
     """Cria o vídeo a partir de um plano de cortes já mostrado e confirmado pelo David. Rascunho em «Para
     aprovar», sem data. Sem custo externo.
 
     Args:
         plano: número do plano de cortes.
-        musica: com música (true/false).
     """
     from ..media import smart_cuts as sc
     p = sc.load_plan(plano)
@@ -543,17 +543,47 @@ def criar_video_do_plano(plano: int, musica: bool = True) -> str:
     if (err := _deny(p["conta"], "criar")):
         return err
     args = ["--plan", str(plano), "--account", p["conta"]]
-    if not musica:
+    if not p.get("track"):
         args.append("--no-music")
     job = jobs.enqueue("montagem-cortes", args, f"Montagem com cortes (plano #{plano}, {p['total']:.0f} s)",
                        user_id=_me().id)
     return f"Tarefa #{job}: o vídeo com {len(p['cuts'])} cortes ({p['total']:.0f} s) aparece em «Para aprovar», sem data."
 
 
+@beta_tool
+def trocar_musica_plano(plano: int, faixa: str = "") -> str:
+    """Troca a música de um plano de cortes: sem «faixa», lista 3 alternativas da categoria «Impacto»; com o id
+    da faixa, recalcula o plano para a nova batida.
+
+    Args:
+        plano: número do plano de cortes.
+        faixa: id da faixa escolhida (das alternativas); vazio para ver as alternativas.
+    """
+    from ..media import music_library as ml, smart_cuts as sc
+    p = sc.load_plan(plano)
+    if not p:
+        return f"O plano #{plano} não existe."
+    if (err := _deny(p["conta"], "criar")):
+        return err
+    if not faixa:
+        alts = ml.alternatives((p.get("track") or {}).get("id", ""), 3)
+        return json.dumps([{"faixa": t["id"], "titulo": t["title"], "bpm": round(t["bpm"]),
+                            "ouvir": f"/musica/ouvir/{t['id']}"} for t in alts], ensure_ascii=False)
+    t = ml.get_track(faixa)
+    if not t:
+        return "Faixa desconhecida (usa trocar_musica_plano sem faixa para ver as alternativas)."
+    try:
+        new = sc.replan(p, track=ml.ensure_analysed(t))
+    except Exception as exc:  # noqa: BLE001
+        return f"Não consegui recalcular já ({exc}); refaz o plano com planear_cortes."
+    sc.save_plan(new, plano)
+    return "Plano recalculado para a nova batida:\n" + sc.plan_table(new)
+
+
 TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, aprovar, rejeitar, criar_video,
          planear_semana, relatorio, estado_tarefas, analisar_conta, criar_carrossel, criar_com_rosto,
          listar_videos_gravados, editar_video_gravado, montar_clips, planear_cortes, ver_plano_cortes,
-         criar_video_do_plano]
+         criar_video_do_plano, trocar_musica_plano]
 
 WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -571,11 +601,14 @@ O que fazes e quanto custa (aproximado):
 - Vídeos gravados pelo David: som original (voz real, sem locução por cima), legendas automáticas em português,
   cortes do início/fim mortos, formato Reel/Short/TikTok: sem custo externo. Ferramenta editar_video_gravado
   (um vídeo). Vídeos sem som (ex.: clipes de fotos animadas do telemóvel) também servem: entram sem legendas.
-- EDIÇÃO COM CORTES (o normal quando o David pede para juntar vários vídeos/fotos, «com cortes», «rápido»,
-  «ao ritmo da música»): só os melhores 1,5–4 s de cada clipe, cortes na batida, gancho primeiro, voz original
-  com legendas e música baixa por baixo, fotos 1,5–2,5 s com zoom; fotos com movimento do Samsung entram como
-  foto. Fluxo: planear_cortes → (tarefa pronta) ver_plano_cortes → mostra peça/de–até/duração/total →
-  criar_video_do_plano só depois de ele confirmar. Sem custo externo.
+- EDIÇÃO COM CORTES NA BATIDA (o normal quando o David pede para juntar vários vídeos/fotos, «com cortes»,
+  «rápido», «música forte», «ao ritmo da música»): música «Impacto» (120–150 BPM, nunca piano/corporate/
+  ambient/lo-fi), começa no momento forte, cortes de 2 ou 4 batidas, fotos 2 batidas; SOM: só música por
+  omissão (som dos vídeos desligado, sem legendas de fala); «música + voz original» só se ele pedir.
+  Fluxo: planear_cortes → (tarefa pronta) ver_plano_cortes → mostra som, música, BPM, peça/de–até/batida/nº de
+  batidas/duração e total → trocar_musica_plano se ele quiser outra música → criar_video_do_plano só depois de
+  ele confirmar. Nunca escrevas o local nem a atividade na legenda se ele não os disser (fica [PREENCHER]).
+  Sem custo externo.
 - Montagem simples (peças inteiras pela ordem, com fundidos): montar_clips, só se ele pedir sem cortes.
   Os ficheiros carregados (vídeos e fotos, pasta data/uploads/<data_hora>/ no servidor) vêm de
   listar_videos_gravados.

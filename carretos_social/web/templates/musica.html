@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}
+<h1>🎵 Biblioteca de música</h1>{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
+<div class="card"><p style="margin:2px 0">As montagens com cortes usam a categoria <b>Impacto</b> por omissão (120–150 BPM, batida forte, energia nos primeiros 2 s e momento forte). Piano, corporate, ambient e lo-fi ficam em «Calma» e nunca são escolhidas por omissão.</p>
+<p class="muted" style="font-size:12px;margin:2px 0">Pasta no servidor: <code>{{ pasta }}</code> · BPM, batidas e momento forte detetados automaticamente.</p>
+<form method="post" action="/musica/gerar-impacto" style="margin-top:6px"><button class="btn">Gerar/verificar as faixas «Impacto» originais</button></form></div>
+{% for k, nome, ts in cats %}<div class="card"><h3 style="margin:0 0 6px">{{ nome }} ({{ ts|length }})</h3>
+ {% for t in ts %}<div style="margin:8px 0;border-top:1px solid var(--border);padding-top:6px">
+  <b>{{ t.title }}</b>{% if t.bpm %} · {{ t.bpm|round|int }} BPM · momento forte aos {{ '%.1f'|format(t.drop or 0) }} s · energia aos {{ '%.1f'|format(t.energy_start or 0) }} s{% endif %}
+  <audio controls preload="none" style="width:100%" src="/musica/ouvir/{{ t.id }}"></audio>
+  <div class="muted" style="font-size:12px">Fonte: {{ t.source }} · Licença: {{ t.license }}</div></div>
+ {% else %}<p class="muted">Sem faixas.</p>{% endfor %}</div>{% endfor %}
+<form method="post" action="/musica/carregar" enctype="multipart/form-data" class="card">
+ <h3 style="margin:0 0 6px">Juntar uma faixa (ex.: Pixabay Music)</h3>
+ <label>Ficheiro (MP3, M4A, WAV)</label><input type="file" name="ficheiro" accept="audio/*">
+ <label>Título</label><input name="titulo" placeholder="Ex.: Powerful Energetic Sport">
+ <label>Categoria</label><select name="categoria"><option value="">Automática (pelo BPM e energia)</option>{% for k, nome, ts in cats %}<option value="{{ k }}">{{ nome }}</option>{% endfor %}</select>
+ <label>Fonte (link da página da faixa)</label><input name="fonte" placeholder="https://pixabay.com/music/…" required>
+ <label>Licença</label><input name="licenca" value="Pixabay Content License (uso livre em redes sociais, sem atribuição obrigatória)" required>
+ <p><button class="btn gold">Juntar e analisar</button></p>
+</form>
+{% endblock %}

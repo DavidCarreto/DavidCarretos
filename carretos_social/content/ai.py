@@ -423,9 +423,49 @@ Fizeste uma montagem vertical (Reel/Short/TikTok) com estes clipes e fotos do Da
 {json.dumps(items, ensure_ascii=False)}
 {goal}
 Dá um título curto, um texto de gancho para o ecrã (máx. 6 palavras), um texto de capa e uma legenda com
-hashtags. Usa só o que se diz nos clipes e os FACTOS CONFIRMADOS; não inventes números, anos nem locais."""
+hashtags. Usa só o que se diz nos clipes e os FACTOS CONFIRMADOS; não inventes números, anos nem locais.
+NÃO SABES onde foi nem o que se estava a fazer (não vês as imagens): nunca escrevas o local (restaurante, casa,
+oficina, cidade…) nem a atividade (cozinhar, jantar, treinar, viajar…) se não estiverem no objetivo acima ou
+no que se diz nos clipes. Se a legenda precisar disso, escreve [PREENCHER: local] ou [PREENCHER: atividade]."""
     data = _ask(prompt, schema)
+    allowed = goal + " " + " ".join(str(i.get("falado", "")) for i in items)
+    data = guard_scene_claims(data, allowed)
     return guard_numbers(scrub_always_open(data))
+
+
+SCENE_TERMS = (r"cozinh\w*", r"restaurante\w*", r"jantar\w*", r"jantámos", r"almo[çc]\w*", r"pequeno-almo[çc]o",
+               r"churrasco\w*", r"praia\w*", r"piscina\w*", r"gin[áa]sio\w*", r"treino\w*", r"treinar\w*",
+               r"viage\w*", r"f[ée]rias", r"festa\w*", r"anivers[áa]rio\w*", r"casamento\w*", r"escrit[óo]rio\w*",
+               r"em casa", r"na oficina", r"na praia", r"no campo", r"esplanada\w*", r"concerto\w*", r"est[áa]dio\w*")
+
+
+def guard_scene_claims(data: dict, allowed: str) -> dict:
+    """Local/atividade que a IA não pode saber (não vê as imagens) → [PREENCHER: confirmar «…»] (bloqueia a
+    aprovação), a não ser que esteja no objetivo do David ou no que se diz nos clipes."""
+    import re as _re
+    ok = _fold(allowed or "")
+
+    def fix(text: str) -> str:
+        if not isinstance(text, str) or not text:
+            return text
+        for pat in SCENE_TERMS:
+            def rep(m):
+                w = m.group(0)
+                if _fold(w) in ok or text[max(0, m.start() - 22):m.start()].endswith("[PREENCHER: confirmar «"):
+                    return w
+                return f"[PREENCHER: confirmar «{w}»]"
+            text = _re.sub(rf"(?<![\w«]){pat}", rep, text, flags=_re.IGNORECASE)
+        return text
+    out = dict(data)
+    for k in ("caption", "title", "hook_text", "cover_text"):
+        if k in out:
+            out[k] = fix(out[k])
+    for k in ("cover_text", "hook_text"):                 # no ecrã nunca aparece um marcador
+        if "[PREENCHER" in str(out.get(k, "")):
+            out[k] = ""
+    if isinstance(out.get("hashtags"), list):             # hashtags com local/atividade não confirmados saem
+        out["hashtags"] = [h for h in out["hashtags"] if "[PREENCHER" not in fix(str(h).lstrip("#"))]
+    return out
 
 
 SCENE_SCHEMA = _obj({

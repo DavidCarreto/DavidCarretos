@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block body %}
+<h1>🎵 Trocar a música do plano #{{ plan.id }}</h1>
+<div class="card"><p>Agora: <b>{{ track.title or 'sem música' }}</b>{% if track.bpm %} · {{ track.bpm|round|int }} BPM{% endif %}</p>
+<p class="muted" style="font-size:13px">Alternativas da categoria «Impacto». Ao escolher, o plano é recalculado para a nova batida.</p></div>
+{% for t in alts %}<div class="card">
+ <p style="margin:2px 0"><b>{{ t.title }}</b> · {{ t.bpm|round|int }} BPM · momento forte aos {{ '%.1f'|format(t.drop) }} s</p>
+ <audio controls preload="none" style="width:100%" src="/musica/ouvir/{{ t.id }}#t={{ '%.2f'|format(t.drop) }}"></audio>
+ <p class="muted" style="font-size:12px;margin:2px 0">Fonte: {{ t.source }} · Licença: {{ t.license }}</p>
+ <form method="post" action="/montagem/plano/{{ plan.id }}/musica"><input type="hidden" name="faixa" value="{{ t.id }}"><button class="btn gold">Usar esta</button></form>
+</div>{% else %}<div class="card"><p>Não há outras faixas «Impacto». <a href="/musica">Ver a biblioteca</a>.</p></div>{% endfor %}
+<p><a href="/montagem/plano/{{ plan.id }}">‹ Voltar ao plano</a></p>
+{% endblock %}

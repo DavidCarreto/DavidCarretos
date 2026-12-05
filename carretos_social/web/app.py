@@ -2901,7 +2901,8 @@ def create_best_times(request: Request, contas: str = "", dia: str = ""):
     return JSONResponse(multi.suggest(ids, dia))
 
 
-def _inner_args(tipo: str, conta: str, tema: str, segundos: int, texto: str, paths: list[str]) -> tuple[str, list[str], str]:
+def _inner_args(tipo: str, conta: str, tema: str, segundos: int, texto: str, paths: list[str],
+                som: str = "musica") -> tuple[str, list[str], str]:
     """(comando, argumentos, nome da tarefa) para criar numa conta."""
     from ..media.montage_mixed import is_image
     if tipo == "zero":
@@ -2911,7 +2912,7 @@ def _inner_args(tipo: str, conta: str, tema: str, segundos: int, texto: str, pat
                                *(["--goal", tema] if tema else [])], f"Editar vídeo: {Path(paths[0]).name}")
     if tipo in ("editar", "montagem", "mista"):     # vários vídeos/fotos: edição com cortes (plano primeiro)
         n_f = sum(is_image(p) for p in paths)
-        return ("plano-cortes", [*paths, "--account", conta, "--seconds", str(segundos),
+        return ("plano-cortes", [*paths, "--account", conta, "--seconds", str(segundos), "--som", som,
                                  *(["--goal", tema] if tema else [])],
                 f"Plano de cortes: {len(paths) - n_f} vídeos" + (f" + {n_f} fotos" if n_f else ""))
     if tipo == "carrossel":
@@ -2934,7 +2935,7 @@ async def create(request: Request):
         segundos = 35
     contas = [str(c) for c in form.getlist("contas")] or ([str(form.get("conta"))] if form.get("conta") else [])
     contas = [c for c in dict.fromkeys(contas) if c in accounts()]
-    keep = {"tipo": tipo, "contas": contas, "tema": texto or tema, "segundos": segundos}
+    keep = {"tipo": tipo, "contas": contas, "tema": texto or tema, "segundos": segundos, "som": str(form.get("som") or "musica")}
     if not contas:
         return create_page(request, "Escolha pelo menos uma conta.", keep)
     bad = [accounts()[c].name for c in contas if not me.can_create(c)]
@@ -2983,7 +2984,8 @@ async def create(request: Request):
         if not 2 <= n <= 10:
             return create_page(request, f"Um carrossel de frases leva 2 a 10 frases, uma por linha (escreveu {n}).", keep)
     for grupo in multi.groups_of(contas):                    # cada marca à parte (nunca mistura factos)
-        kind, args, label = _inner_args(tipo, grupo[0], tema, segundos, texto, paths)
+        kind, args, label = _inner_args(tipo, grupo[0], tema, segundos, texto, paths,
+                                        "voz" if str(form.get("som")) == "voz" else "musica")
         if kind == "plano-cortes":                           # o plano vê-se antes; as contas e horas seguem com ele
             jobs.enqueue(kind, [*args, "--accounts", ",".join(grupo), "--when",
                                 _json.dumps({c: when[c] for c in grupo})], label, user_id=me.id)
@@ -3050,13 +3052,35 @@ def _plan_for(request: Request, pid: int):
 
 
 @app.get("/montagem/plano/{pid}", response_class=HTMLResponse)
-def cut_plan_page(request: Request, pid: int):
+def cut_plan_page(request: Request, pid: int, erro: str = ""):
+    from ..media.smart_cuts import SOUND_MODES
     plan = _plan_for(request, pid)
     if not isinstance(plan, dict):
         return plan
     nomes = [accounts()[c].name for c in plan.get("contas", []) if c in accounts()]
-    return _render(request, "plano_cortes.html", {"plan": plan, "nomes": nomes, "page": "create",
-                                                 "musica": Path(plan["music"]).name if plan.get("music") else ""})
+    return _render(request, "plano_cortes.html", {"plan": plan, "nomes": nomes, "page": "create", "erro": erro,
+                                                 "track": plan.get("track") or {}, "sons": SOUND_MODES})
+
+
+def _replan_or_job(request: Request, plan: dict, pid: int, **kw):
+    """Recalcula o plano logo (análises em cache); se não der, refaz em segundo plano."""
+    import json as _json
+    from ..media import smart_cuts as sc
+    try:
+        new = sc.replan(plan, **kw)
+        sc.save_plan(new, pid)
+        return RedirectResponse(f"/montagem/plano/{pid}", 303)
+    except Exception as exc:  # noqa: BLE001
+        tr = kw.get("track") or plan.get("track") or {}
+        args = [*plan["items"], "--account", plan["conta"], "--seconds", str(int(kw.get("target") or plan["target"])),
+                "--accounts", ",".join(plan.get("contas", [plan["conta"]])), "--when",
+                _json.dumps(plan.get("quando") or {}), "--som", kw.get("som") or plan.get("som", "musica")]
+        if tr.get("id"):
+            args += ["--music", tr["id"]]
+        if plan.get("goal"):
+            args += ["--goal", plan["goal"]]
+        jobs.enqueue("plano-cortes", args, f"Plano de cortes (refeito: {str(exc)[:60]})", user_id=request.state.user.id)
+        return RedirectResponse("/tarefas", 303)
 
 
 @app.post("/montagem/plano/{pid}/criar")
@@ -3066,11 +3090,10 @@ async def cut_plan_create(request: Request, pid: int):
     if not isinstance(plan, dict):
         return plan
     me = request.state.user
-    form = await request.form()
     contas = [c for c in plan.get("contas", [plan["conta"]]) if c in accounts() and me.can_create(c)] or [plan["conta"]]
     when = plan.get("quando") or {}
     args = ["--plan", str(pid), "--account", contas[0]]
-    if form.get("sem_musica"):
+    if not plan.get("track"):
         args.append("--no-music")
     label = f"Montagem com cortes (plano #{pid}, {len(plan['cuts'])} cortes, {plan['total']:.0f} s)"
     if len(contas) == 1:
@@ -3084,23 +3107,99 @@ async def cut_plan_create(request: Request, pid: int):
 
 @app.post("/montagem/plano/{pid}/refazer")
 async def cut_plan_redo(request: Request, pid: int):
-    import json as _json
     plan = _plan_for(request, pid)
     if not isinstance(plan, dict):
         return plan
-    me = request.state.user
     form = await request.form()
     try:
         secs = max(8, min(90, int(form.get("segundos") or plan["target"])))
     except ValueError:
         secs = int(plan["target"])
-    args = [*plan["items"], "--account", plan["conta"], "--seconds", str(secs),
-            "--accounts", ",".join(plan.get("contas", [plan["conta"]])), "--when", _json.dumps(plan.get("quando") or {})]
-    if plan.get("goal"):
-        args += ["--goal", plan["goal"]]
-    if form.get("sem_musica"):
-        args.append("--no-music")
-    jobs.enqueue("plano-cortes", args, f"Plano de cortes (refeito, {secs} s)", user_id=me.id)
+    return _replan_or_job(request, plan, pid, target=secs)
+
+
+@app.post("/montagem/plano/{pid}/som")
+async def cut_plan_sound(request: Request, pid: int):
+    from ..media.smart_cuts import SOUND_MODES
+    plan = _plan_for(request, pid)
+    if not isinstance(plan, dict):
+        return plan
+    form = await request.form()
+    som = str(form.get("som") or "musica")
+    return _replan_or_job(request, plan, pid, som=som if som in SOUND_MODES else "musica")
+
+
+@app.get("/montagem/plano/{pid}/musica", response_class=HTMLResponse)
+def cut_plan_music(request: Request, pid: int):
+    from ..media import music_library as ml
+    plan = _plan_for(request, pid)
+    if not isinstance(plan, dict):
+        return plan
+    cur = (plan.get("track") or {}).get("id", "")
+    return _render(request, "plano_musica.html", {"plan": plan, "page": "create",
+                                                 "alts": ml.alternatives(cur, 3), "track": plan.get("track") or {}})
+
+
+@app.post("/montagem/plano/{pid}/musica")
+async def cut_plan_music_set(request: Request, pid: int):
+    from ..media import music_library as ml
+    plan = _plan_for(request, pid)
+    if not isinstance(plan, dict):
+        return plan
+    form = await request.form()
+    t = ml.get_track(str(form.get("faixa") or ""))
+    if not t:
+        return RedirectResponse(f"/montagem/plano/{pid}?erro=Faixa+não+encontrada", 303)
+    return _replan_or_job(request, plan, pid, track=ml.ensure_analysed(t))
+
+
+@app.get("/musica/ouvir/{tid}")
+def music_listen(request: Request, tid: str):
+    from ..media import music_library as ml
+    t = ml.get_track(tid)
+    if not t or not Path(t["file"]).exists():
+        return PlainTextResponse("faixa desconhecida", status_code=404)
+    return FileResponse(t["file"], media_type="audio/mpeg" if t["file"].endswith(".mp3") else None)
+
+
+@app.get("/musica", response_class=HTMLResponse)
+def music_page(request: Request, msg: str = ""):
+    from ..media import music_library as ml
+    tracks = ml.all_tracks()
+    cats = [(k, v, [t for t in tracks if t.get("category") == k]) for k, v in ml.CATEGORIES.items()]
+    return _render(request, "musica.html", {"page": "create", "cats": cats, "msg": msg,
+                                           "pasta": str(ml.music_dir())})
+
+
+@app.post("/musica/carregar")
+async def music_upload(request: Request):
+    import tempfile
+    from ..media import music_library as ml
+    me = request.state.user
+    if not me.creatable_accounts:
+        return _forbidden()
+    form = await request.form()
+    f = form.get("ficheiro")
+    if not getattr(f, "filename", None):
+        return RedirectResponse("/musica?msg=Escolha+um+ficheiro+de+música", 303)
+    with tempfile.TemporaryDirectory() as td:
+        dest = Path(td) / Path(f.filename).name
+        with open(dest, "wb") as out:
+            shutil.copyfileobj(f.file, out)
+        try:
+            t = ml.add_track(dest, str(form.get("titulo") or ""), str(form.get("categoria") or ""),
+                             str(form.get("fonte") or ""), str(form.get("licenca") or ""))
+        except Exception as exc:  # noqa: BLE001
+            from urllib.parse import quote
+            return RedirectResponse("/musica?msg=" + quote(f"Não juntei a faixa: {exc}"), 303)
+    from urllib.parse import quote
+    return RedirectResponse("/musica?msg=" + quote(f"Faixa «{t['title']}» junta à categoria {ml.CATEGORIES[t['category']]} "
+                                                    f"({t['bpm']:.0f} BPM, drop aos {t['drop']:.1f} s)"), 303)
+
+
+@app.post("/musica/gerar-impacto")
+def music_generate(request: Request):
+    jobs.enqueue("musica-impacto", [], "Gerar faixas «Impacto»", user_id=request.state.user.id)
     return RedirectResponse("/tarefas", 303)
 
 

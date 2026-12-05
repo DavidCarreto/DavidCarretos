@@ -1,22 +1,32 @@
 {% extends "base.html" %}{% block body %}
-<h1>✂ Plano de cortes #{{ plan.id }}</h1>
+<h1>✂ Plano de cortes #{{ plan.id }}</h1>{% if erro %}<div class="card alert">✕ {{ erro }}</div>{% endif %}
 <div class="card">
- <p><b>Total: {{ '%.1f'|format(plan.total) }} s</b> (pedido {{ plan.target|round|int }} s) · {{ plan.cuts|length }} cortes ·
- {% if musica %}música «{{ musica }}», {{ plan.bpm|round|int }} BPM — cada corte cai na batida{% else %}sem música{% endif %}</p>
+ <p style="margin:2px 0"><b>Total: {{ '%.1f'|format(plan.total) }} s</b> = {{ plan.n_beats }} batidas (pedido {{ plan.target|round|int }} s) · {{ plan.cuts|length }} cortes, cada um a cair numa batida · fade final de 0,3 s</p>
+ <p style="margin:6px 0"><b>Som:</b> {{ sons[plan.som or 'musica'] }}</p>
+ {% if track.id %}
+ <p style="margin:6px 0"><b>Música:</b> {{ track.title }} · {{ (track.category or '')|capitalize }} · {{ plan.bpm|round|int }} BPM · começa {{ plan.music_start_where }}</p>
+ <audio controls preload="none" style="width:100%" src="/musica/ouvir/{{ track.id }}#t={{ '%.2f'|format(plan.music_start) }}"></audio>
+ <p class="muted" style="font-size:12px;margin:2px 0">Fonte: {{ track.source }} · Licença: {{ track.license }}</p>
+ <p><a class="btn" href="/montagem/plano/{{ plan.id }}/musica">🎵 Trocar música</a></p>
+ {% else %}<p class="muted">Sem música.</p>{% endif %}
  <p class="muted" style="font-size:13px">Contas: {{ nomes|join(', ') or plan.conta }}. O vídeo fica em rascunho em «Para aprovar»{% if not (plan.quando or {}).values()|select|list %}, sem data{% endif %}. Sem custo externo.</p>
- {% for w in plan.warnings %}<p style="margin:2px 0;color:var(--warning-text)">⚠ {{ w }}</p>{% endfor %}
- <table style="width:100%;font-size:14px;margin-top:8px">
-  <tr><th>#</th><th>Peça</th><th>De–até</th><th>Duração</th><th>Entra aos</th><th>Porquê</th></tr>
+ {% for w in plan.warnings %}<p style="margin:2px 0;color:var(--warning-text)">{{ '' if w.startswith('⚠') else '⚠ ' }}{{ w }}</p>{% endfor %}
+ <div style="overflow-x:auto"><table style="width:100%;font-size:14px;margin-top:8px">
+  <tr><th>#</th><th>Peça</th><th>De–até</th><th>Batida de entrada</th><th>Nº de batidas</th><th>Duração</th><th>Porquê</th></tr>
   {% for c in plan.cuts %}<tr{% if c.gancho %} style="font-weight:600"{% endif %}>
    <td>{{ c.n }}</td><td>{{ '🖼 ' if c.tipo != 'vídeo' else '🎬 ' }}{{ c.ficheiro }}</td>
    <td>{% if c.tipo == 'vídeo' %}{{ '%.1f'|format(c.de) }}–{{ '%.1f'|format(c.ate) }} s{% else %}—{% endif %}</td>
-   <td>{{ '%.1f'|format(c.dur) }} s</td><td>{{ '%.1f'|format(c.inicio) }} s</td>
-   <td>{{ 'GANCHO · ' if c.gancho }}{{ c.motivo if c.tipo == 'vídeo' else c.tipo }}{{ ' · 🎙 voz original + legendas, música baixa' if c.voz }}</td></tr>{% endfor %}
- </table>
+   <td>{{ c.batida }} ({{ '%.2f'|format(c.inicio) }} s)</td><td>{{ c.batidas }}</td><td>{{ '%.2f'|format(c.dur) }} s</td>
+   <td>{{ 'GANCHO · ' if c.gancho }}{{ c.motivo if c.tipo == 'vídeo' else c.tipo }}{% if c.frase %} · 🎙 «{{ c.frase }}» (música −18 dB){% endif %}</td></tr>{% endfor %}
+ </table></div>
 </div>
 <form method="post" action="/montagem/plano/{{ plan.id }}/criar" class="card">
- {% if musica %}<label style="font-size:14px"><input type="checkbox" name="sem_musica" value="1" style="width:auto"> Sem música</label>{% endif %}
  <p><button class="btn gold" style="width:100%">✓ Criar o vídeo com este plano</button></p>
+</form>
+<form method="post" action="/montagem/plano/{{ plan.id }}/som" class="card">
+ <label>Som</label>
+ {% for k, v in sons.items() %}<label style="display:inline-block;margin-right:14px;font-size:14px"><input type="radio" name="som" value="{{ k }}" {{ 'checked' if (plan.som or 'musica') == k }} style="width:auto"> {{ v }}</label>{% endfor %}
+ <button class="btn" style="margin-top:6px">↻ Recalcular com este som</button>
 </form>
 <form method="post" action="/montagem/plano/{{ plan.id }}/refazer" class="card">
  <div class="row" style="align-items:end"><div style="flex:1"><label>Outra duração (s)</label><input type="number" name="segundos" value="{{ plan.target|round|int }}" min="8" max="90"></div>

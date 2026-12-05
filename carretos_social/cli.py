@@ -1105,19 +1105,28 @@ def _resolve_files(names: list[str]) -> list[Path]:
 
 
 def cmd_plano_cortes(a):
-    """Analisa os vídeos e fotos e faz o PLANO de cortes ao ritmo da música (ainda não cria o vídeo)."""
-    from .media import smart_cuts as sc
+    """Analisa os vídeos e fotos e faz o PLANO de cortes na batida da música (ainda não cria o vídeo)."""
+    from .media import music_library as ml, smart_cuts as sc
     acc = account(a.account)
     files = _resolve_files(a.files)
-    music = None if a.no_music else sc.pick_music()
-    plan = sc.plan_cuts(files, a.seconds, music)
+    track = None
+    if not a.no_music:
+        track = ml.ensure_analysed(ml.get_track(a.music)) if a.music and ml.get_track(a.music) else \
+            sc.default_track(a.seconds, seed="|".join(map(str, files)))
+    plan = sc.plan_cuts(files, a.seconds, track, a.som)
     plan.update(conta=acc.id, contas=[x for x in (a.accounts or acc.id).split(",") if x],
-                quando=_json_or_empty(a.when), goal=a.goal or "", com_musica=not a.no_music)
+                quando=_json_or_empty(a.when), goal=a.goal or "")
     pid = sc.save_plan(plan)
     print(sc.plan_table(plan))
     for w in plan["warnings"]:
-        print("AVISO: " + w)
+        print("AVISO: " + w.lstrip("⚠ "))
     print(f"Plano de cortes #{pid} — vê e confirma em /montagem/plano/{pid} (o vídeo só é criado depois)")
+
+
+def cmd_musica_impacto(a):
+    from .media import music_library as ml
+    for t in ml.ensure_impact():
+        print(f"{t['title']}: {t['bpm']:.0f} BPM, drop aos {t['drop']:.1f} s, energia aos {t['energy_start']:.1f} s")
 
 
 def _json_or_empty(txt):
@@ -1138,28 +1147,33 @@ def cmd_montagem_cortes(a):
             raise SystemExit(f"Plano de cortes #{a.plan} não encontrado")
     else:
         files = _resolve_files(a.files)
-        plan = sc.plan_cuts(files, a.seconds, None if a.no_music else sc.pick_music())
+        track = None if a.no_music else sc.default_track(a.seconds, seed="|".join(map(str, files)))
+        plan = sc.plan_cuts(files, a.seconds, track, a.som)
         plan["goal"] = a.goal or ""
         print(sc.plan_table(plan))
     w, h = _render_size(acc)
     out_dir = _out_dir(acc.id, "montagens")
-    res = sc.render_plan(plan, out_dir, width=w, height=h, music=not a.no_music and plan.get("com_musica", True),
-                         subtitles=not a.no_subs)
+    res = sc.render_plan(plan, out_dir, width=w, height=h, music=not a.no_music)
+    check = sc.verify_cuts(res["video"], plan)
     meta = {}
     if not a.no_ai:
         try:
             from .content.ai import montage_caption
-            meta = montage_caption(acc, [{k: c[k] for k in ("ficheiro", "tipo", "dur", "motivo")} for c in plan["cuts"]],
+            meta = montage_caption(acc, [{k: c[k] for k in ("ficheiro", "tipo", "dur")} for c in plan["cuts"]]
+                                   + [{"falado": c["frase"]} for c in plan["cuts"] if c.get("frase")],
                                    plan.get("goal", ""))
         except Exception as exc:  # noqa: BLE001
             print(f"AVISO: legenda não escrita pela IA ({str(exc).splitlines()[0][:120] if str(exc) else exc.__class__.__name__}) — escreve-a no rascunho")
     stem = Path(res["video"]).stem
     cover = image_gen.cover(res["cover_frame"], meta.get("cover_text") or acc.name, out_dir / f"{stem}_capa.jpg",
                             size=(w, h))
-    cortes = [{k: c.get(k) for k in ("n", "ficheiro", "tipo", "de", "ate", "dur", "voz", "motivo", "gancho")}
-              for c in plan["cuts"]]
+    cortes = [{k: c.get(k) for k in ("n", "ficheiro", "tipo", "de", "ate", "dur", "batida", "batidas", "voz",
+                                     "frase", "motivo", "gancho")} for c in plan["cuts"]]
+    tr = plan.get("track") or {}
     extra = {"cortes": cortes, "cortes_total": plan["total"], "cortes_bpm": plan.get("bpm"),
-             "cortes_musica": res["music"], "plano_cortes": plan.get("id")}
+             "cortes_musica": tr.get("title", "") if not a.no_music else "", "cortes_licenca": tr.get("license", ""),
+             "cortes_fonte": tr.get("source", ""), "cortes_som": plan.get("som", "musica"),
+             "cortes_verificacao": check, "plano_cortes": plan.get("id")}
     with connect() as conn:
         vid_id = add_media(conn, "video", res["video"], None, {"account": acc.id, "cortes": cortes})
         cov_id = add_media(conn, "cover", cover, vid_id)
@@ -1169,8 +1183,10 @@ def cmd_montagem_cortes(a):
                        cover_id=cov_id, scheduled_at=_when(conn, acc.id, a.schedule), status="draft",
                        script=json.dumps(extra, ensure_ascii=False))
     for w_ in plan.get("warnings", []):
-        print("AVISO: " + w_)
-    print(f"{len(cortes)} cortes, {res['duration']} s, música: {res['music'] or 'sem'}, {res['subtitles']} legendas")
+        print("AVISO: " + w_.lstrip("⚠ "))
+    print(f"{len(cortes)} cortes, {res['duration']} s, música: {extra['cortes_musica'] or 'sem'} "
+          f"({plan.get('bpm', 0):.0f} BPM), som: {sc.SOUND_MODES[plan.get('som', 'musica')]}, {res['subtitles']} legendas")
+    print(f"Verificação: {check['detetados']} mudanças de imagem medidas, erro máx. à batida {check['erro_max_ms']} ms")
     print("Custo externo: 0 USD (tudo feito no servidor)")
     print(f"Vídeo: {res['video']}\nCapa:  {cover}\nPublicação #{pid}")
 
@@ -1633,12 +1649,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("files", nargs="+"); s.add_argument("--account", required=True)
     s.add_argument("--accounts", help="contas (vírgulas) para criar depois"); s.add_argument("--when")
     s.add_argument("--seconds", type=float, default=25); s.add_argument("--goal")
-    s.add_argument("--no-music", action="store_true")
+    s.add_argument("--no-music", action="store_true"); s.add_argument("--music", help="id da faixa")
+    s.add_argument("--som", choices=["musica", "voz"], default="musica")
     s = add("montagem-cortes", cmd_montagem_cortes, "cria o vídeo com cortes (de um plano ou de ficheiros)")
     s.add_argument("files", nargs="*"); s.add_argument("--account", required=True); s.add_argument("--plan", type=int)
     s.add_argument("--seconds", type=float, default=25); s.add_argument("--goal"); s.add_argument("--schedule")
     s.add_argument("--no-music", action="store_true"); s.add_argument("--no-subs", action="store_true")
-    s.add_argument("--no-ai", action="store_true")
+    s.add_argument("--no-ai", action="store_true"); s.add_argument("--som", choices=["musica", "voz"], default="musica")
+    s = add("musica-impacto", cmd_musica_impacto, "gera/analisa as faixas da categoria «Impacto»")
     s = add("avatar-video", cmd_avatar_video, "vídeo com o teu avatar a falar (HeyGen, pago)")
     s.add_argument("--account", required=True); s.add_argument("--text"); s.add_argument("--topic", default="")
     s.add_argument("--seconds", type=int, default=30); s.add_argument("--cover-text")
