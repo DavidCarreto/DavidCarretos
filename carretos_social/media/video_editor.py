@@ -29,6 +29,14 @@ class VideoError(RuntimeError):
     pass
 
 
+class NoAudio(VideoError):
+    """O ficheiro não tem faixa de som (ex.: «fotos com movimento» do Samsung): não há legendas nem cortes por voz."""
+
+    def __init__(self, path):
+        super().__init__(f"{Path(path).name} não tem som — legendas não geradas")
+        self.path = Path(path)
+
+
 def _run(cmd: list[str]) -> str:
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
@@ -78,17 +86,66 @@ def probe(path: str | Path, allow_audio_only: bool = False) -> VideoInfo:
     )
 
 
+# ------------------------------------------------------------------ normalização à entrada
+MAX_SIDE = 1080                    # lado mais curto ≤ 1080 (1080p); o mais comprido ≤ 1920
+
+
+def normalized_size(w: int, h: int) -> tuple[int, int]:
+    scale = min(1.0, MAX_SIDE / max(1, min(w, h)), 1920 / max(1, max(w, h)))
+    return max(2, int(w * scale) // 2 * 2), max(2, int(h * scale) // 2 * 2)
+
+
+def normalize_input(src: str | Path, cache_dir: str | Path | None = None) -> Path:
+    """Converte para MP4 H.264, 30 fps, 1080p no máximo, áudio AAC (ou sem áudio), já rodado (vídeos HEVC e a
+    120 fps do telemóvel). O original nunca é alterado; a cópia fica em cache (data/cache/normalizados)."""
+    import hashlib
+    src = Path(src)
+    if cache_dir is None:
+        from ..config import DATA_DIR
+        cache_dir = DATA_DIR / "cache" / "normalizados"
+    cache_dir = Path(cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    st = src.stat()
+    key = hashlib.sha1(f"{src.resolve()}|{st.st_size}|{st.st_mtime}".encode()).hexdigest()[:16]
+    out = cache_dir / f"{src.stem[:40]}_{key}.mp4"
+    if out.exists() and out.stat().st_size > 0:
+        return out
+    info = probe(src)
+    w, h = normalized_size(info.width, info.height)
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src), "-map", "0:v:0"]
+    if info.has_audio:
+        cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+    else:
+        cmd += ["-an"]
+    # o ffmpeg aplica a rotação do telemóvel ao reencodar (autorotate) e a saída já fica direita
+    cmd += ["-vf", f"scale={w}:{h},setsar=1,fps=30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-metadata:s:v:0", "rotate=0", str(out)]
+    tmp = out.with_suffix(".part.mp4")
+    cmd[-1] = str(tmp)
+    _run(cmd)
+    tmp.replace(out)
+    return out
+
+
 # ------------------------------------------------------------------ transcrição
 VOCAB = ("Mercedes-Benz, Carretos Group, CARRETO'S GROUP, Carretos Studio, AURON, Carreto Clips, David Carreto, oficina, AMG, OM651, OM654, "
          "M274, 7G-Tronic, 9G-Tronic, AIRMATIC, AdBlue, injetores, embraiagem, diagnóstico, revisões, revisão, preço, orçamento")
 
 
 def load_audio(path: str | Path, sr: int = 16000):
-    """Descodifica o áudio com ffmpeg para um array numpy mono (sem depender do PyAV)."""
+    """Descodifica o áudio com ffmpeg para um array numpy mono (sem depender do PyAV).
+    Sem faixa de som → NoAudio (antes rebentava com «exit status 234»)."""
     import numpy as np
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-f", "s16le", "-ac", "1", "-ar", str(sr), "-"],
-                         capture_output=True, check=True).stdout
-    return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
+    proc = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-f", "s16le", "-ac", "1", "-ar",
+                           str(sr), "-"], capture_output=True)
+    if proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", "replace")
+        if proc.returncode == 234 or "does not contain any stream" in err or "matches no streams" in err:
+            raise NoAudio(path)
+        raise VideoError(f"Não consegui ler o som de {Path(path).name}: {err.strip()[-300:]}")
+    if not proc.stdout:
+        raise NoAudio(path)
+    return np.frombuffer(proc.stdout, np.int16).astype(np.float32) / 32768.0
 
 
 _WHISPER_LOCK = __import__("threading").Lock()
@@ -133,6 +190,8 @@ def transcribe(path: str | Path, language: str = "pt", model_size: str | None = 
         from faster_whisper import WhisperModel  # type: ignore
     except ImportError as exc:
         raise VideoError("Para legendas automáticas instala: pip install faster-whisper") from exc
+    if not probe(path, allow_audio_only=True).has_audio:      # verificar antes de transcrever
+        raise NoAudio(path)
     model = _whisper(model_size or os.environ.get("WHISPER_MODEL", "small"))
     with _WHISPER_LOCK:  # um pedido de cada vez (o modelo usa todos os processadores)
         segments, _ = model.transcribe(load_audio(path), language=language, word_timestamps=True, vad_filter=True,
@@ -511,20 +570,33 @@ def auto_edit(src: str | Path, out_dir: str | Path, *, width: int = 1080, height
               fill: str = "blur", music: str | None = "auto", speed: float = 1.0) -> dict:
     """Edita automaticamente um vídeo bruto. Devolve caminhos e metadados gerados."""
     require_ffmpeg()
-    src, out_dir = Path(src), Path(out_dir)
+    original, out_dir = Path(src), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    stem = src.stem
+    stem = original.stem
     tmp = Path(tempfile.mkdtemp(prefix="edit_"))
-    result: dict = {"source": str(src), "steps": []}
+    result: dict = {"source": str(original), "steps": [], "warnings": []}
+    src = normalize_input(original)                 # H.264, 30 fps, ≤1080p, rodado; o original fica intacto
+    info = probe(src)
+    result["steps"].append(f"normalizado: {info.width}×{info.height}, 30 fps" + ("" if info.has_audio else ", sem som"))
 
     segments: list[dict] | None = None
+    if not info.has_audio:
+        # sem som: nada de transcrição, legendas nem cortes por voz; usa o vídeo inteiro e segue com a montagem
+        msg = f"{original.name} não tem som — legendas não geradas"
+        result["steps"].append(msg)
+        result["warnings"].append(msg)
+        use_transcription = False
     if use_transcription:
         try:
             segments = transcribe(src)
             write_srt(segments, out_dir / f"{stem}.srt")
             result["steps"].append(f"transcrição: {len(segments)} segmentos")
-        except VideoError as exc:
-            result["steps"].append(f"sem legendas ({exc})")
+        except NoAudio as exc:
+            result["steps"].append(str(exc))
+            result["warnings"].append(str(exc))
+        except Exception as exc:  # noqa: BLE001  (nunca falhar por causa das legendas)
+            result["steps"].append(f"sem legendas ({str(exc).splitlines()[0][:200]})")
+            result["warnings"].append(f"{original.name}: legendas não geradas ({str(exc).splitlines()[0][:120]})")
 
     ranges = None
     if segments and use_ai and target_seconds:
@@ -539,8 +611,12 @@ def auto_edit(src: str | Path, out_dir: str | Path, *, width: int = 1080, height
         except Exception as exc:  # noqa: BLE001
             result["steps"].append(f"IA indisponível ({exc}); a usar remoção de silêncios")
     if not ranges:
-        ranges = detect_speech(src)
-        result["steps"].append(f"silêncios removidos: {len(ranges)} blocos mantidos")
+        if info.has_audio:
+            ranges = detect_speech(src)
+            result["steps"].append(f"silêncios removidos: {len(ranges)} blocos mantidos")
+        else:
+            ranges = [(0.0, info.duration)]
+            result["steps"].append(f"vídeo inteiro ({info.duration:.1f} s): sem som, não há cortes por voz")
 
     cut_path = cut(src, ranges, tmp / "cut.mp4")
     subs = remap_segments(segments, ranges) if segments else None

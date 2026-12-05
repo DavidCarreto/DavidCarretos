@@ -2872,18 +2872,19 @@ def create_page(request: Request, erro: str = "", form: dict | None = None):
     me = request.state.user
     contas = [accounts()[a] for a in me.creatable_accounts]
     contas_grupos = [(g, [a for a in contas if a.group == g["id"]]) for g in groups()]
+    from ..media.montage_mixed import uploads_list
     return _render(request, "create.html", {"page": "create", "contas": contas, "erro": erro,
-                                            "form": form or {"tipo": "zero"},
+                                            "form": form or {"tipo": "zero"}, "carregados": uploads_list()[:200],
                                             "contas_grupos": [(g, cs) for g, cs in contas_grupos if cs]})
 
 
 def _save_uploads(files: list[UploadFile]) -> list[str]:
     folder = DATA_DIR / "uploads" / datetime.now().strftime("%Y%m%d_%H%M%S")
-    folder.mkdir(parents=True, exist_ok=True)
     paths = []
     for f in files:
-        if not f.filename:
+        if not getattr(f, "filename", None):
             continue
+        folder.mkdir(parents=True, exist_ok=True)
         dest = folder / Path(f.filename).name
         with open(dest, "wb") as out:
             shutil.copyfileobj(f.file, out)
@@ -2902,11 +2903,15 @@ def create_best_times(request: Request, contas: str = "", dia: str = ""):
 
 def _inner_args(tipo: str, conta: str, tema: str, segundos: int, texto: str, paths: list[str]) -> tuple[str, list[str], str]:
     """(comando, argumentos, nome da tarefa) para criar numa conta."""
+    from ..media.montage_mixed import is_image
     if tipo == "zero":
         return "create-video", ["--account", conta, "--topic", tema, "--seconds", str(segundos)], f"Vídeo do zero: {tema[:50]}"
     if tipo == "editar" and len(paths) == 1:
         return ("edit-video", [paths[0], "--account", conta, "--seconds", str(segundos), "--fill", "crop",
                                *(["--goal", tema] if tema else [])], f"Editar vídeo: {Path(paths[0]).name}")
+    if tipo == "mista" or (tipo in ("editar", "montagem") and any(is_image(p) for p in paths)):
+        return ("montagem-mista", [*paths, "--account", conta, "--seconds", str(segundos),
+                                   *(["--goal", tema] if tema else [])], f"Montagem de {len(paths)} vídeos e fotos")
     if tipo in ("editar", "montagem"):
         return ("montage", [*paths, "--account", conta, "--seconds", str(segundos), *(["--goal", tema] if tema else [])],
                 f"Montagem de {len(paths)} vídeos")
@@ -2955,10 +2960,22 @@ async def create(request: Request):
                    for c in ok]
         return RedirectResponse(f"/post/{ids[0]}" if len(ids) == 1 else "/aprovar", 303)
     paths = []
-    if tipo in ("editar", "montagem"):
-        paths = _save_uploads(form.getlist("ficheiros"))
+    if tipo in ("editar", "montagem", "mista"):
+        from ..media.montage_mixed import MAX_ITEMS, MIN_ITEMS, is_image, resolve_upload
+        chosen = [x for x in str(form.get("ordem") or "").splitlines() if x.strip()]
+        chosen += [str(x) for x in form.getlist("existentes") if str(x) not in chosen]
+        keep["existentes"] = chosen
+        existing = [resolve_upload(x) for x in chosen]
+        if any(p is None for p in existing):
+            return create_page(request, "Um dos ficheiros escolhidos já não existe.", keep)
+        paths = [str(p) for p in existing] + _save_uploads(form.getlist("ficheiros"))
         if not paths:
-            return create_page(request, "Escolha pelo menos um vídeo.", keep)
+            return create_page(request, "Escolha pelo menos um vídeo (ou fotos, em «Vídeos + fotos»).", keep)
+        mixed = tipo == "mista" or any(is_image(p) for p in paths)
+        if mixed and not MIN_ITEMS <= len(paths) <= MAX_ITEMS:
+            return create_page(request, f"«Vídeos + fotos» junta {MIN_ITEMS} a {MAX_ITEMS} peças (escolheu {len(paths)}).", keep)
+        if mixed and all(is_image(p) for p in paths):
+            return create_page(request, "Junte pelo menos um vídeo às fotos (só fotos: use «Carrossel»).", keep)
     if tipo == "carrossel":
         n = len([x for x in (texto or tema).splitlines() if x.strip()])
         if not 2 <= n <= 10:

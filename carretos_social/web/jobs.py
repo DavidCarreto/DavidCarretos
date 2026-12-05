@@ -44,10 +44,12 @@ def _run(job) -> None:
     log = (proc.stdout + "\n" + "\n".join(l for l in proc.stderr.splitlines()
                                          if "warn" not in l.lower()))[-6000:]
     post = re.findall(r"[Pp]ublica[çc][ãa]o #(\d+)", proc.stdout)
+    from ..errors import reason_from_log
+    reason = reason_from_log(proc.stdout, proc.stderr, proc.returncode)
     with connect() as conn:
-        conn.execute("UPDATE jobs SET status=?, log=?, post_id=?, finished_at=? WHERE id=?",
+        conn.execute("UPDATE jobs SET status=?, log=?, post_id=?, finished_at=?, reason=? WHERE id=?",
                      ("done" if proc.returncode == 0 else "failed", log, int(post[-1]) if post else None,
-                      datetime.now().isoformat(timespec="seconds"), job["id"]))
+                      datetime.now().isoformat(timespec="seconds"), reason, job["id"]))
 
 
 def _worker() -> None:
@@ -59,7 +61,8 @@ def _worker() -> None:
                 _run(job)
             except Exception as exc:  # noqa: BLE001
                 with connect() as conn:
-                    conn.execute("UPDATE jobs SET status='failed', log=? WHERE id=?", (str(exc), job["id"]))
+                    conn.execute("UPDATE jobs SET status='failed', log=?, reason=? WHERE id=?",
+                                 (str(exc), f"Erro interno a correr a tarefa: {str(exc)[:150]}", job["id"]))
         else:
             time.sleep(2)
 

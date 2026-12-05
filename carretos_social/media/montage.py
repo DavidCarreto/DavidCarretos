@@ -12,8 +12,8 @@ import tempfile
 from pathlib import Path
 
 from . import stock
-from .video_editor import (EditOptions, VideoError, best_frame, detect_speech, probe, render, require_ffmpeg,
-                           transcribe)
+from .video_editor import (EditOptions, NoAudio, VideoError, best_frame, detect_speech, normalize_input, probe,
+                           render, require_ffmpeg, transcribe)
 
 FPS = 30
 
@@ -69,27 +69,36 @@ def montage(files: list[str | Path], out_dir: str | Path, *, acc=None, width: in
             fill: str = "crop", music: str | None = "auto", max_seconds: float | None = None,
             library: list[str] | None = None) -> dict:
     require_ffmpeg()
-    files = [Path(f) for f in files]
+    originals = [Path(f) for f in files]
+    files = [normalize_input(f) for f in originals]   # HEVC/120 fps/rodados → H.264 30 fps (cópia em cache)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="montage_"))
     W, H = width, height
-    result: dict = {"steps": []}
+    result: dict = {"steps": [], "warnings": []}
 
     transcripts = []
-    for i, f in enumerate(files):
+    for f, orig in zip(files, originals):
+        if not probe(f).has_audio:            # sem som: sem legendas nem cortes por voz, mas a montagem segue
+            result["warnings"].append(f"{orig.name} não tem som — legendas não geradas")
+            transcripts.append([])
+            continue
         try:
             transcripts.append(transcribe(f))
-        except VideoError:
+        except NoAudio:
+            result["warnings"].append(f"{orig.name} não tem som — legendas não geradas")
             transcripts.append([])
-    result["steps"].append("transcrição de " + ", ".join(f"{f.name} ({len(t)} frases)" for f, t in zip(files, transcripts)))
+        except Exception as exc:  # noqa: BLE001  (nunca falhar por causa das legendas)
+            result["warnings"].append(f"{orig.name}: legendas não geradas ({str(exc).splitlines()[0][:120] if str(exc) else exc.__class__.__name__})")
+            transcripts.append([])
+    result["steps"].append("transcrição de " + ", ".join(f"{f.name} ({len(t)} frases)" for f, t in zip(originals, transcripts)))
 
     plan = None
     if use_ai and acc is not None and any(transcripts):
         from ..content.ai import plan_montage
-        clips = [{"clip": i, "name": f.name, "duracao": round(probe(f).duration, 1),
+        clips = [{"clip": i, "name": o.name, "duracao": round(probe(f).duration, 1),
                   "segments": [{k: s[k] for k in ("start", "end", "text")} for s in t]}
-                 for i, (f, t) in enumerate(zip(files, transcripts))]
+                 for i, (f, o, t) in enumerate(zip(files, originals, transcripts))]
         plan = plan_montage(acc, clips, target_seconds, goal, library)
         result.update({k: plan.get(k) for k in ("title", "caption", "hashtags", "cover_text", "hook_text")})
         result["steps"].append(f"IA escolheu {len(plan['segments'])} trechos e {len(plan['broll'])} imagens a meio")
@@ -149,13 +158,13 @@ def montage(files: list[str | Path], out_dir: str | Path, *, acc=None, width: in
         timeline = with_broll
         result["steps"].append("imagens encaixadas: " + ", ".join(f"{v} aos {a:.0f}s" for a, _, _, v in inserts))
 
-    stem = (files[0].stem if len(files) == 1 else f"montagem_{files[0].stem}")[:50]
+    stem = (originals[0].stem if len(files) == 1 else f"montagem_{originals[0].stem}")[:50]
     final = out_dir / f"{stem}_{W}x{H}.mp4"
     render(timeline, final, EditOptions(width=W, height=H, fill="crop", subtitles=subs,
                                         hook_text=(plan or {}).get("hook_text", ""), music=music,
                                         max_seconds=max_seconds))
     frame = best_frame(parts[0], out_dir / f"{stem}_frame.jpg", samples=10)
     result.update(video=str(final), cover_frame=str(frame), duration=round(probe(final).duration, 2),
-                  pieces=[{"video": files[i].name, "de": round(s, 1), "ate": round(e, 1)} for i, s, e in pieces])
+                  pieces=[{"video": originals[i].name, "de": round(s, 1), "ate": round(e, 1)} for i, s, e in pieces])
     shutil.rmtree(tmp, ignore_errors=True)
     return result

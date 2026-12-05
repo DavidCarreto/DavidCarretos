@@ -414,6 +414,20 @@ Transcrição:
     return _ask(prompt, schema)
 
 
+def montage_caption(acc: Account, items: list[dict], goal: str = "") -> dict:
+    """Título, gancho, capa e legenda para uma montagem de vídeos e fotos do David (o que se diz nos clipes é o
+    único conteúdo). Os factos por confirmar ficam [PREENCHER: …]."""
+    schema = _obj({"title": STR, "hook_text": STR, "cover_text": STR, "caption": STR, "hashtags": STRS})
+    prompt = f"""{_account_line(acc)}
+Fizeste uma montagem vertical (Reel/Short/TikTok) com estes clipes e fotos do David, por esta ordem:
+{json.dumps(items, ensure_ascii=False)}
+{goal}
+Dá um título curto, um texto de gancho para o ecrã (máx. 6 palavras), um texto de capa e uma legenda com
+hashtags. Usa só o que se diz nos clipes e os FACTOS CONFIRMADOS; não inventes números, anos nem locais."""
+    data = _ask(prompt, schema)
+    return guard_numbers(scrub_always_open(data))
+
+
 SCENE_SCHEMA = _obj({
     "type": {"type": "string", "enum": ["hook", "text", "list", "stat", "quote", "media", "cta"]},
     "voiceover": STR,

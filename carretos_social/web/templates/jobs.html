@@ -4,6 +4,7 @@
 <div class="row" style="justify-content:space-between"><b>#{{ j.id }} {{ j.label }}</b>
 <span class="pill" style="color:{{ {'queued':'var(--text-muted)','running':'var(--warning-text)','done':'var(--success-text)','failed':'var(--danger-text)'}[j.status] }};border-color:currentColor">{{ {'queued':'Na fila','running':'A criar…','done':'Pronto','failed':'Falhou'}[j.status] }}</span></div>
 <p class="muted" style="margin:4px 0">{{ j.created_at[5:16].replace('T',' ') }}{% set pids = post_ids_in(j.log) if j.status == 'done' else [] %}{% if not pids and j.post_id %}{% set pids = [j.post_id] %}{% endif %}{% for pid in pids %} · <a class="gold" href="/post/{{ pid }}">ver publicação #{{ pid }}</a>{% endfor %}</p>
+{% if j.reason %}<p style="margin:4px 0;color:{{ 'var(--danger-text)' if j.status == 'failed' else 'var(--warning-text)' }}">{{ '✕ ' if j.status == 'failed' else '⚠ ' }}{{ j.reason }}</p>{% endif %}
 {% if j.status in ('done','failed') and j.log %}<details><summary class="muted">detalhes</summary><pre class="log">{{ j.log }}</pre></details>{% endif %}
 </div>{% endfor %}
 {% if jobs|selectattr('status','in',['queued','running'])|list %}<p class="muted" style="font-size:12px">↻ A página atualiza-se sozinha enquanto houver tarefas na fila ou a criar.</p><script>setTimeout(()=>location.reload(),4000)</script>{% endif %}

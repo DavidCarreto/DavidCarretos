@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import anthropic
@@ -208,9 +209,11 @@ def relatorio(dias: int = 30) -> str:
 def estado_tarefas() -> str:
     """Mostra as últimas tarefas da fila (vídeos a criar, planos) e o seu estado."""
     with connect() as conn:
-        rows = conn.execute("SELECT id, label, status, post_id, created_at FROM jobs WHERE created_by=? "
+        rows = conn.execute("SELECT id, label, status, post_id, created_at, reason FROM jobs WHERE created_by=? "
                             "ORDER BY id DESC LIMIT 10", (_me().id,))
-        return json.dumps([dict(r) for r in rows], ensure_ascii=False)
+        # «motivo»: porque falhou (ou avisos de uma tarefa pronta), numa frase clara
+        return json.dumps([{**{k: r[k] for k in ("id", "label", "status", "post_id", "created_at")},
+                            "motivo": r["reason"] or ""} for r in rows], ensure_ascii=False)
 
 
 @beta_tool
@@ -368,21 +371,27 @@ def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 20, s
 
 
 @beta_tool
-def listar_videos_gravados(dias: int = 30) -> str:
-    """Lista os vídeos gravados pelo David carregados no Studio (Criar → editar/montagem), para montar como
-    Reel/Short/TikTok com o som original.
+def listar_videos_gravados(dias: int = 30, tipo: str = "todos") -> str:
+    """Lista os vídeos E as fotos carregados pelo David no Studio (Criar; ficam no servidor em
+    data/uploads/<data_hora>/), para editar ou montar como Reel/Short/TikTok com o som original.
 
     Args:
         dias: carregados nos últimos N dias.
+        tipo: "todos", "videos" ou "fotos".
     """
-    from ..config import DATA_DIR
+    from ..media.montage_mixed import uploads_list
     limit = datetime.now().timestamp() - dias * 86400
-    files = [f for f in (DATA_DIR / "uploads").glob("*/*") if f.suffix.lower() in (".mp4", ".mov", ".m4v", ".webm")
-             and f.stat().st_mtime >= limit] if (DATA_DIR / "uploads").exists() else []
-    files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
-    return json.dumps([{"ficheiro": f"{f.parent.name}/{f.name}",
-                        "carregado": datetime.fromtimestamp(f.stat().st_mtime).strftime("%d/%m %H:%M")}
-                       for f in files[:20]], ensure_ascii=False)
+    kind = {"videos": "video", "vídeos": "video", "fotos": "image"}.get(tipo, "any")
+    out = []
+    for u in uploads_list(kind):
+        mt = Path(u["path"]).stat().st_mtime
+        if mt < limit:
+            break
+        out.append({"ficheiro": u["ficheiro"], "tipo": u["tipo"], "mb": u["mb"],
+                    "carregado": datetime.fromtimestamp(mt).strftime("%d/%m %H:%M")})
+        if len(out) >= 40:
+            break
+    return json.dumps(out, ensure_ascii=False)
 
 
 @beta_tool
@@ -409,9 +418,51 @@ def editar_video_gravado(conta: str, ficheiro: str, segundos: int = 45) -> str:
     return f"Tarefa #{job} criada: o vídeo montado (som original + legendas) aparece em 'Para aprovar'."
 
 
+@beta_tool
+def montar_clips(conta: str, ficheiros: list[str], segundos: int = 0, musica: bool = True, objetivo: str = "") -> str:
+    """Junta 3 a 8 vídeos e fotos do David (pela ordem dada) num só Reel/Short/TikTok 9:16: som original dos
+    vídeos que o têm (os sem som entram em silêncio), fotos com 2–3 s e zoom lento, fundidos simples, legendas onde
+    há voz e música opcional por baixo. Fica em rascunho em «Para aprovar», sem data. Sem custo externo.
+
+    Args:
+        conta: id da conta.
+        ficheiros: 3 a 8 ficheiros como aparecem em listar_videos_gravados (pasta/nome), pela ordem da montagem.
+        segundos: duração máxima (0 = soma das peças, dentro do limite da rede).
+        musica: música por baixo (true/false).
+        objetivo: ideia para o título e a legenda (opcional).
+    """
+    from ..media.montage_mixed import MAX_ITEMS, MIN_ITEMS, is_image, resolve_upload
+    if conta not in accounts():
+        return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
+    if (err := _deny(conta, "criar")):
+        return err
+    if not MIN_ITEMS <= len(ficheiros or []) <= MAX_ITEMS:
+        return f"A montagem junta {MIN_ITEMS} a {MAX_ITEMS} vídeos e fotos (recebi {len(ficheiros or [])})."
+    paths, missing = [], []
+    for f in ficheiros:
+        parts = [p for p in str(f).replace("\\", "/").split("/") if p and p not in (".", "..")][-2:]
+        p = resolve_upload("/".join(parts))
+        (paths if p else missing).append(str(p) if p else str(f))
+    if missing:
+        return "Não encontrei: " + ", ".join(missing) + " (usa listar_videos_gravados)."
+    if all(is_image(p) for p in paths):
+        return "Preciso de pelo menos um vídeo (só fotos: usa criar_carrossel)."
+    args = [*paths, "--account", conta]
+    if segundos:
+        args += ["--seconds", str(int(segundos))]
+    if not musica:
+        args.append("--no-music")
+    if objetivo:
+        args += ["--goal", objetivo[:300]]
+    n_f = sum(is_image(p) for p in paths)
+    job = jobs.enqueue("montagem-mista", args, f"Montagem: {len(paths) - n_f} vídeos + {n_f} fotos", user_id=_me().id)
+    return (f"Tarefa #{job} criada: a montagem ({len(paths)} peças, sem custo externo) aparece em «Para aprovar», "
+            "sem data. Se algum vídeo não tiver som, entra sem legendas e o aviso fica em Tarefas.")
+
+
 TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, aprovar, rejeitar, criar_video,
          planear_semana, relatorio, estado_tarefas, analisar_conta, criar_carrossel, criar_com_rosto,
-         listar_videos_gravados, editar_video_gravado]
+         listar_videos_gravados, editar_video_gravado, montar_clips]
 
 WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -427,7 +478,12 @@ O que fazes e quanto custa (aproximado):
   a conta em Contas; ex.: «David Carreto (ElevenLabs)») + legendas e música: custo só dos caracteres da ElevenLabs
   (incluídos no plano) e da IA de texto (cêntimos). Ferramenta criar_video.
 - Vídeos gravados pelo David: som original (voz real, sem locução por cima), legendas automáticas em português,
-  cortes do início/fim mortos, formato Reel/Short/TikTok: sem custo externo. Ferramenta editar_video_gravado.
+  cortes do início/fim mortos, formato Reel/Short/TikTok: sem custo externo. Ferramenta editar_video_gravado
+  (um vídeo). Vídeos sem som (ex.: clipes de fotos animadas do telemóvel) também servem: entram sem legendas.
+- Montagem de 3–8 vídeos E fotos do David pela ordem que ele escolher (som original, fotos 2–3 s com zoom lento,
+  fundidos, legendas onde há voz, música opcional): sem custo externo. Ferramenta montar_clips; os ficheiros
+  carregados (vídeos e fotos, pasta data/uploads/<data_hora>/ no servidor) vêm de listar_videos_gravados.
+  Se uma tarefa falhar, estado_tarefas traz o «motivo» numa frase: diz-lho assim.
 - Imagens, carrosséis (5–7 slides) e vídeos com o David gerado por IA no fal.ai, do rosto ao CORPO INTEIRO
   (corpo inteiro por omissão; no lip-sync, plano americano, dos joelhos para cima; precisa do modelo treinado em
   «🧑 O meu rosto», com pelo menos 5 fotos de corpo inteiro para o corpo e a roupa saírem parecidos): imagem ~0,04–0,08 USD cada; vídeo com narração ~1,2 USD por 10 s (clipes Kling SEM som +

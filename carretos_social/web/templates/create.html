@@ -5,6 +5,7 @@
   <label><input type="radio" name="tipo" value="zero" {{ 'checked' if form.tipo == 'zero' }}><span>✦ Vídeo do zero</span></label>
   <label><input type="radio" name="tipo" value="editar" {{ 'checked' if form.tipo == 'editar' }}><span>✂ Editar vídeo meu</span></label>
   <label><input type="radio" name="tipo" value="montagem" {{ 'checked' if form.tipo == 'montagem' }}><span>⧉ Juntar vídeos</span></label>
+  <label><input type="radio" name="tipo" value="mista" {{ 'checked' if form.tipo == 'mista' }}><span>🎞 Vídeos + fotos</span></label>
   <label><input type="radio" name="tipo" value="imagem" {{ 'checked' if form.tipo == 'imagem' }}><span>▢ Imagem com frase</span></label>
   <label><input type="radio" name="tipo" value="carrossel" {{ 'checked' if form.tipo == 'carrossel' }}><span>❐ Carrossel de frases</span></label>
   <label><input type="radio" name="tipo" value="texto" {{ 'checked' if form.tipo == 'texto' }}><span>✏️ Só texto</span></label>
@@ -17,7 +18,14 @@
   {% for a in cs %}<label style="display:inline-block;margin:3px 12px 3px 0;font-size:14px"><input type="checkbox" name="contas" value="{{ a.id }}" {{ 'checked' if a.id in sel }} style="width:auto"> {{ net_name(a.label, a.platform) }}</label>{% endfor %}
  </div>{% endfor %}</div>
  <label id="lt">Tema ou mensagem</label><textarea name="tema" rows="3" placeholder="Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala" data-mic>{{ form.tema or '' }}</textarea>
- <div id="up" style="display:none"><label>Vídeo(s)</label><input type="file" name="ficheiros" accept="video/*" multiple></div>
+ <div id="up" style="display:none"><label id="lup">Vídeo(s) ou fotos</label><input type="file" name="ficheiros" accept="video/*,image/*" multiple>
+  <p class="muted" style="font-size:12px;margin:4px 0">Ficam guardados no servidor em <code>data/uploads/&lt;data_hora&gt;/</code> (os originais nunca são alterados nem apagados). Vídeos do telemóvel (HEVC, 120 fps, sem som) são convertidos automaticamente. <span id="mista-info">«Vídeos + fotos»: 3 a 8 peças, pela ordem em que as escolhe; fotos com 2–3 s e zoom lento, som original dos vídeos, legendas onde há voz.</span></p>
+  {% if carregados %}<details style="margin:6px 0"{{ ' open' if form.existentes }}><summary>Ou escolher ficheiros já carregados ({{ carregados|length }})</summary>
+   <div id="exist" style="max-height:260px;overflow:auto;margin-top:6px">{% for u in carregados %}
+    <label style="display:block;font-size:13px;margin:2px 0"><input type="checkbox" name="existentes" value="{{ u.ficheiro }}" {{ 'checked' if u.ficheiro in (form.existentes or []) }} style="width:auto"> {{ '🖼' if u.tipo == 'foto' else '🎬' }} {{ u.ficheiro }} <span class="muted">· {{ u.mb }} MB</span> <span class="ord muted"></span></label>{% endfor %}</div>
+   <p class="muted" style="font-size:12px">A ordem da montagem é a ordem em que marca as caixas (os ficheiros enviados agora entram no fim).</p>
+   <input type="hidden" name="ordem" id="ordem" value="">
+  </details>{% endif %}</div>
  <div class="row"><div style="flex:1"><label>Duração (s)</label><input type="number" name="segundos" value="{{ form.segundos or 35 }}" min="10" max="90"></div>
  <div style="flex:2"><label>A partir do dia (opcional)</label><input type="date" id="dia"></div></div>
  <div id="horas" class="kb-form" style="display:none;margin-top:8px"><b>Hora de cada rede</b>
@@ -26,11 +34,13 @@
  <p class="muted" style="font-size:13px">A criação corre em segundo plano (alguns minutos). Depois aparece em "Aprovar".</p>
 </form>
 <script>
-const f=document.getElementById('f');function upd(){const t=f.tipo.value;document.getElementById('up').style.display=(t=='editar'||t=='montagem')?'block':'none';
+const f=document.getElementById('f');function upd(){const t=f.tipo.value;document.getElementById('up').style.display=(t=='editar'||t=='montagem'||t=='mista')?'block':'none';document.getElementById('mista-info').style.display=t=='mista'?'':'none';
 document.getElementById('lt').textContent=t=='imagem'?'Frase':t=='texto'?'Texto da publicação (LinkedIn ou Facebook; links e #hashtags incluídos)':t=='carrossel'?'Frases (2 a 10, uma por linha: cada linha dá uma imagem)':t=='zero'?'Tema ou mensagem':'Objetivo (opcional)';
 const ta=f.tema;ta.rows=(t=='carrossel'||t=='texto')?7:3;ta.placeholder=t=='carrossel'?'Uma frase por linha. Ex.:\nA consistência vence o talento.\nNão vendemos peças. Vendemos confiança.':'Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala';
 document.querySelector('input[name=segundos]').closest('div').style.display=(t=='imagem'||t=='carrossel'||t=='texto')?'none':'';}
 f.querySelectorAll('input[name=tipo]').forEach(r=>r.onchange=upd);upd();
+const ordem=[];f.querySelectorAll('input[name=existentes]').forEach(c=>{if(c.checked)ordem.push(c.value);c.onchange=()=>{const i=ordem.indexOf(c.value);if(c.checked&&i<0)ordem.push(c.value);if(!c.checked&&i>=0)ordem.splice(i,1);
+ f.querySelectorAll('input[name=existentes]').forEach(x=>{const n=ordem.indexOf(x.value);x.parentElement.querySelector('.ord').textContent=n>=0?'#'+(n+1):'';});document.getElementById('ordem').value=ordem.join('\n');};});
 const names={};f.querySelectorAll('input[name=contas]').forEach(c=>names[c.value]=c.parentElement.textContent.trim());
 async function horas(){
   const sel=[...f.querySelectorAll('input[name=contas]:checked')].map(c=>c.value);

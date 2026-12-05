@@ -230,6 +230,7 @@ MIGRATIONS = [  # colunas acrescentadas depois (ALTER TABLE é ignorado se já e
     "ALTER TABLE posts ADD COLUMN created_by INTEGER",
     "ALTER TABLE posts ADD COLUMN approved_by INTEGER",
     "ALTER TABLE jobs ADD COLUMN created_by INTEGER",
+    "ALTER TABLE jobs ADD COLUMN reason TEXT",
     "ALTER TABLE chat ADD COLUMN user_id INTEGER",
     "ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE user_accounts ADD COLUMN level TEXT",

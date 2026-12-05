@@ -233,6 +233,8 @@ def cmd_edit_video(a):
             print(f"Criada publicação #{post_id}")
     for s in res["steps"]:
         print(" •", s)
+    for w in res.get("warnings", []):
+        print("AVISO: " + w)
     print(f"Vídeo: {res['video']} ({res['duration']} s)\nCapa:  {cover_path}")
 
 
@@ -1040,6 +1042,53 @@ def cmd_montage(a):
                        cover_id=cov_id, scheduled_at=_when(conn, acc.id, a.schedule), status="draft")
     for s in res["steps"]:
         print(" •", s)
+    for w in res.get("warnings", []):
+        print("AVISO: " + w)
+    print(f"Vídeo: {res['video']} ({res['duration']} s)\nCapa:  {cover}\nPublicação #{pid}")
+
+
+def cmd_montage_mixed(a):
+    """3–8 vídeos e fotos (pela ordem dada) → um Reel/Short/TikTok 9:16: som original, fotos com zoom lento,
+    fundidos, legendas onde há voz, música opcional. Fica em rascunho, sem data (a não ser que se peça)."""
+    from .media import image_gen
+    from .media.montage_mixed import montage_mixed, resolve_upload
+    acc = account(a.account)
+    files = []
+    for f in a.files:
+        p = Path(f) if Path(f).exists() else resolve_upload(f)
+        if not p:
+            raise SystemExit(f"Ficheiro não encontrado: {f}")
+        files.append(p)
+    w, h = _render_size(acc)
+    out_dir = _out_dir(acc.id, "montagens")
+    max_s = strategy()["render"].get(acc.platform, {}).get("max_seconds")
+    limits = [x for x in (max_s, a.seconds) if x]
+    res = montage_mixed(files, out_dir, width=w, height=h, music=None if a.no_music else "auto",
+                        subtitles=not a.no_subs, max_seconds=min(limits) if limits else None,
+                        clip_max=a.clip_max, photo_seconds=a.photo_seconds)
+    meta = {}
+    if not a.no_ai:
+        try:
+            from .content.ai import montage_caption
+            meta = montage_caption(acc, [{k: i[k] for k in ("ficheiro", "tipo", "segundos")} for i in res["items"]]
+                                   + [{"falado": t} for t in res["transcripts"] if t["texto"]], a.goal or "")
+        except Exception as exc:  # noqa: BLE001  (a legenda escreve-se à mão se a IA falhar)
+            print(f"AVISO: legenda não escrita pela IA ({str(exc).splitlines()[0][:120] if str(exc) else exc.__class__.__name__}) — escreve-a no rascunho")
+    stem = Path(res["video"]).stem
+    cover = image_gen.cover(res["cover_frame"], meta.get("cover_text") or acc.name, out_dir / f"{stem}_capa.jpg",
+                            size=(w, h))
+    with connect() as conn:
+        vid_id = add_media(conn, "video", res["video"], None, {"account": acc.id, "montagem_mista": res["items"]})
+        cov_id = add_media(conn, "cover", cover, vid_id)
+        pid = add_post(conn, account_id=acc.id, format="reel" if acc.platform == "instagram" else "video",
+                       title=meta.get("title") or stem, hook=meta.get("hook_text") or "",
+                       caption=meta.get("caption") or "", hashtags=meta.get("hashtags") or [], media_ids=[vid_id],
+                       cover_id=cov_id, scheduled_at=_when(conn, acc.id, a.schedule), status="draft")
+    for s in res["steps"]:
+        print(" •", s)
+    for w_ in res.get("warnings", []):
+        print("AVISO: " + w_)
+    print(f"Custo externo: 0 USD (tudo feito no servidor){'; legenda pela IA (Claude)' if meta else ''}")
     print(f"Vídeo: {res['video']} ({res['duration']} s)\nCapa:  {cover}\nPublicação #{pid}")
 
 
@@ -1490,6 +1539,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--fill", choices=["blur", "crop"], default="crop")
     s.add_argument("--no-ai", action="store_true"); s.add_argument("--no-broll", action="store_true")
     s.add_argument("--no-music", action="store_true")
+    s = add("montagem-mista", cmd_montage_mixed,
+            "junta 3–8 vídeos e fotos (pela ordem dada) num Reel/Short/TikTok com som original, fundidos e legendas")
+    s.add_argument("files", nargs="+"); s.add_argument("--account", required=True)
+    s.add_argument("--seconds", type=int, default=None, help="duração máxima (s)")
+    s.add_argument("--clip-max", type=float, default=None, help="máximo de segundos por vídeo")
+    s.add_argument("--photo-seconds", type=float, default=2.5); s.add_argument("--goal"); s.add_argument("--schedule")
+    s.add_argument("--no-ai", action="store_true"); s.add_argument("--no-subs", action="store_true")
+    s.add_argument("--no-music", action="store_true")
     s = add("avatar-video", cmd_avatar_video, "vídeo com o teu avatar a falar (HeyGen, pago)")
     s.add_argument("--account", required=True); s.add_argument("--text"); s.add_argument("--topic", default="")
     s.add_argument("--seconds", type=int, default=30); s.add_argument("--cover-text")
@@ -1514,12 +1571,23 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     from .config import UnknownAccount
     from .db import PostNotFound
+    from .errors import REASON_PREFIX, explain
     try:
         args.fn(args)
     except KeyboardInterrupt:
         sys.exit(130)
     except (PostNotFound, UnknownAccount) as exc:    # mensagem curta, como antes (sem traceback)
+        print(REASON_PREFIX + str(exc), file=sys.stderr)
         sys.exit(str(exc))
+    except SystemExit as exc:
+        if isinstance(exc.code, str):                 # mensagens já claras (SystemExit("…"))
+            print(REASON_PREFIX + exc.code.splitlines()[0], file=sys.stderr)
+        raise
+    except Exception as exc:  # noqa: BLE001  (registo técnico + motivo numa frase clara)
+        import traceback
+        traceback.print_exc()
+        print(REASON_PREFIX + explain(exc), file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
