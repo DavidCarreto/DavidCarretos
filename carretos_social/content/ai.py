@@ -317,7 +317,7 @@ POST_SCHEMA = _obj({
 })
 
 
-def _account_line(acc: Account) -> str:
+def _account_line(acc: Account, captions: bool = True) -> str:
     """Linha da conta no pedido à IA. Também escolhe a marca (factos e tom) das instruções desse pedido."""
     from ..config import facts_brand
     _BRAND.set(facts_brand(acc.id))
@@ -328,6 +328,9 @@ def _account_line(acc: Account) -> str:
         # contas pessoais do David: fala ele, de forma próxima (pedido do David a 03/12/2026)
         line += (" Conta PESSOAL do David: escreve na 1.ª pessoa e trata quem lê por «tu» (tu, teu, tua, contigo; "
                  "ex.: «E tu, que tarefa…»), NUNCA por «você» nem «vocês».")
+    from .. import style
+    if captions and style.is_dark(acc.id):  # «Escuro premium» (Instagram pessoal e a Página do David)
+        line += style.caption_rules()
     return line
 
 
@@ -357,6 +360,9 @@ Para cada uma:
 - cover_text: texto da capa (máx. 5 palavras, impactante)
 - slides: para carrossel, o texto de cada slide (6–9); caso contrário vazio
 - filming_notes: dicas práticas de gravação nas oficinas (enquadramento, luz, som)"""
+    from .. import style
+    if style.is_dark(acc.id):
+        prompt += "\n" + style.grid_prompt()
     return _ask(prompt, schema, effort="high")["posts"]
 
 
@@ -654,7 +660,7 @@ VOZ: conta da marca: curto, simpático, profissional, trata por "você".""").rep
     team_line = ("Num elogio a um funcionário pelo nome: agradece usando SÓ o primeiro nome tal como o cliente o "
                  "escreveu (nunca acrescentes apelido, cargo, oficina ou outros dados que ele não tenha dito). Se não "
                  "houver nome, agradece em nome da equipa.")
-    prompt = f"""{_account_line(acc)}
+    prompt = f"""{_account_line(acc, captions=False)}
 Recebemos este {where} de "{author or 'alguém'}":
 \"\"\"{text[:1500]}\"\"\"
 Publicação onde foi feito (pode estar vazio): \"\"\"{(post_text or '')[:600]}\"\"\"

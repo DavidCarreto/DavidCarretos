@@ -34,6 +34,7 @@ accounts:
     voice: pessoal          # pessoal | marca | empresa
     narrator: david_elevenlabs  # a tua voz (ElevenLabs); sem chave/Voice ID configurados sai sem narração
     theme: pessoal          # identidade: pessoal (preto e dourado, "DAVID CARRETO") | carretos (azul)
+    style: escuro_premium     # estilo «Escuro premium» (preto, cinzento, prata; sem texto na imagem; legendas curtas)
     publish_mode: auto
     auto_approve: false     # true = publica sem pedir a tua aprovação
     credentials:
@@ -77,6 +78,7 @@ accounts:
     status: por_ligar         # liga-se em Contas → escolher a Página «David Carreto Especialista Mercedes»
     voice: pessoal            # comentários na voz do David; mensagens privadas só com aviso no Telegram
     theme: pessoal
+    style: escuro_premium     # partilha as publicações do Instagram pessoal: mesmo estilo
     narrator: generica
     publish_mode: auto
     auto_approve: false

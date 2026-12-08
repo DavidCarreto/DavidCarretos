@@ -541,7 +541,15 @@ def calendar_page(request: Request, mes: str = "", grupo: str = ""):
     next_m = (first + timedelta(32)).replace(day=1).strftime("%Y-%m")
     meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
              "outubro", "novembro", "dezembro"]
+    from .. import style
+    grelhas = []
+    with connect() as conn:                 # «Escuro premium»: pré-visualização da grelha do Instagram pessoal
+        for a in style.dark_accounts():
+            acc_o = accounts()[a]
+            if acc_o.platform == "instagram" and me.can_see(a) and (not grupo or acc_o.group == grupo):
+                grelhas.append({"acc": acc_o, "g": style.grid_preview(conn, a)})
     return _render(request, "calendar.html", {
+        "grelhas": grelhas,
         "weeks": weeks, "by_day": by_day, "first": first, "today": date.today(), "prev_m": prev_m,
         "next_m": next_m, "titulo": f"{meses[first.month - 1].capitalize()} {first.year}", "page": "cal",
         "grupo": grupo, "mes": first.strftime("%Y-%m"),
@@ -834,6 +842,8 @@ def post_page(request: Request, pid: int):
         return _forbidden()
     extra = json.loads(p.get("script") or "{}")
     acc = p["account_id"]
+    with connect() as conn:
+        estilo = _style_panel(conn, p, extra)
     # o painel «⧉ Copiar para outras contas» só é calculado quando se abre (verifica o formato em cada conta e
     # procura a melhor hora: pesado demais para cada visita à página; 02/12/2026 deitou o dashboard abaixo)
     return _render(request, "post.html", {"p": p, "extra": extra, "li": _li_preview(p), "can_create": me.can_create(acc),
@@ -841,7 +851,71 @@ def post_page(request: Request, pid: int):
                                           "copied": request.query_params.get("copiada", ""),
                                           "can_approve": me.can_approve(acc), "history": history,
                                           "suggested": suggested, "fix_hint": _fix_hint(p.get("error") or ""),
-                                          "approve_error": request.query_params.get("erro") == "aprovar"})
+                                          "approve_error": request.query_params.get("erro") == "aprovar",
+                                          "estilo": estilo})
+
+
+def _style_media(conn, p: dict) -> list[str]:
+    """Ficheiros a verificar: a capa (vídeos) e as imagens; um vídeo sem capa entra pelo próprio vídeo."""
+    ids = json.loads(p.get("media_ids") or "[]")
+    paths = media_paths(conn, ([p["cover_id"]] if p.get("cover_id") else []) + ids)
+    imgs = [x for x in paths if Path(x).suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]
+    return imgs[:10] or paths[:1]
+
+
+def _style_panel(conn, p: dict, extra: dict) -> dict:
+    """«Escuro premium»: regras da legenda e da imagem + grelha (contas do estilo); aviso nas colaborações em que
+    outra conta do Instagram convida @davidcarretos e a imagem não segue o estilo."""
+    from .. import style
+    out: dict = {}
+    acc_id = p["account_id"]
+    acc = accounts().get(acc_id)
+    try:
+        if style.is_dark(acc_id):
+            tags = json.loads(p.get("hashtags") or "[]") if isinstance(p.get("hashtags"), str) else (p.get("hashtags") or [])
+            warn = style.caption_issues(p.get("caption") or "", tags)
+            for path in _style_media(conn, p):
+                warn += [f"{Path(path).name}: {w}" for w in style.check_image(path)]
+            out.update(dark=True, label=style.LABEL, avisos=warn, grelha_tema=style.GRID_LABELS.get(extra.get("grelha", ""), ""),
+                       grelha=style.grid_preview(conn, acc_id, current=p["id"]) if acc and acc.platform == "instagram" else None)
+        elif acc and acc.platform == "instagram":
+            david = [a for a in style.dark_accounts() if accounts()[a].platform == "instagram"]
+            handle = accounts()[david[0]].handle.lstrip("@") if david else ""
+            colab = [str(c).lstrip("@") for c in (extra.get("colaboradores") or [])]
+            out.update(colab_handle=handle, colab=colab)
+            if handle and handle.lower() in [c.lower() for c in colab]:
+                warn = []
+                for path in _style_media(conn, p):
+                    warn += [f"{Path(path).name}: {w}" for w in style.check_image(path)]
+                out["colab_avisos"] = warn
+    except Exception as exc:  # noqa: BLE001 — a página abre sempre, mesmo que a verificação falhe
+        out["erro"] = str(exc)[:200]
+    return out
+
+
+@app.post("/post/{pid}/colaborador")
+async def post_collaborator(request: Request, pid: int):
+    """Convidar (ou deixar de convidar) @davidcarretos como colaborador numa publicação do Instagram de outra conta.
+    Só guarda a escolha na publicação: nada é aprovado nem publicado."""
+    from .. import style
+    me = request.state.user
+    form = await request.form()
+    with connect() as conn:
+        row = get_post(conn, pid)
+        if not me.can_create(row["account_id"]):
+            return _forbidden()
+        acc = accounts().get(row["account_id"])
+        if not acc or acc.platform != "instagram" or style.is_dark(row["account_id"]):
+            return RedirectResponse(f"/post/{pid}", 303)
+        extra = json.loads(row["script"] or "{}")
+        david = [a for a in style.dark_accounts() if accounts()[a].platform == "instagram"]
+        handle = accounts()[david[0]].handle.lstrip("@") if david else ""
+        colab = [c for c in (extra.get("colaboradores") or []) if str(c).lstrip("@").lower() != handle.lower()]
+        if str(form.get("convidar")) == "1" and handle:
+            colab.append(handle)
+        extra["colaboradores"] = colab
+        update_post(conn, pid, script=json.dumps(extra, ensure_ascii=False))
+    return RedirectResponse(f"/post/{pid}#estilo", 303)
 
 
 @app.get("/post/{pid}/copiar", response_class=HTMLResponse)
@@ -2915,10 +2989,13 @@ def _inner_args(tipo: str, conta: str, tema: str, segundos: int, texto: str, pat
         return ("plano-cortes", [*paths, "--account", conta, "--seconds", str(segundos), "--som", som,
                                  *(["--goal", tema] if tema else [])],
                 f"Plano de cortes: {len(paths) - n_f} vídeos" + (f" + {n_f} fotos" if n_f else ""))
+    fotos = [p for p in paths if is_image(p)]     # fotografias carregadas (estilo «Escuro premium»: sem texto)
     if tipo == "carrossel":
         frases = [x.strip() for x in (texto or tema).splitlines() if x.strip()]
-        return "carrossel-frases", ["--account", conta, *sum((["--frase", x] for x in frases), [])], f"Carrossel de {len(frases)} frases"
-    return "image", ["quote", "--account", conta, "--text", texto or tema], "Imagem com frase"
+        return "carrossel-frases", ["--account", conta, *sum((["--frase", x] for x in frases), []),
+                                    *sum((["--foto", f] for f in fotos), [])], f"Carrossel de {len(frases)} frases"
+    return ("image", ["quote", "--account", conta, "--text", texto or tema, *(["--photo", fotos[0]] if fotos else [])],
+            "Imagem com frase")
 
 
 @app.post("/criar")
@@ -2979,6 +3056,13 @@ async def create(request: Request):
             return create_page(request, f"A montagem com cortes junta 2 a 12 vídeos e fotos (escolheu {len(paths)}).", keep)
         if all(is_image(p) for p in paths):
             return create_page(request, "Junte pelo menos um vídeo às fotos (só fotos: use «Carrossel»).", keep)
+    if tipo in ("imagem", "carrossel"):                    # fotografias opcionais (estilo «Escuro premium»)
+        from ..media.montage_mixed import is_image, resolve_upload
+        chosen = [x for x in str(form.get("ordem") or "").splitlines() if x.strip()]
+        chosen += [str(x) for x in form.getlist("existentes") if str(x) not in chosen]
+        existing = [resolve_upload(x) for x in chosen]
+        paths = [str(p) for p in existing if p is not None and is_image(p)]
+        paths += [p for p in _save_uploads(form.getlist("ficheiros")) if is_image(p)]
     if tipo == "carrossel":
         n = len([x for x in (texto or tema).splitlines() if x.strip()])
         if not 2 <= n <= 10:

@@ -420,9 +420,17 @@ def _pick_music(opt: EditOptions) -> Path | None:
 
 
 def render(src: str | Path, out: str | Path, opt: EditOptions) -> Path:
-    """Reenquadra, legenda, aplica marca e exporta em alta qualidade."""
+    """Reenquadra, legenda, aplica marca e exporta em alta qualidade.
+    No estilo «Escuro premium» (só ig_davidcarreto e a Página do David): tratamento de cor escuro, 9:16, sem
+    texto por cima (gancho e legendas queimadas), sem logótipo nem intro/outro."""
+    from .. import style
     info = probe(src)
     W, H = opt.width, opt.height
+    dark = style.is_dark()
+    if dark:
+        from dataclasses import replace
+        H = int(round(W * 16 / 9 / 2)) * 2            # vídeos sempre em 9:16
+        opt = replace(opt, height=H, hook_text="", subtitles=None, logo=False, intro_outro=False)
     tmp = Path(tempfile.mkdtemp(prefix="carretos_"))
     inputs = ["-i", str(src)]
     idx = 1
@@ -438,7 +446,9 @@ def render(src: str | Path, out: str | Path, opt: EditOptions) -> Path:
         vchain += f",setpts=PTS/{opt.speed}"
     vchain += ",fps=30"
 
-    themed_frame = bool(brand().get("signature")) and not _brand_path("logo")
+    if dark:
+        vchain += "," + style.video_filter(src)
+    themed_frame = bool(brand().get("signature")) and not _brand_path("logo") and not dark
     if opt.subtitles is not None or opt.hook_text or themed_frame:
         segs = opt.subtitles or []
         if opt.speed != 1.0:
@@ -535,7 +545,11 @@ def _wrap_intro_outro(main: Path, intro: Path | None, outro: Path | None, W: int
 
 # ------------------------------------------------------------------ capa
 def best_frame(path: str | Path, out: str | Path, samples: int = 24) -> Path:
-    """Escolhe o frame mais nítido e bem exposto (evita frames tremidos/escuros) para a capa."""
+    """Escolhe o frame mais nítido e bem exposto (evita frames tremidos/escuros) para a capa.
+    No estilo «Escuro premium» escolhe um fotograma naturalmente escuro (mas legível) do próprio vídeo."""
+    from .. import style
+    if style.is_dark():
+        return style.dark_frame(path, out, samples=max(8, samples))
     info = probe(path)
     tmp = Path(tempfile.mkdtemp(prefix="frames_"))
     best, best_score = None, -1.0

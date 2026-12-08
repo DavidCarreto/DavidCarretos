@@ -5,6 +5,7 @@ precisam de URL público (ver media_host.py).
 """
 from __future__ import annotations
 
+import json
 import os
 import time
 from pathlib import Path
@@ -25,12 +26,15 @@ class InstagramPublisher(Publisher):
         if not token or not user_id:
             raise RuntimeError(f"{req.account.id}: faltam IG token/user id no .env")
         self.token, self.user_id = token, user_id
+        # convite de colaboração (ex.: a Carretos Group convida @davidcarretos): a outra conta aceita na app
+        self.collab = {"collaborators": json.dumps([c.lstrip("@") for c in req.collaborators][:3])} \
+            if getattr(req, "collaborators", None) else {}
         if req.format in ("reel", "video"):
             creation = self._reel(req)
         elif req.format == "carousel":
             creation = self._carousel(req)
         else:
-            creation = self._container(image_url=public_url(req.media[0]), caption=req.caption)
+            creation = self._container(image_url=public_url(req.media[0]), caption=req.caption, **self.collab)
         self._wait(creation)
         published = request("POST", f"{GRAPH}/{user_id}/media_publish",
                             data={"creation_id": creation, "access_token": token}).json()
@@ -45,7 +49,7 @@ class InstagramPublisher(Publisher):
     def _reel(self, req: PublishRequest) -> str:
         video = Path(req.media[0])
         fields = {"media_type": "REELS", "upload_type": "resumable", "caption": req.caption,
-                  "share_to_feed": "true", "access_token": self.token}
+                  "share_to_feed": "true", "access_token": self.token, **getattr(self, "collab", {})}
         if req.cover:
             try:
                 fields["cover_url"] = public_url(req.cover)
@@ -69,7 +73,8 @@ class InstagramPublisher(Publisher):
             cid = self._container(**fields)
             self._wait(cid)
             children.append(cid)
-        return self._container(media_type="CAROUSEL", children=",".join(children), caption=req.caption)
+        return self._container(media_type="CAROUSEL", children=",".join(children), caption=req.caption,
+                               **getattr(self, "collab", {}))
 
     def _wait(self, container: str, timeout: int = 900) -> None:
         start = time.time()

@@ -143,6 +143,7 @@ def cmd_plan(a):
 
 
 def cmd_generate(a):
+    from . import style
     from .analytics.analyzer import summary
     from .content.ai import generate_posts
     with connect() as conn:
@@ -163,16 +164,22 @@ def cmd_generate(a):
             insights = summary(conn, acc_id)
             for i in range(0, len(items), 5):  # lotes de 5
                 batch = items[i:i + 5]
-                slots = [{"pillar": r["pillar"], "format": r["format"], "scheduled_at": r["scheduled_at"]}
-                         for r in batch]
+                slots = [{"pillar": r["pillar"], "format": r["format"], "scheduled_at": r["scheduled_at"],
+                          **({"grelha": g} if (g := style.grid_of(r["script"])) else {})} for r in batch]
                 print(f"A criar {len(batch)} publicações para {acc.name}...")
                 posts = generate_posts(acc, slots, insights, a.context or "")
-                for r, p in zip(batch, posts):
-                    update_post(conn, r["id"], title=p["title"], hook=p["hook"], caption=_safe(r["account_id"], p["caption"]),
-                                script=json.dumps({k: p[k] for k in ("script", "on_screen_texts", "slides",
-                                                                     "cover_text", "filming_notes")},
+                for r, p, sl in zip(batch, posts, slots):
+                    caption, tags = _safe(r["account_id"], p["caption"]), p["hashtags"]
+                    extra_g = {}
+                    if style.is_dark(r["account_id"]):   # «Escuro premium»: legenda curta e sem texto na imagem
+                        caption, tags = style.fit_caption(caption, tags)
+                        p = {**p, "cover_text": "", "on_screen_texts": []}
+                        extra_g = {"grelha": sl["grelha"]} if sl.get("grelha") else {}
+                    update_post(conn, r["id"], title=p["title"], hook=p["hook"], caption=caption,
+                                script=json.dumps({**{k: p[k] for k in ("script", "on_screen_texts", "slides",
+                                                                        "cover_text", "filming_notes")}, **extra_g},
                                                   ensure_ascii=False),
-                                hashtags=p["hashtags"], status="draft")
+                                hashtags=tags, status="draft")
                     print(f"  #{r['id']} {p['title']}")
     print("Rascunhos prontos. Vê-os com `carretos show <id>` ou no painel (`carretos dashboard`).")
 
@@ -304,11 +311,20 @@ def cmd_cover(a):
 
 def cmd_image(a):
     from .media import image_gen
+    from . import style
     if a.account:
         account(a.account)  # aplica a identidade visual da conta (ex.: preto e dourado nas pessoais)
+    if style.is_dark() and a.kind in ("quote", "photo") and not a.photo:
+        # «Escuro premium»: sem imagens só com texto → procura uma fotografia (biblioteca própria e banco de imagens)
+        from .media.stock import find_visual
+        a.photo = find_visual(style.scene_query(a.text), "image")
+        if not a.photo:
+            raise style.StyleError(f"o estilo «{style.LABEL}» não usa imagens só com texto e não encontrei uma "
+                                   f"fotografia para «{(a.text or '')[:60]}»: carrega uma foto (carro, retrato, "
+                                   f"oficina…) no separador ou cria com «🧑 O meu rosto».")
     w, h = map(int, a.size.split("x"))
     out_dir = _out_dir("images")
-    stamp = f"{datetime.now():%Y%m%d_%H%M%S}"
+    stamp = f"{datetime.now():%Y%m%d_%H%M%S_%f}"           # com microssegundos: duas imagens no mesmo segundo
     if a.kind == "quote":
         paths = [image_gen.quote_card(a.text, out_dir / f"frase_{stamp}.jpg", size=(w, h), photo=a.photo)]
     elif a.kind == "photo":
@@ -431,8 +447,11 @@ def cmd_fit_format(a):
 
 
 def make_quote_carousel(conn, acc_id: str, frases: list[str], *, title: str = "", caption: str = "",
-                        scheduled_at: str | None = None, auto_date: bool = False, use_ai: bool = True) -> int:
-    """Uma imagem de frase por linha (estilo da 'Imagem com frase') e UM post do tipo carrossel, 'Para aprovar'."""
+                        scheduled_at: str | None = None, auto_date: bool = False, use_ai: bool = True,
+                        photos: list[str] | None = None) -> int:
+    """Uma imagem de frase por linha (estilo da 'Imagem com frase') e UM post do tipo carrossel, 'Para aprovar'.
+    No estilo «Escuro premium»: um slide por fotografia (as carregadas ou, em falta, da biblioteca), sem texto."""
+    from . import style
     from .media import image_gen
     from .media.formats import spec_for
     frases = [f.strip() for f in frases if f.strip()]
@@ -442,6 +461,26 @@ def make_quote_carousel(conn, acc_id: str, frases: list[str], *, title: str = ""
         raise SystemExit(f"Um carrossel em {acc.name} leva {mn} a {mx} frases (recebi {len(frases)}).")
     size = _render_size(acc, "image")
     out = _out_dir("images", f"carrossel_frases_{datetime.now():%Y%m%d_%H%M%S}")
+    if style.is_dark():
+        pics = [p for p in (photos or []) if p]
+        if len(pics) < len(frases):
+            from .media.stock import find_visual
+            used = {str(p) for p in pics}
+            for f in frases[len(pics):]:
+                found = find_visual(style.scene_query(f), "image", used)
+                if found:
+                    used.add(str(found))
+                    pics.append(str(found))
+        paths = image_gen.carousel([], out, size=size, photos=pics[:mx])
+        ids = [add_media(conn, "image", str(p), None, {"estilo": style.ESCURO}) for p in paths]
+        when = scheduled_at if scheduled_at is not None else (_next_slot(conn, acc_id) if auto_date else None)
+        hashtags: list[str] = []
+        if not caption and use_ai:
+            caption, hashtags = _ai_caption(acc, "carrossel", "Carrossel só de fotografias (sem texto nas imagens). "
+                                            "Ideia, numa legenda curta:\n" + "\n".join(frases))
+        return add_post(conn, account_id=acc_id, format="carousel", title=(title or frases[0])[:80],
+                        caption=caption or frases[0], hashtags=hashtags, media_ids=ids, scheduled_at=when,
+                        status="draft")
     paths = [image_gen.quote_card(f, out / f"{i:02d}.jpg", size=size) for i, f in enumerate(frases, 1)]
     ids = [add_media(conn, "image", str(p), None, {"frase": f}) for p, f in zip(paths, frases)]
     when = scheduled_at if scheduled_at is not None else (_next_slot(conn, acc_id) if auto_date else None)
@@ -517,7 +556,7 @@ def cmd_quote_carousel(a):
         frases += Path(a.ficheiro).read_text(encoding="utf-8").splitlines()
     with connect() as conn:
         pid = make_quote_carousel(conn, a.account, frases, caption=a.legenda or "",
-                                  scheduled_at=_aware(a.schedule) if a.schedule else None)
+                                  scheduled_at=_aware(a.schedule) if a.schedule else None, photos=a.foto or [])
     print(f"Criada publicação #{pid} (carrossel com {len([f for f in frases if f.strip()])} imagens, Para aprovar)")
 
 
@@ -527,11 +566,25 @@ EXEMPLO_FRASES = ["A consistência vence o talento quando o talento não aparece
 
 
 def cmd_example_carousel(a):
-    """Post de TESTE (Instagram pessoal), carrossel de 3 frases, Para aprovar e SEM data (nunca sai sozinho)."""
+    """Post de TESTE (Instagram pessoal), carrossel de 3 frases, Para aprovar e SEM data (nunca sai sozinho).
+    No estilo «Escuro premium» os slides são 3 fotografias de teste (luz prateada num fundo escuro, sem texto)."""
+    from . import style
+    photos: list[str] = []
+    if style.is_dark("ig_davidcarreto"):
+        from PIL import Image, ImageDraw, ImageFilter
+        out = _out_dir("images", "exemplo_escuro")
+        for i in range(3):
+            im = Image.new("RGB", (1080, 1350), (14, 14, 16))
+            glow = Image.new("RGB", im.size, (0, 0, 0))
+            ImageDraw.Draw(glow).ellipse((200 + 120 * i, 300, 880 - 60 * i, 1050), fill=(190, 192, 198))
+            im = Image.blend(im, glow.filter(ImageFilter.GaussianBlur(120)), 0.75)
+            p = out / f"exemplo_{i + 1}.jpg"
+            im.save(p, quality=92)
+            photos.append(str(p))
     with connect() as conn:
         pid = make_quote_carousel(conn, "ig_davidcarreto", EXEMPLO_FRASES,
                                   title="[TESTE] Carrossel de exemplo (não publicar)",
-                                  caption="[TESTE] Carrossel de exemplo: não publicar.", use_ai=False)
+                                  caption="[TESTE] Carrossel de exemplo: não publicar.", use_ai=False, photos=photos)
     print(f"Criada publicação de teste #{pid}: carrossel com 3 imagens, Para aprovar, sem data.")
 
 
@@ -936,6 +989,7 @@ def cmd_create_video(a):
 
 def cmd_produce(a):
     """Piloto automático: cria o vídeo/imagem de todas as publicações planeadas que ainda não têm media."""
+    from . import style
     from .media import image_gen
     start = datetime.now().isoformat()
     end = (datetime.now() + timedelta(days=a.days)).isoformat()
@@ -961,7 +1015,26 @@ def cmd_produce(a):
                     out = _out_dir(acc.id, "criados")
                     title = extra.get("cover_text") or r["hook"] or r["title"] or r["pillar"]
                     photo_src = None
-                    if r["format"] == "carousel" and extra.get("slides"):
+                    dark = style.is_dark()
+                    if dark:                     # «Escuro premium»: fotografias tratadas, sem texto (tema da grelha)
+                        from .media.stock import find_visual, source_of
+                        query = style.scene_query(r["title"] or "", extra.get("grelha"))
+                        n = min(6, len(extra.get("slides") or [])) if r["format"] == "carousel" else 1
+                        used: set[str] = set()
+                        pics = []
+                        for _ in range(max(1, n)):
+                            found = find_visual(query, "image", used)
+                            if not found:
+                                break
+                            used.add(str(found))
+                            pics.append(found)
+                        photo_src = source_of(pics[0]) if pics else None
+                        if r["format"] == "carousel" and len(pics) >= 2:
+                            paths = image_gen.carousel([], out / f"carrossel_{r['id']}", size=size, photos=pics)
+                        else:
+                            paths = [image_gen.photo_post(pics[0] if pics else None, "", out / f"imagem_{r['id']}.jpg",
+                                                          size=size)]
+                    elif r["format"] == "carousel" and extra.get("slides"):
                         paths = image_gen.carousel(extra["slides"], out / f"carrossel_{r['id']}", size=size,
                                                    handle=acc.handle)
                     elif r["pillar"] in ("lideranca", "dificuldades") and r["hook"]:
@@ -1567,6 +1640,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--account", required=True); s.add_argument("--frase", action="append")
     s.add_argument("--ficheiro", help="ficheiro de texto com uma frase por linha")
     s.add_argument("--legenda"); s.add_argument("--schedule")
+    s.add_argument("--foto", action="append", help="fotografias dos slides (estilo «Escuro premium»)")
     s = add("legenda-ia", cmd_caption_ai, "a IA escreve a legenda de uma publicação"); s.add_argument("post", type=int)
     s = add("adaptar-legenda", cmd_adapt_caption, "a IA adapta a legenda de uma cópia à conta de destino")
     s.add_argument("post", type=int); s.add_argument("--de", default="")

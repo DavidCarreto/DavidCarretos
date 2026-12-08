@@ -18,6 +18,12 @@ from ..config import ROOT, brand
 SS = 2  # supersampling
 
 
+def _dark() -> bool:
+    """Conta ativa com o estilo «Escuro premium» (só ig_davidcarreto e a Página do David): sem texto na imagem."""
+    from .. import style
+    return style.is_dark()
+
+
 def _v() -> dict:
     return brand()["visual"]
 
@@ -161,7 +167,11 @@ def _accent_bar(draw, x, y, w, h):
 # ------------------------------------------------------------------ capa de vídeo
 def cover(frame: str | Path | None, text: str, out: str | Path, size=(1080, 1920),
           subtitle: str = "", highlight: list[str] | None = None) -> Path:
-    """Capa de vídeo: frame com gradiente, texto grande com palavra-chave destacada."""
+    """Capa de vídeo: frame com gradiente, texto grande com palavra-chave destacada.
+    No estilo «Escuro premium»: só o fotograma escuro tratado, sem título nem logótipo."""
+    if _dark():
+        from .. import style
+        return style.cover(frame, out, size)
     W, H = size[0] * SS, size[1] * SS
     img = _background(frame, (W, H))
     img.alpha_composite(_gradient((W, H), start=0.30))
@@ -188,6 +198,9 @@ def cover(frame: str | Path | None, text: str, out: str | Path, size=(1080, 1920
 # ------------------------------------------------------------------ frase / lição
 def quote_card(text: str, out: str | Path, author: str | None = None, size=(1080, 1350),
                photo: str | Path | None = None) -> Path:
+    if _dark():                           # «Escuro premium»: a frase vai na legenda, a imagem fica limpa
+        from .. import style
+        return style.photo(photo, out, size)
     W, H = size[0] * SS, size[1] * SS
     img = _background(photo, (W, H))
     if photo:
@@ -214,6 +227,9 @@ def quote_card(text: str, out: str | Path, author: str | None = None, size=(1080
 # ------------------------------------------------------------------ fotografia com título
 def photo_post(photo: str | Path | None, title: str, out: str | Path, size=(1080, 1350),
                tag: str = "") -> Path:
+    if _dark():                           # «Escuro premium»: fotografia tratada, 4:5, sem título nem etiqueta
+        from .. import style
+        return style.photo(photo, out, size)
     W, H = size[0] * SS, size[1] * SS
     img = _background(photo, (W, H))
     img.alpha_composite(_gradient((W, H), start=0.45))
@@ -236,8 +252,16 @@ def photo_post(photo: str | Path | None, title: str, out: str | Path, size=(1080
 
 # ------------------------------------------------------------------ carrossel
 def carousel(slides: list[str], out_dir: str | Path, size=(1080, 1350), cover_photo: str | Path | None = None,
-             cta: str | None = None, handle: str = "") -> list[Path]:
-    """slides[0] = título de capa; restantes = conteúdo; acrescenta slide final com CTA."""
+             cta: str | None = None, handle: str = "", photos: list | None = None) -> list[Path]:
+    """slides[0] = título de capa; restantes = conteúdo; acrescenta slide final com CTA.
+    No estilo «Escuro premium»: um slide por fotografia (photos), tratadas e sem texto; os textos vão na legenda."""
+    if _dark():
+        from .. import style
+        pics = [p for p in ([cover_photo] if cover_photo else []) + list(photos or []) if p]
+        if len(pics) < 2:
+            raise style.StyleError(f"o estilo «{style.LABEL}» não usa slides só com texto: um carrossel precisa de "
+                                   f"pelo menos 2 fotografias (carregadas ou criadas com «🧑 O meu rosto»).")
+        return [style.photo(p, Path(out_dir) / f"slide_{i + 1:02d}.jpg", size) for i, p in enumerate(pics[:10])]
     cta = cta or _v().get("carousel_cta") or "Guarda e partilha com quem tem um Mercedes"
     out_dir = Path(out_dir)
     paths = []

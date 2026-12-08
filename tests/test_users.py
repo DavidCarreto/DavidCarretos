@@ -352,7 +352,8 @@ def test_carousel_example_viewer_and_management(client, tmp_path):
     # o carrossel de frases sem data fica SEM data (só sugestão na página)
     from carretos_social.cli import make_quote_carousel
     with connect() as conn:
-        pid2 = make_quote_carousel(conn, "ig_davidcarreto", ["Uma", "Duas"], use_ai=False)
+        # (ig_carretoclips: o Instagram pessoal usa o estilo «Escuro premium», sem slides só com texto)
+        pid2 = make_quote_carousel(conn, "ig_carretoclips", ["Uma", "Duas"], use_ai=False)
         assert get_post(conn, pid2)["scheduled_at"] is None
     page = client.get(f"/post/{pid2}").text
     assert "Hora sugerida" in page and "Pedir legenda à IA" in page

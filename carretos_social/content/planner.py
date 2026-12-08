@@ -58,8 +58,15 @@ def slots_for_account(conn, account_id: str, start: date, days: int) -> list[dic
 
     pillars = _weighted_sequence(cfg["pillar_mix"], len(datetimes))
     formats = _weighted_sequence(cfg["formats"], len(datetimes))
-    return [{"account_id": account_id, "scheduled_at": dt.isoformat(), "pillar": p, "format": f}
-            for dt, p, f in zip(datetimes, pillars, formats)]
+    slots = [{"account_id": account_id, "scheduled_at": dt.isoformat(), "pillar": p, "format": f}
+             for dt, p, f in zip(datetimes, pillars, formats)]
+    from .. import style
+    if style.is_dark(account_id) and slots:
+        # «Escuro premium»: a grelha alterna automóvel → retrato → detalhe técnico → oficina → equipa → liderança
+        import json
+        for slot, g in zip(slots, style.next_grid_themes(conn, account_id, len(slots))):
+            slot["script"] = json.dumps({"grelha": g}, ensure_ascii=False)
+    return slots
 
 
 def build_plan(conn, start: date, days: int = 7, account_ids: list[str] | None = None,

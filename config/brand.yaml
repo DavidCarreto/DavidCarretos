@@ -122,6 +122,22 @@ themes:
     intro_video: ""
     outro_video: ""
 
+# Perfis de estilo por conta (accounts.yaml → style). Só ig_davidcarreto e a Página do David usam o «Escuro premium»
+# (decisão do David a 08/12/2026; ver carretos_social/style.py e docs/ESTILO_ESCURO_PREMIUM.md).
+estilos:
+  escuro_premium:
+    saturation: 0.10       # 0 = preto e branco
+    contrast: 1.22
+    brightness: -0.04
+    gamma: 0.95            # < 1 escurece os meios-tons
+    target_min: 40         # luminância média (0–255) depois do tratamento: abaixo aclara
+    target_max: 92         # acima escurece (fundos claros)
+    reject_below: 30       # mesmo aclarada, abaixo disto a imagem/vídeo é recusada (não se lê o tema)
+    vignette: 0.32
+    caption_max: 150
+    hashtags_max: 3
+    emoji_max: 1
+
 # Vozes da narração dos vídeos criados do zero. Cada conta escolhe a sua em accounts.yaml (narrator).
 narrators:
   david:

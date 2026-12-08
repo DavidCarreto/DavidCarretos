@@ -252,6 +252,7 @@ MIGRATIONS = [  # colunas acrescentadas depois (ALTER TABLE é ignorado se já e
     "ALTER TABLE users ADD COLUMN telegram_code TEXT",          # código de ligação (só o hash; uso único)
     "ALTER TABLE users ADD COLUMN telegram_code_exp TEXT",      # validade do código (24 h)
     "ALTER TABLE users ADD COLUMN telegram_linked_at TEXT",
+    "ALTER TABLE metrics ADD COLUMN thumb TEXT",               # miniatura da publicação (Instagram: grelha na Agenda)
 ]
 
 
@@ -335,6 +336,7 @@ def add_media(conn, kind: str, path: str, source_id: int | None = None, meta: di
 
 
 def add_post(conn, **fields) -> int:
+    _style_caption(fields)
     for key in ("hashtags", "media_ids"):
         if key in fields and not isinstance(fields[key], str):
             fields[key] = json.dumps(fields[key], ensure_ascii=False)
@@ -346,6 +348,33 @@ def add_post(conn, **fields) -> int:
     cols = ",".join(fields)
     marks = ",".join("?" * len(fields))
     return conn.execute(f"INSERT INTO posts({cols}) VALUES ({marks})", list(fields.values())).lastrowid
+
+
+def _style_caption(fields: dict) -> None:
+    """Contas com o estilo «Escuro premium» (Instagram pessoal do David e a Página dele): a legenda nova fica com
+    1–2 linhas, ≤150 caracteres, ≤3 hashtags, ≤1 emoji e sem linguagem de venda (style.fit_caption).
+    Só nas publicações novas: as antigas e as legendas editadas à mão não se mexem."""
+    if fields.get("format") == "text":
+        return
+    try:
+        from . import style
+        if not style.is_dark(fields.get("account_id")):
+            return
+        if fields.get("caption") or fields.get("hashtags"):
+            tags = fields.get("hashtags") or []
+            if isinstance(tags, str):
+                tags = json.loads(tags or "[]")
+            fields["caption"], fields["hashtags"] = style.fit_caption(fields.get("caption") or "", tags)
+        # tema da grelha (automóvel, retrato, oficina…) quando ainda não vem do plano
+        extra = json.loads(fields.get("script") or "{}") if str(fields.get("script") or "").startswith("{") or \
+            not fields.get("script") else None
+        if isinstance(extra, dict) and not extra.get("grelha"):
+            g = style.guess_grid(" ".join(str(fields.get(k) or "") for k in ("title", "hook", "caption")))
+            if g:
+                extra["grelha"] = g
+                fields["script"] = json.dumps(extra, ensure_ascii=False)
+    except Exception:  # noqa: BLE001 — nunca impedir a criação do rascunho por causa disto
+        pass
 
 
 TRACKED = ("status", "media_ids", "cover_id", "format", "scheduled_at", "caption")

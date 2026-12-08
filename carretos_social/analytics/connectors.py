@@ -55,7 +55,8 @@ def fetch_instagram(acc: Account, limit: int = 50) -> dict:
     profile = request("GET", f"{GRAPH}/{user_id}", params={
         "fields": "followers_count,media_count,username", "access_token": token}).json()
     media = request("GET", f"{GRAPH}/{user_id}/media", params={
-        "fields": "id,caption,media_type,media_product_type,timestamp,like_count,comments_count,permalink",
+        "fields": "id,caption,media_type,media_product_type,timestamp,like_count,comments_count,permalink,"
+                  "media_url,thumbnail_url",
         "limit": limit, "access_token": token}).json().get("data", [])
     posts = []
     for m in media:
@@ -74,6 +75,8 @@ def fetch_instagram(acc: Account, limit: int = 50) -> dict:
             "reach": insights.get("reach", 0), "likes": m.get("like_count", 0),
             "comments": m.get("comments_count", 0), "shares": insights.get("shares", 0),
             "saves": insights.get("saved", 0),
+            # miniatura para a pré-visualização da grelha na Agenda (vídeos: thumbnail_url; imagens: media_url)
+            "thumb": m.get("thumbnail_url") or (m.get("media_url") if m.get("media_type") != "VIDEO" else "") or "",
         })
     return {"followers": profile.get("followers_count"), "posts": posts}
 

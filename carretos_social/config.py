@@ -41,6 +41,7 @@ class Account:
     auto_approve: bool = False
     narrator: str = "generica"
     theme: str = "carretos"
+    style: str = ""                  # perfil de estilo visual e de legendas (ex.: "escuro_premium"; ver style.py)
     group: str = "david"
     status: str = ""                 # "por_ligar" = ainda sem handle/tokens
     meta_id: str = ""                # id da Página/Instagram na Meta (ajuda a ligação a reconhecê-lo)
@@ -186,12 +187,25 @@ def _brand_base() -> dict:
 
 
 _ACTIVE_THEME: str | None = None
+_ACTIVE_STYLE: str = ""
 
 
 def set_theme(name: str | None) -> None:
-    """Ativa a identidade visual de uma conta (ex.: 'pessoal' = preto e dourado, 'DAVID CARRETO')."""
-    global _ACTIVE_THEME
+    """Ativa a identidade visual de uma conta (ex.: 'pessoal' = preto e dourado, 'DAVID CARRETO').
+    Desliga o perfil de estilo (ex.: «Escuro premium»): só config.account() o volta a ligar para a conta certa."""
+    global _ACTIVE_THEME, _ACTIVE_STYLE
     _ACTIVE_THEME = name
+    _ACTIVE_STYLE = ""
+
+
+def set_style(name: str | None) -> None:
+    """Ativa o perfil de estilo da conta (ex.: 'escuro_premium' no Instagram pessoal do David)."""
+    global _ACTIVE_STYLE
+    _ACTIVE_STYLE = name or ""
+
+
+def active_style() -> str:
+    return _ACTIVE_STYLE
 
 
 def brand() -> dict:
@@ -227,6 +241,7 @@ def account(account_id: str) -> Account:
     try:
         acc = accounts()[account_id]
         set_theme(acc.theme)  # imagens e vídeos seguintes usam a identidade visual desta conta
+        set_style(acc.style)  # e o perfil de estilo dela (ex.: «Escuro premium» só em ig_davidcarreto e na Página)
         return acc
     except KeyError:
         raise UnknownAccount(f"Conta desconhecida: {account_id}. Opções: {', '.join(accounts())}") from None

@@ -61,3 +61,8 @@
 Carretos Group, AURON e Carreto Clips: 1.ª mensagem privada → resposta fixa com o WhatsApp 24 h (Messenger pelo Studio;
 Instagram pela regra automática da Meta); depois só aviso; sem IA nas mensagens privadas. Comentários: resposta curta com o
 WhatsApp. Contas pessoais do David fora da regra. Mafra ainda não abriu (março de 2027). Ver `docs/POUCOS_CANAIS.md`.
+
+## 08/12/2026 · Estilo «Escuro premium» no Instagram pessoal
+Só `ig_davidcarreto` e a Página «David Carreto Especialista Mercedes»: imagens escuras e limpas (sem texto, 4:5; vídeos
+9:16; capa = fotograma escuro sem título), legendas ≤150 caracteres e ≤3 hashtags, grelha alternada com
+pré-visualização na Agenda, aviso nas colaborações. Restantes contas sem alterações. Ver `docs/ESTILO_ESCURO_PREMIUM.md`.

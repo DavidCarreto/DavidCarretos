@@ -195,7 +195,9 @@ def prompt_for(scene: str, framing: str | None = None) -> str:
         frame = "" if any(w in scene.lower() for w in ("full body", "close-up", "medium shot", "medium-long",
                                                        "portrait")) else f"{framing_text(framing)}, "
     # o enquadramento vem ANTES da cena (o FLUX dá mais peso ao início do pedido)
-    return f"{frame}photo of {TRIGGER}, a portuguese man, {scene}, {safe_text()}"
+    from .. import style
+    look = f", {style.DARK_PROMPT}" if style.is_dark() else ""     # «Escuro premium» (Instagram pessoal do David)
+    return f"{frame}photo of {TRIGGER}, a portuguese man, {scene}, {safe_text()}{look}"
 
 
 # ------------------------------------------------------------------ treino

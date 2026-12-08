@@ -57,12 +57,14 @@ def suggest(account_ids: list[str], day: str = "") -> dict[str, str]:
 
 
 def groups_of(account_ids: list[str]) -> list[list[str]]:
-    """Separa as contas por marca (grupo), pela ordem em que aparecem."""
-    by: dict[str, list[str]] = {}
+    """Separa as contas por marca (grupo), pela ordem em que aparecem. Dentro da mesma marca, as contas com outro
+    perfil de estilo (ex.: «Escuro premium» do Instagram pessoal e da Página do David) são criadas à parte, para
+    as imagens e os vídeos de uma não irem parar à outra."""
+    by: dict[tuple[str, str], list[str]] = {}
     for a in account_ids:
         acc = accounts().get(a)
         if acc:
-            by.setdefault(acc.group, []).append(a)
+            by.setdefault((acc.group, acc.style or ""), []).append(a)
     return list(by.values())
 
 

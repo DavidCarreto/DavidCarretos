@@ -38,7 +38,7 @@
  <p class="muted" style="font-size:13px">A criação corre em segundo plano (alguns minutos). Depois aparece em "Aprovar".</p>
 </form>
 <script>
-const f=document.getElementById('f');function upd(){const t=f.tipo.value;document.getElementById('up').style.display=(t=='editar'||t=='montagem'||t=='mista')?'block':'none';document.getElementById('mista-info').style.display=(t=='mista'||t=='montagem')?'':'none';document.getElementById('som-box').style.display=(t=='mista'||t=='montagem')?'':'none';
+const f=document.getElementById('f');function upd(){const t=f.tipo.value;document.getElementById('up').style.display=(t=='editar'||t=='montagem'||t=='mista'||t=='imagem'||t=='carrossel')?'block':'none';document.getElementById('lup').textContent=(t=='imagem'||t=='carrossel')?'Fotografia(s) — opcional (no Instagram pessoal @davidcarretos a imagem é a foto em «Escuro premium», sem texto; a frase vai na legenda)':'Vídeo(s) ou fotos';document.getElementById('mista-info').style.display=(t=='mista'||t=='montagem')?'':'none';document.getElementById('som-box').style.display=(t=='mista'||t=='montagem')?'':'none';
 document.getElementById('lt').textContent=t=='imagem'?'Frase':t=='texto'?'Texto da publicação (LinkedIn ou Facebook; links e #hashtags incluídos)':t=='carrossel'?'Frases (2 a 10, uma por linha: cada linha dá uma imagem)':t=='zero'?'Tema ou mensagem':'Objetivo (opcional)';
 const ta=f.tema;ta.rows=(t=='carrossel'||t=='texto')?7:3;ta.placeholder=t=='carrossel'?'Uma frase por linha. Ex.:\nA consistência vence o talento.\nNão vendemos peças. Vendemos confiança.':'Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala';
 document.querySelector('input[name=segundos]').closest('div').style.display=(t=='imagem'||t=='carrossel'||t=='texto')?'none':'';}
