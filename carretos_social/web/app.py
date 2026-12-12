@@ -223,6 +223,8 @@ async def auth(request: Request, call_next):
         _envfile.refresh_if_changed(ROOT)
     except Exception:  # noqa: BLE001
         pass
+    if request.url.path == "/robots.txt":     # ficheiro robots real (antes caía no redirecionamento para /login)
+        return PlainTextResponse(ROBOTS_TXT)
     open_paths = ("/login", "/static", "/configurar", "/recuperar", "/repor", "/publico/", "/privacidade", "/termos",
                   "/webhooks/", "/sobre")
     verify = os.environ.get("TIKTOK_VERIFY_FILE", "")
@@ -315,6 +317,80 @@ def _busy_page():
 
 
 app.add_middleware(_Limiter)
+
+
+# Ferramenta interna: fora dos motores de pesquisa (12/12/2026 — a página de login apareceu na Pesquisa Google).
+# FASE 1 (atual, decisão do David a 12/12/2026): o rastreio fica PERMITIDO («Disallow:» vazio), para o Googlebot
+# voltar a ler as páginas, ver o noindex (meta + X-Robots-Tag) e retirá-las dos resultados.
+# FASE 2 (só depois de o David confirmar na Search Console que o URL saiu): mudar para
+#   "User-agent: *\nDisallow: /\n"
+# mantendo o noindex. Nessa altura, deixar os leitores da Meta/LinkedIn ir buscar /publico/ (média das publicações).
+ROBOTS_TXT = (
+    "User-agent: *\n"
+    "Disallow:\n"
+)
+NOINDEX = "noindex, nofollow"
+_NOINDEX_META = b'<meta name="robots" content="noindex, nofollow">'
+
+
+class _NoIndex:
+    """Respostas HTML: cabeçalho «X-Robots-Tag: noindex, nofollow» e meta robots no <head> (quando a página ainda
+    não a tem). Middleware ASGI simples: só toca nas respostas text/html; o resto passa tal e qual."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+        state: dict = {"html": False, "start": None, "body": []}
+
+        async def wrapped(message):
+            if message["type"] == "http.response.start":
+                headers = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"x-robots-tag"]
+                ctype = next((v for k, v in headers if k.lower() == b"content-type"), b"")
+                if ctype.lower().startswith(b"text/html"):
+                    headers.append((b"x-robots-tag", NOINDEX.encode()))
+                    state["html"] = True
+                    state["start"] = {**message, "headers": headers}
+                    return                                   # envia-se com o corpo (o tamanho pode mudar)
+                return await send({**message, "headers": headers})
+            if message["type"] == "http.response.body" and state["html"]:
+                state["body"].append(message.get("body", b""))
+                if message.get("more_body"):
+                    return
+                body = b"".join(state["body"])
+                if b'name="robots"' not in body and b"name=robots" not in body:
+                    body = _inject_meta(body)
+                start = state["start"]
+                start["headers"] = [(k, v) for k, v in start["headers"] if k.lower() != b"content-length"]
+                start["headers"].append((b"content-length", str(len(body)).encode()))
+                await send(start)
+                return await send({"type": "http.response.body", "body": body, "more_body": False})
+            return await send(message)
+
+        return await self.app(scope, receive, wrapped)
+
+
+def _inject_meta(body: bytes) -> bytes:
+    low = body[:4096].lower()
+    i = low.find(b"<head")
+    if i >= 0:
+        j = low.find(b">", i)
+        if j >= 0:
+            return body[:j + 1] + _NOINDEX_META + body[j + 1:]
+    i = low.find(b"<meta charset")                          # páginas curtas sem <head> explícito
+    if i >= 0:
+        j = low.find(b">", i)
+        if j >= 0:
+            return body[:j + 1] + _NOINDEX_META + body[j + 1:]
+    if low.startswith(b"<!doctype"):
+        j = low.find(b">")
+        return body[:j + 1] + _NOINDEX_META + body[j + 1:]
+    return _NOINDEX_META + body
+
+
+app.add_middleware(_NoIndex)                                # o mais exterior: apanha também as páginas «ocupado»
 
 
 def _forbidden(msg: str = "Não tens permissão para isto.") -> HTMLResponse:
