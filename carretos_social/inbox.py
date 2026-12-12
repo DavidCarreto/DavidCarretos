@@ -267,7 +267,8 @@ def parse(payload: dict) -> list[dict]:
             racc = _account_for(network, recipient) or (acc if recipient in ("", own) else None)
             out.append({"account_id": racc.id if racc else None, "network": network, "kind": "message",
                         "external_id": msg.get("mid"), "author_id": str((m.get("sender") or {}).get("id", "")),
-                        "author": "", "text": " ".join(x for x in (msg.get("text", ""), _attach_text(msg)) if x),
+                        "author": "", "text": " ".join(x for x in (_story_label(msg), msg.get("text", ""),
+                                                                    _attach_text(msg)) if x),
                         "context": "", "own": recipient or own})
     return [e for e in out if e["external_id"]]
 
@@ -275,6 +276,15 @@ def parse(payload: dict) -> list[dict]:
 ATTACH_LABEL = {"image": "📷 foto", "video": "🎬 vídeo", "audio": "🎤 áudio", "file": "📎 ficheiro",
                 "sticker": "autocolante", "share": "🔗 partilha", "fallback": "🔗 partilha", "story_mention": "menção na story",
                 "reel": "🎬 reel", "ig_reel": "🎬 reel", "template": "🔗 partilha", "location": "📍 localização"}
+
+
+STORY_LABEL = "[↩ resposta à story]"
+
+
+def _story_label(msg: dict) -> str:
+    """A Meta marca as respostas a uma story com reply_to.story: indica-o no aviso (não muda o que se responde)."""
+    reply_to = msg.get("reply_to") or {}
+    return STORY_LABEL if isinstance(reply_to, dict) and reply_to.get("story") else ""
 
 
 def _attach_text(obj: dict) -> str:
@@ -1382,7 +1392,9 @@ def _notify_dm(acc: Account, row, item_id: int) -> None:
     rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
     ok, err = True, ""
     try:
-        _tg("\n".join([_head("✉️", "Tens uma mensagem privada", acc, row, "sem resposta automática"), *_body(row, 500),
+        story = (row["text"] or "").startswith(STORY_LABEL)
+        _tg("\n".join([_head("↩️" if story else "✉️", "Responderam à tua story" if story else "Tens uma mensagem privada",
+                              acc, row, "sem resposta automática"), *_body(row, 500),
                        "Responde na app."]), buttons=[("🔗 Abrir no Studio", _view_link(row, item_id))])
     except Exception as exc:  # noqa: BLE001
         ok, err = False, str(exc)

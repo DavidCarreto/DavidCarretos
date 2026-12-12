@@ -431,3 +431,21 @@ def test_complaint_no_action_promises(rule, monkeypatch):
     r = _row(_item("fb_carretosgroup", "facebook", "message", "Estou muito insatisfeita com o serviço, ninguém me responde!",
                    author_id="x9", author="Rita Gomes"))
     assert "pessoalmente" not in r["reply"] and r["reply"].startswith("Olá Rita! Lamentamos a situação e, para vermos")
+
+
+def test_story_reply_is_labelled_and_still_only_a_warning(rule):
+    """Respostas a uma story (12/12/2026): o aviso diz de onde vêm; na conta pessoal continua só aviso."""
+    sent, tg = rule
+    from carretos_social import inbox
+    payload = {"object": "instagram", "entry": [{"id": "IG", "messaging": [{
+        "sender": {"id": "p7"}, "recipient": {"id": ""},
+        "message": {"mid": "m-story", "text": "As melhoras 💪",
+                    "reply_to": {"story": {"id": "S1", "url": "https://x/s.jpg"}}}}]}]}
+    items = inbox.parse(payload)
+    assert items[0]["text"] == "[↩ resposta à story] As melhoras 💪"
+    normal = {"object": "instagram", "entry": [{"id": "IG", "messaging": [{
+        "sender": {"id": "p7"}, "recipient": {"id": ""}, "message": {"mid": "m-normal", "text": "Olá"}}]}]}
+    assert inbox.parse(normal)[0]["text"] == "Olá"
+    a = _item("ig_davidcarreto", "instagram", "message", items[0]["text"], author_id="p7")
+    assert _row(a)["status"] == "aviso" and not sent
+    assert tg and "Responderam à tua story" in tg[-1] and "As melhoras" in tg[-1]
