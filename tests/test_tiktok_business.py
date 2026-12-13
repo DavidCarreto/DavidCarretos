@@ -69,8 +69,10 @@ def test_env_names_and_login_url(ttb):
     assert tb.configured()
     url = tb.login_url("https://x/contas/tiktok-business/callback", "st123")
     q = parse_qs(urlparse(url).query)
-    assert url.startswith(tb.AUTH) and q == {"app_id": ["APP1"], "state": ["st123"],
-                                             "redirect_uri": ["https://x/contas/tiktok-business/callback"]}
+    assert url.startswith("https://www.tiktok.com/v2/auth/authorize?")
+    assert q == {"client_key": ["APP1"], "scope": [tb.SCOPES], "response_type": ["code"], "state": ["st123"],
+                 "redirect_uri": ["https://x/contas/tiktok-business/callback"]}
+    assert "scope=user.info.basic,user.info.username," in url and "comment.list.manage" in url
     assert "União Europeia" in tb.DM_NOTE and "app TikTok" in tb.DM_NOTE
 
 
@@ -170,3 +172,87 @@ def test_error_code_raises(ttb, monkeypatch):
     with pytest.raises(RuntimeError, match="No permission"):
         tb.exchange("C", "https://x/cb", "tt_carretosgroup")
     assert tb.comment_exists("tt_carretosgroup", {"context": "V1", "external_id": "C1"}) is None
+
+
+PORTAL = ("https://www.tiktok.com/v2/auth/authorize?client_key=7715355412752515124&scope=user.info.basic,"
+          "user.info.username,user.info.stats,user.info.profile,user.account.type,user.insights,comment.list,"
+          "comment.list.manage,video.list,video.insights&response_type=code&redirect_uri=https://carretosstudio."
+          "duckdns.org/contas/tiktok-business/callback")
+
+
+def test_default_login_url_matches_portal(ttb, monkeypatch):
+    tb, _ = ttb
+    monkeypatch.setenv("TTB_APP_ID", "7715355412752515124")
+    cb = "https://carretosstudio.duckdns.org/contas/tiktok-business/callback"
+    q = parse_qs(urlparse(tb.login_url(cb, "s1")).query)
+    portal = parse_qs(urlparse(PORTAL).query)
+    assert {k: v for k, v in q.items() if k != "state"} == portal and q["state"] == ["s1"]
+
+
+def test_ttb_auth_url_from_configurar(ttb, monkeypatch):
+    tb, _ = ttb
+    monkeypatch.setenv("TTB_AUTH_URL", PORTAL.replace("video.insights", "video.insights,extra.scope"))
+    url = tb.login_url("https://novo/contas/tiktok-business/callback", "s2")
+    q = parse_qs(urlparse(url).query)
+    assert q["redirect_uri"] == ["https://novo/contas/tiktok-business/callback"] and q["state"] == ["s2"]
+    assert q["scope"][0].endswith("video.insights,extra.scope") and q["client_key"] == ["7715355412752515124"]
+    monkeypatch.setenv("TTB_AUTH_URL", "https://outro.exemplo/auth")             # só a base
+    q = parse_qs(urlparse(tb.login_url("https://x/cb", "s3")).query)
+    assert tb.login_url("https://x/cb", "s3").startswith("https://outro.exemplo/auth?")
+    assert q["client_key"] == ["APP1"] and q["scope"] == [tb.SCOPES] and q["response_type"] == ["code"]
+
+
+def test_code_from_v2_authorize_exchanged_and_renewed(ttb, monkeypatch):
+    """O regresso de www.tiktok.com/v2/auth/authorize traz «code»: troca-se em /tt_user/oauth2/token/ (auth_code,
+    redirect_uri igual ao da autorização) e renova-se em /tt_user/oauth2/refresh_token/."""
+    tb, calls = ttb
+    cb = "https://carretosstudio.duckdns.org/contas/tiktok-business/callback"
+    env = tb.exchange("abc*1!xyz", cb, "tt_carretosgroup")
+    m, u, k = calls[0]
+    assert u.endswith("/open_api/v1.3/tt_user/oauth2/token/") and k["json"] == {
+        "client_id": "APP1", "client_secret": "s" * 24, "grant_type": "authorization_code",
+        "auth_code": "abc*1!xyz", "redirect_uri": cb}
+    assert env["TTB_TT_CARRETOSGROUP_BUSINESS_ID"] == "BIZ1"
+    tb._CACHE.clear()
+    _link(monkeypatch)
+    assert tb.access_token("tt_carretosgroup") == "AT"
+    m, u, k = calls[-1]
+    assert u.endswith("/open_api/v1.3/tt_user/oauth2/refresh_token/") and k["json"] == {
+        "client_id": "APP1", "client_secret": "s" * 24, "grant_type": "refresh_token", "refresh_token": "RT"}
+
+
+def test_web_flow_ligar_and_callback_with_code(tmp_path, monkeypatch):
+    """Contas → «Ligar os comentários» vai para www.tiktok.com/v2/auth/authorize; o regresso com «code» liga a conta."""
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
+    monkeypatch.setenv("SETUP_CODE", "codigo-teste")
+    monkeypatch.setenv("DICTATION_PRELOAD", "0")
+    monkeypatch.setenv("TTB_APP_ID", "7715355412752515124")
+    monkeypatch.setenv("TTB_APP_SECRET", "s" * 24)
+    monkeypatch.delenv("TTB_AUTH_URL", raising=False)
+    import carretos_social.envfile as envfile
+    import carretos_social.web.app as app_mod
+    from carretos_social import tiktok_business as tb
+    monkeypatch.setattr(app_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(app_mod, "ROOT", tmp_path)
+    monkeypatch.setattr(app_mod.jobs, "start_worker", lambda: None)
+    (tmp_path / "ENDERECO_DASHBOARD.txt").write_text("https://carretosstudio.duckdns.org")
+    got, saved = {}, {}
+    monkeypatch.setattr(tb, "exchange", lambda code, cb, acc: got.update(code=code, cb=cb, acc=acc.id) or
+                        {"TTB_TT_CARRETOSGROUP_REFRESH_TOKEN": "RT", "TTB_TT_CARRETOSGROUP_BUSINESS_ID": "B"})
+    monkeypatch.setattr(tb, "test", lambda acc: (True, "ligado"))
+    monkeypatch.setattr(envfile, "set_env", lambda d, root=None: saved.update(d))
+    c = TestClient(app_mod.app)
+    c.post("/configurar", data={"codigo": "codigo-teste", "admin_password": "segredo123",
+                                "admin_email": "david@exemplo.pt"}, follow_redirects=False)
+    r = c.get("/contas/tiktok-business/ligar?conta=tt_carretosgroup", follow_redirects=False)
+    loc = r.headers["location"]
+    q = parse_qs(urlparse(loc).query)
+    assert loc.startswith("https://www.tiktok.com/v2/auth/authorize?") and q["response_type"] == ["code"]
+    assert {k: v for k, v in q.items() if k != "state"} == parse_qs(urlparse(PORTAL).query)
+    r = c.get("/contas/tiktok-business/callback", params={"code": "abc*1!", "state": q["state"][0],
+                                                         "scopes": "comment.list"}, follow_redirects=False)
+    assert r.status_code == 303 and "msg=" in r.headers["location"]
+    assert got == {"code": "abc*1!", "cb": "https://carretosstudio.duckdns.org/contas/tiktok-business/callback",
+                   "acc": "tt_carretosgroup"} and saved["TTB_TT_CARRETOSGROUP_BUSINESS_ID"] == "B"

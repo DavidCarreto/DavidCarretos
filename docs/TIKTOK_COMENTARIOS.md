@@ -49,8 +49,12 @@ O token de acesso fica só em memória e renova-se sozinho com o refresh token.
 
 ## Por confirmar no portal
 
-- URL de autorização das contas TikTok (o código usa `https://business-api.tiktok.com/portal/auth?app_id=…&state=…&redirect_uri=…`;
-  se o portal indicar outro, pôr em `TTB_AUTH_URL`) e o nome do parâmetro do código no regresso (`auth_code` ou `code`).
+- URL de autorização das contas TikTok (account holder), como o portal da app «Carretos Studio Comentarios» mostra
+  (13/12/2026): `https://www.tiktok.com/v2/auth/authorize?client_key=<TTB_APP_ID>&scope=user.info.basic,user.info.username,
+  user.info.stats,user.info.profile,user.account.type,user.insights,comment.list,comment.list.manage,video.list,video.insights
+  &response_type=code&state=…&redirect_uri=…/contas/tiktok-business/callback`. O regresso traz `code` (aceita-se também
+  `auth_code`). Para trocar o endereço sem mexer no código: `TTB_AUTH_URL` (só a base ou o URL inteiro do portal; o
+  `state` e o `redirect_uri` são sempre os do pedido).
 - Troca do código: `POST /open_api/v1.3/tt_user/oauth2/token/` com `client_id`, `client_secret`, `grant_type`,
   `auth_code`, `redirect_uri`; renovação em `/tt_user/oauth2/refresh_token/`. O código aceita o token dentro de
   `data` ou no topo da resposta e usa `open_id` como `business_id`.

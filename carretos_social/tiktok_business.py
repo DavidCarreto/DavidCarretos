@@ -24,7 +24,9 @@ from urllib.parse import urlencode
 from . import http as _http
 
 API = "https://business-api.tiktok.com/open_api/v1.3"
-AUTH = "https://business-api.tiktok.com/portal/auth"     # ⚙ TTB_AUTH_URL substitui-o (o portal mostra o URL exato)
+AUTH = "https://www.tiktok.com/v2/auth/authorize"       # autorização das contas (account holder); ⚙ TTB_AUTH_URL troca-a
+SCOPES = ("user.info.basic,user.info.username,user.info.stats,user.info.profile,user.account.type,user.insights,"
+          "comment.list,comment.list.manage,video.list,video.insights")   # os que o portal da app mostra
 TOKEN = f"{API}/tt_user/oauth2/token/"
 REFRESH = f"{API}/tt_user/oauth2/refresh_token/"
 ALLOWED = ("tt_carretosgroup", "tt_carretoclips")        # só as contas da empresa/marca; nunca a pessoal
@@ -102,9 +104,18 @@ def _post(acc, path: str, payload: dict) -> dict:
 
 # ------------------------------------------------------------------ autorização (OAuth das contas TikTok)
 def login_url(redirect_uri: str, state: str) -> str:
+    """Endereço de autorização da conta TikTok (www.tiktok.com/v2/auth/authorize: client_key = TTB_APP_ID, os scopes
+    da app, response_type=code). O regresso traz «code», que se troca em /tt_user/oauth2/token/.
+    ⚙ TTB_AUTH_URL (opcional) troca o endereço: pode ser só a base ou o URL inteiro copiado do portal; os parâmetros
+    que trouxer ficam (ex.: outros scopes), mas o state e o redirect_uri são sempre os deste pedido."""
+    from urllib.parse import parse_qsl, urlsplit, urlunsplit
     base = os.environ.get("TTB_AUTH_URL", "").strip() or AUTH
-    q = urlencode({"app_id": os.environ["TTB_APP_ID"], "state": state, "redirect_uri": redirect_uri})
-    return base + ("&" if "?" in base else "?") + q
+    parts = urlsplit(base)
+    q = {"client_key": os.environ["TTB_APP_ID"], "scope": SCOPES, "response_type": "code"}
+    q.update(dict(parse_qsl(parts.query, keep_blank_values=True)))
+    q.pop("app_id", None)                                 # endereço antigo (portal/auth) usava app_id
+    q.update({"state": state, "redirect_uri": redirect_uri})
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(q, safe=",.:/"), ""))
 
 
 def _token(url: str, data: dict) -> dict:

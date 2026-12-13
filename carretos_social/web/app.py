@@ -3797,6 +3797,7 @@ CONFIG_FIELDS = [  # (variável, rótulo, secreta)
     ("TIKTOK_SEM_METRICAS", "TikTok · ligar só com rascunhos, sem as autorizações novas (métricas e @) — sim enquanto a TikTok não as aprovar", False),
     ("TTB_APP_ID", "TikTok for Business · App ID (app dos comentários, separada da dos rascunhos)", False),
     ("TTB_APP_SECRET", "TikTok for Business · App Secret", True),
+    ("TTB_AUTH_URL", "TikTok for Business · endereço de autorização das contas (opcional; vazio = www.tiktok.com/v2/auth/authorize com os scopes da app)", False),
     ("POUCOS_CANAIS_TEXTO", "Poucos canais · texto da 1.ª mensagem privada ({link} = link do WhatsApp da conta e canal; vazio = texto aprovado)", False),
     *[(f"WA_LINK_{a.upper()}", "Poucos canais · link curto do WhatsApp · " + {"carretosgroup": "Carretos Group", "auron": "AURON",
        "carretoclips": "Carreto Clips"}[a.split("_", 1)[1]] + f" ({ {'fb': 'Facebook', 'ig': 'Instagram', 'tt': 'TikTok', 'yt': 'YouTube'}[a[:2]] })", False)
