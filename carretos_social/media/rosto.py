@@ -22,6 +22,37 @@ from pathlib import Path
 from . import fal
 
 PERSONAL = ("ig_davidcarreto", "fb_davidcarreto", "tt_davidcarreto", "li_davidcarreto", "fb_davidpagina")
+
+
+def _is_elevenlabs(name: str) -> bool:
+    from .voice import brand, extra_voices
+    cfg = {**brand().get("narrators", {}), **extra_voices()}.get(name or "") or {}
+    return cfg.get("engine") == "elevenlabs"
+
+
+def david_voice() -> str:
+    """A voz ElevenLabs do David: a escolhida nas contas pessoais dele em Contas (senão «david_elevenlabs»)."""
+    from ..config import accounts
+    accs = accounts()
+    for aid in PERSONAL:
+        if aid in accs and _is_elevenlabs(accs[aid].narrator):
+            return accs[aid].narrator
+    return "david_elevenlabs"
+
+
+def team_default_voice(acc) -> bool:
+    """Conta da equipa (Carretos Group / AURON) sem voz ElevenLabs definida: usa-se a do David por defeito
+    (decisão do David: a equipa pode usar a voz e o rosto dele). Contas pessoais nunca mudam."""
+    from ..equipa import TEAM_GROUPS
+    return acc.id not in PERSONAL and acc.group in TEAM_GROUPS and not _is_elevenlabs(acc.narrator)
+
+
+def face_account(acc):
+    """A conta com a voz que o vídeo com o rosto vai usar (a do David por defeito nas contas da equipa sem voz)."""
+    if team_default_voice(acc):
+        from dataclasses import replace
+        return replace(acc, narrator=david_voice())
+    return acc
 TRIGGER = "carretodavid"
 MIN_PHOTOS, MAX_PHOTOS = 15, 25
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
@@ -273,6 +304,8 @@ def generate(scenes: list[str], out_dir: Path, *, width: int = 1080, height: int
              ref: str = "", session=None, download=None, framing: str | None = None,
              scale: float | None = None) -> tuple[list[Path], list[str], float]:
     """Gera uma imagem por cena com o rosto do David. Devolve (ficheiros, URLs do fal.ai, custo)."""
+    from ..progress import stage
+    stage("rosto")
     st = state()
     if not st.get("lora_url"):
         raise RostoError("O rosto ainda não está treinado: abre «🧑 O meu rosto», carrega as fotos e treina.")

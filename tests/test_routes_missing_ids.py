@@ -12,7 +12,7 @@ VAL = {"pid": "999999", "mid": "999999", "iid": "999999", "uid": "999999", "acc_
        "vid": "voz_inexistente", "stamp": "20990101_000000", "name": "nao_existe.jpg", "theme": "tema_inexistente",
        "grupo": "grupo_inexistente", "key": "aviso_inexistente", "pasta": "fotos", "nome": "nao_existe.jpg",
        "qual": "10", "sid": "seg_inexistente", "tid": "faixa_inexistente",
-       "lote_id": "999999", "n": "0"}
+       "lote_id": "999999", "n": "0", "jid": "999999"}
 
 
 @pytest.fixture

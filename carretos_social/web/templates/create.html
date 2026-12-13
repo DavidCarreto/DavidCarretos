@@ -1,14 +1,33 @@
-{% extends "base.html" %}{% block body %}
-<h1>Criar conteúdo</h1>{% if erro %}<div class="card alert">✕ {{ erro }}</div>{% endif %}{% if not contas %}<p class="muted">Ainda não tens contas onde possas criar. Pede ao administrador.</p>{% endif %}
-<form method="post" enctype="multipart/form-data" class="card" id="f">
+{% extends "base.html" %}{% block title %}Criar com IA · Carretos Studio{% endblock %}{% block body %}
+<h1>Criar com IA</h1>
+<div class="ci-tabs" role="tablist"><button type="button" data-tab="criar" class="on">Criar</button><button type="button" data-tab="agente">Agente</button></div>
+<div class="ci-grid" id="ci" data-tab="criar">
+<div class="ci-form">
+ <div id="progresso" class="pg-list"></div>
+ {% if erro %}<div class="card alert">✕ {{ erro }}</div>{% endif %}{% if msg %}<div class="card">{{ msg }}</div>{% endif %}
+ {% if not contas %}<p class="muted">Ainda não tens contas onde possas criar. Pede ao administrador.</p>{% endif %}
+ <form method="post" action="/criar" enctype="multipart/form-data" class="card" id="f">
+ {% if custo %}<div class="card" id="custo" style="border-color:var(--primary-solid);margin-bottom:12px">
+  <b>Custo estimado: {{ '%.2f'|format(custo.usd) }} USD</b> <span class="muted">({{ custo.desc }})</span><br>
+  <span class="muted" style="font-size:13px">Gasto do fal.ai este mês: {{ '%.2f'|format(custo.spent) }} de {{ '%.2f'|format(custo.cap) }} USD. Só entra na fila depois de confirmar.</span>
+  <input type="hidden" name="confirmado" value="1">
+  <p style="margin:10px 0 0;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary">Sim, criar ({{ '%.2f'|format(custo.usd) }} USD)</button><a class="btn" href="/criar">Cancelar</a></p>
+ </div>{% endif %}
  <div class="tabsel">
   <label><input type="radio" name="tipo" value="zero" {{ 'checked' if form.tipo == 'zero' }}><span>✦ Vídeo do zero</span></label>
-  <label><input type="radio" name="tipo" value="editar" {{ 'checked' if form.tipo == 'editar' }}><span>✂ Editar vídeo meu</span></label>
-  <label><input type="radio" name="tipo" value="montagem" {{ 'checked' if form.tipo == 'montagem' }}><span>⧉ Juntar vídeos (cortes)</span></label>
-  <label><input type="radio" name="tipo" value="mista" {{ 'checked' if form.tipo == 'mista' }}><span>🎞 Vídeos + fotos</span></label>
+  {% if rosto_ok %}<label><input type="radio" name="tipo" value="rosto" {{ 'checked' if form.tipo == 'rosto' }}><span>🧑 Com o meu rosto</span></label>{% endif %}
   <label><input type="radio" name="tipo" value="imagem" {{ 'checked' if form.tipo == 'imagem' }}><span>▢ Imagem com frase</span></label>
   <label><input type="radio" name="tipo" value="carrossel" {{ 'checked' if form.tipo == 'carrossel' }}><span>❐ Carrossel de frases</span></label>
   <label><input type="radio" name="tipo" value="texto" {{ 'checked' if form.tipo == 'texto' }}><span>✏️ Só texto</span></label>
+ </div>
+ <div id="rosto-box" style="display:none;margin-bottom:8px">
+  <label>Formato</label>
+  <div class="tabsel" style="margin-bottom:6px">{% for v, n in [('video','🎬 Vídeo'),('imagem','▢ Imagem'),('carrossel','❐ Carrossel')] %}
+   <label><input type="radio" name="formato" value="{{ v }}" {{ 'checked' if (form.formato or 'video') == v }}><span>{{ n }}</span></label>{% endfor %}</div>
+  <p class="muted" style="font-size:12px;margin:2px 0 6px">Gerado no fal.ai com o teu rosto (e, no vídeo, a tua voz da ElevenLabs). Mostro o custo antes; só entra na fila depois de confirmares. Uma conta de cada vez; por omissão só nas contas pessoais.</p>
+  <label id="lfrase" style="display:none">Frase exata (opcional; vazio = a IA escreve o guião a partir do tema)<input name="frase" value="{{ form.frase or '' }}" maxlength="400"></label>
+  <label id="lslides" style="display:none">Slides (5 a 7)<input type="number" name="slides" value="{{ form.slides or 6 }}" min="5" max="7"></label>
+  <label style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" name="outra_conta" value="sim" {{ 'checked' if form.outra_conta == 'sim' }} style="width:auto"> noutra conta (não pessoal), a meu pedido</label>
  </div>
  <label>Contas <span class="muted" style="font-size:12px">(pode escolher várias: o conteúdo é feito uma vez por marca e cada rede fica com a sua publicação, legenda e hora)</span></label>
  {% set sel = form.contas or ([form.conta] if form.conta else []) %}
@@ -18,45 +37,70 @@
   {% for a in cs %}<label style="display:inline-block;margin:3px 12px 3px 0;font-size:14px"><input type="checkbox" name="contas" value="{{ a.id }}" {{ 'checked' if a.id in sel }} style="width:auto"> {{ net_name(a.label, a.platform) }}</label>{% endfor %}
  </div>{% endfor %}</div>
  <label id="lt">Tema ou mensagem</label><textarea name="tema" rows="3" placeholder="Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala" data-mic>{{ form.tema or '' }}</textarea>
- <div id="up" style="display:none"><label id="lup">Vídeo(s) ou fotos</label><input type="file" name="ficheiros" accept="video/*,image/*" multiple>
-  <p class="muted" style="font-size:12px;margin:4px 0">Ficam guardados no servidor em <code>data/uploads/&lt;data_hora&gt;/</code> (os originais nunca são alterados nem apagados). Vídeos do telemóvel (HEVC, 120 fps, sem som) são convertidos automaticamente. <span id="mista-info">Edição com cortes na batida (2 a 12 peças): de cada vídeo ficam só os melhores trechos (movimento e nitidez), cada corte com 2 ou 4 batidas de uma música «Impacto», a começar no momento forte; fotos 2 batidas com zoom suave. Primeiro vê o plano de cortes (em Tarefas) e só depois cria o vídeo.</span></p>
-  <div id="som-box" style="margin:6px 0"><label>Som da montagem</label>
-   <label style="display:inline-block;margin-right:14px;font-size:14px"><input type="radio" name="som" value="musica" {{ 'checked' if (form.som or 'musica') == 'musica' }} style="width:auto"> Só música (recomendado)</label>
-   <label style="display:inline-block;font-size:14px"><input type="radio" name="som" value="voz" {{ 'checked' if form.som == 'voz' }} style="width:auto"> Música + voz original</label>
-   <p class="muted" style="font-size:12px;margin:2px 0">Com voz: no máximo 2 cortes de 3–4 s, cada um com uma frase completa, e a música baixa nesses cortes. Música da categoria «Impacto» (<a href="/musica">🎵 biblioteca</a>).</p></div>
-  {% if carregados %}<details style="margin:6px 0"{{ ' open' if form.existentes }}><summary>Ou escolher ficheiros já carregados ({{ carregados|length }})</summary>
+ <div id="up" style="display:none"><label id="lup">Fotografia(s) — opcional</label><input type="file" name="ficheiros" accept="image/*" multiple>
+  {% if carregados %}<details style="margin:6px 0"{{ ' open' if form.existentes }}><summary>Ou escolher fotografias já carregadas ({{ carregados|length }})</summary>
    <div id="exist" style="max-height:260px;overflow:auto;margin-top:6px">{% for u in carregados %}
-    <label style="display:block;font-size:13px;margin:2px 0"><input type="checkbox" name="existentes" value="{{ u.ficheiro }}" {{ 'checked' if u.ficheiro in (form.existentes or []) }} style="width:auto"> {{ '🖼' if u.tipo == 'foto' else '🎬' }} {{ u.ficheiro }} <span class="muted">· {{ u.mb }} MB</span> <span class="ord muted"></span></label>{% endfor %}</div>
-   <p class="muted" style="font-size:12px">A ordem da montagem é a ordem em que marca as caixas (os ficheiros enviados agora entram no fim).</p>
+    <label style="display:block;font-size:13px;margin:2px 0;overflow-wrap:anywhere"><input type="checkbox" name="existentes" value="{{ u.ficheiro }}" {{ 'checked' if u.ficheiro in (form.existentes or []) }} style="width:auto"> 🖼 {{ u.ficheiro }} <span class="muted">· {{ u.mb }} MB</span> <span class="ord muted"></span></label>{% endfor %}</div>
    <input type="hidden" name="ordem" id="ordem" value="">
   </details>{% endif %}</div>
- <div class="row"><div style="flex:1"><label>Duração (s)</label><input type="number" name="segundos" value="{{ form.segundos or 35 }}" min="10" max="90"></div>
- <div style="flex:2"><label>A partir do dia (opcional)</label><input type="date" id="dia"></div></div>
+ <div class="row"><div style="flex:1;min-width:0" id="dur"><label>Duração (s)</label><input type="number" name="segundos" value="{{ form.segundos or 35 }}" min="10" max="90"></div>
+ <div style="flex:2;min-width:0" id="diabox"><label>A partir do dia (opcional)</label><input type="date" id="dia"></div></div>
  <div id="horas" class="kb-form" style="display:none;margin-top:8px"><b>Hora de cada rede</b>
   <span class="muted" style="font-size:12px">· sugerida pela melhor hora de cada conta (pode mudar; apague para ficar em rascunho sem data)</span><div id="horas-list"></div></div>
- <p><button class="btn gold" style="width:100%">Criar</button></p>
- <p class="muted" style="font-size:13px">A criação corre em segundo plano (alguns minutos). Depois aparece em "Aprovar".</p>
-</form>
+ {% if not custo %}<p><button class="btn gold" style="width:100%" id="go">Criar</button></p>{% endif %}
+ <p class="muted" style="font-size:13px">A criação corre em segundo plano: o cartão em cima mostra as etapas e o tempo que falta. Depois aparece em «Para aprovar». Também podes pedir ao agente.</p>
+ </form>
+</div>
+<div class="ci-agent" id="agente">
+ <div class="ag-box" id="agbox">
+  <div class="ag-head"><span>✦ Agente</span><span class="muted" style="font-weight:400;font-size:12px">cria, planeia e analisa · nunca aprova sozinho</span></div>
+  <div class="ag-msgs">{% if not msgs %}<div class="msg assistant">Olá {{ me.name.split()[0] }}! Diz-me o que queres criar (ex.: «um vídeo de 30 s sobre disciplina para o Instagram»), ou peço-te para planear a semana ou analisar uma conta.</div>{% endif %}
+  {% for m in msgs %}<div class="msg {{ m.role }}" data-md>{{ m.content }}</div>{% endfor %}</div>
+  <form class="ag-form"><textarea name="mensagem" placeholder="Escreve ou fala…" required data-mic data-mic-inline></textarea><button class="btn gold" aria-label="Enviar">➤</button></form>
+ </div>
+</div>
+</div>
+<script src="/static/progresso.js?v={{ asset_v }}"></script><script src="/static/agente.js?v={{ asset_v }}"></script>
 <script>
-const f=document.getElementById('f');function upd(){const t=f.tipo.value;document.getElementById('up').style.display=(t=='editar'||t=='montagem'||t=='mista'||t=='imagem'||t=='carrossel')?'block':'none';document.getElementById('lup').textContent=(t=='imagem'||t=='carrossel')?'Fotografia(s) — opcional (no Instagram pessoal @davidcarretos a imagem é a foto em «Escuro premium», sem texto; a frase vai na legenda)':'Vídeo(s) ou fotos';document.getElementById('mista-info').style.display=(t=='mista'||t=='montagem')?'':'none';document.getElementById('som-box').style.display=(t=='mista'||t=='montagem')?'':'none';
-document.getElementById('lt').textContent=t=='imagem'?'Frase':t=='texto'?'Texto da publicação (LinkedIn ou Facebook; links e #hashtags incluídos)':t=='carrossel'?'Frases (2 a 10, uma por linha: cada linha dá uma imagem)':t=='zero'?'Tema ou mensagem':'Objetivo (opcional)';
-const ta=f.tema;ta.rows=(t=='carrossel'||t=='texto')?7:3;ta.placeholder=t=='carrossel'?'Uma frase por linha. Ex.:\nA consistência vence o talento.\nNão vendemos peças. Vendemos confiança.':'Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala';
-document.querySelector('input[name=segundos]').closest('div').style.display=(t=='imagem'||t=='carrossel'||t=='texto')?'none':'';}
-f.querySelectorAll('input[name=tipo]').forEach(r=>r.onchange=upd);upd();
+const grid=document.getElementById('ci'),tabs=document.querySelectorAll('.ci-tabs button');
+const agbox=document.getElementById('agbox');
+// telemóvel: a caixa do agente acaba acima da barra de baixo (caixa de escrever sempre inteira e visível)
+function fit(){if(innerWidth>=900||grid.dataset.tab!=='agente'){agbox.style.height=agbox.style.minHeight='';return;}
+ const nav=document.querySelector('nav.tabs'),bottom=nav?nav.getBoundingClientRect().top:innerHeight;
+ agbox.style.minHeight='0';agbox.style.height=Math.max(220,Math.floor(bottom-(agbox.getBoundingClientRect().top+scrollY)-10))+'px';}
+addEventListener('resize',fit);
+let ag;function tab(t){grid.dataset.tab=t;tabs.forEach(b=>b.classList.toggle('on',b.dataset.tab===t));if(t==='agente'){scrollTo(0,0);fit();if(ag)ag.scroll();}else fit();}
+tabs.forEach(b=>b.onclick=()=>{tab(b.dataset.tab);history.replaceState(null,'',b.dataset.tab==='agente'?'#agente':'#criar');});
+const pg=Progresso.init(document.getElementById('progresso'),'criar');
+ag=Agente.init(document.getElementById('agbox'),{url:'/assistente',onReply:()=>{pg.refresh();}});
+if(location.hash==='#agente')tab('agente');
+const f=document.getElementById('f');
+function upd(){const t=f.tipo.value,ros=t=='rosto',fmt=(f.formato&&f.formato.value)||'video';
+ document.getElementById('up').style.display=(t=='imagem'||t=='carrossel')?'block':'none';
+ document.getElementById('rosto-box').style.display=ros?'':'none';
+ document.getElementById('lfrase').style.display=ros&&fmt=='video'?'':'none';
+ document.getElementById('lslides').style.display=ros&&fmt=='carrossel'?'':'none';
+ document.getElementById('lt').textContent=t=='imagem'?'Frase':t=='texto'?'Texto da publicação (LinkedIn ou Facebook; links e #hashtags incluídos)':t=='carrossel'?'Frases (2 a 10, uma por linha: cada linha dá uma imagem)':ros?'Tema ou cenário (ex.: eu na oficina a falar de disciplina)':'Tema ou mensagem';
+ const ta=f.tema;ta.rows=(t=='carrossel'||t=='texto')?7:3;ta.placeholder=t=='carrossel'?'Uma frase por linha. Ex.:\nA consistência vence o talento.\nNão vendemos peças. Vendemos confiança.':'Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala';
+ document.getElementById('dur').style.display=(t=='imagem'||t=='carrossel'||t=='texto'||(ros&&fmt!='video'))?'none':'';
+ document.getElementById('diabox').style.display=ros?'none':'';if(ros)document.getElementById('horas').style.display='none';else horas();}
+f.querySelectorAll('input[name=tipo],input[name=formato]').forEach(r=>r.onchange=upd);
 const ordem=[];f.querySelectorAll('input[name=existentes]').forEach(c=>{if(c.checked)ordem.push(c.value);c.onchange=()=>{const i=ordem.indexOf(c.value);if(c.checked&&i<0)ordem.push(c.value);if(!c.checked&&i>=0)ordem.splice(i,1);
  f.querySelectorAll('input[name=existentes]').forEach(x=>{const n=ordem.indexOf(x.value);x.parentElement.querySelector('.ord').textContent=n>=0?'#'+(n+1):'';});document.getElementById('ordem').value=ordem.join('\n');};});
 const names={};f.querySelectorAll('input[name=contas]').forEach(c=>names[c.value]=c.parentElement.textContent.trim());
 async function horas(){
+  if(f.tipo.value=='rosto')return;
   const sel=[...f.querySelectorAll('input[name=contas]:checked')].map(c=>c.value);
   const box=document.getElementById('horas'), list=document.getElementById('horas-list');
   if(!sel.length){box.style.display='none';list.innerHTML='';return;}
   const keep={};list.querySelectorAll('input').forEach(i=>keep[i.name]=i.dataset.manual?i.value:'');
   let sug={};try{sug=await (await fetch('/criar/horas?contas='+sel.join(',')+'&dia='+document.getElementById('dia').value)).json();}catch(e){}
-  list.innerHTML=sel.map(a=>`<div class="row" style="align-items:center;margin-top:4px"><span style="flex:2;font-size:14px">${names[a]}</span>
-    <input style="flex:1" type="datetime-local" name="quando_${a}" value="${keep['quando_'+a]||sug[a]||''}"></div>`).join('');
+  list.innerHTML=sel.map(a=>`<div class="row" style="align-items:center;margin-top:4px;flex-wrap:wrap"><span style="flex:2 1 160px;font-size:14px;min-width:0">${names[a]}</span>
+    <input style="flex:1 1 180px;min-width:0" type="datetime-local" name="quando_${a}" value="${keep['quando_'+a]||sug[a]||''}"></div>`).join('');
   list.querySelectorAll('input').forEach(i=>i.onchange=()=>i.dataset.manual='1');box.style.display='block';
 }
 f.querySelectorAll('input[name=contas]').forEach(c=>c.onchange=horas);
 f.querySelectorAll('input.allg').forEach(g=>g.onchange=()=>{g.closest('[data-grupo]').querySelectorAll('input[name=contas]').forEach(c=>c.checked=g.checked);horas();});
-document.getElementById('dia').onchange=horas;horas();
+document.getElementById('dia').onchange=horas;upd();
+f.addEventListener('submit',()=>{const b=f.querySelector('button.gold,button.primary');if(b){b.disabled=true;b.textContent='A enviar…';}});
 </script><script src="/static/mic.js?v={{ asset_v }}"></script>{% endblock %}

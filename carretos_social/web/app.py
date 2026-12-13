@@ -3030,14 +3030,28 @@ def editor_logo(request: Request, conta: str = ""):
     return FileResponse(str(logo))
 
 
+CREATE_TYPES = ("zero", "rosto", "imagem", "carrossel", "texto")   # «Criar com IA» (Fase 3): sem os tipos de edição
+
+
 @app.get("/criar", response_class=HTMLResponse)
-def create_page(request: Request, erro: str = "", form: dict | None = None):
+def create_page(request: Request, erro: str = "", form: dict | None = None, custo: dict | None = None,
+                msg: str = ""):
+    """«Criar com IA»: formulário à esquerda e o agente à direita (no telemóvel, separadores Criar | Agente).
+    Os tipos de edição (Editar vídeo meu, Juntar vídeos, Vídeos + fotos) saíram do ecrã; o código e as rotas ficam."""
+    from .assistant import history
+    from ..media import rosto
     me = request.state.user
     contas = [accounts()[a] for a in me.creatable_accounts]
     contas_grupos = [(g, [a for a in contas if a.group == g["id"]]) for g in groups()]
     from ..media.montage_mixed import uploads_list
-    return _render(request, "create.html", {"page": "create", "contas": contas, "erro": erro,
-                                            "form": form or {"tipo": "zero"}, "carregados": uploads_list()[:200],
+    form = form or {"tipo": "zero"}
+    if form.get("tipo") not in CREATE_TYPES:
+        form["tipo"] = "zero"
+    fotos = uploads_list("image")[:200]          # fotografias já carregadas (imagem e carrossel; opcional)
+    return _render(request, "create.html", {"page": "create", "contas": contas, "erro": erro, "msg": msg,
+                                            "carregados": fotos,
+                                            "form": form, "custo": custo, "msgs": history(me),
+                                            "rosto_pessoais": sorted(rosto.PERSONAL), "rosto_ok": me.is_admin,
                                             "contas_grupos": [(g, cs) for g, cs in contas_grupos if cs]})
 
 
@@ -3111,6 +3125,8 @@ async def create(request: Request):
     # Campo enviado vazio = o utilizador apagou a hora → rascunho SEM data (05/12/2026). Só se sugere a melhor hora
     # quando o campo nem veio no formulário (ex.: página sem JavaScript).
     when.update({c: v for c, v in multi.suggest([c for c in contas if f"quando_{c}" not in form]).items()})
+    if tipo == "rosto":
+        return _create_face(request, me, form, contas, keep)
     if tipo == "texto":
         from ..db import add_post
         from ..media.formats import kinds_for
@@ -3170,7 +3186,37 @@ async def create(request: Request):
             jobs.enqueue("multi", ["--accounts", ",".join(grupo), "--when",
                                    _json.dumps({c: when[c] for c in grupo}), "--", kind, *args],
                          f"{label} · {len(grupo)} conta(s): {names}", user_id=me.id)
-    return RedirectResponse("/tarefas", 303)
+    if tipo in ("editar", "montagem", "mista"):          # planos de cortes: vêem-se em Tarefas
+        return RedirectResponse("/tarefas", 303)
+    return RedirectResponse("/criar#progresso", 303)
+
+
+def _create_face(request: Request, me, form, contas: list[str], keep: dict):
+    """«Com o meu rosto» (fal.ai, pago): 1.º envio mostra o custo; só com «Confirmar» entra na fila."""
+    from .assistant import RostoRecusa, rosto_quote
+    if not me.is_admin:
+        return _forbidden("Criar com o rosto do David é só para o administrador.")
+    formato = str(form.get("formato") or "video")
+    keep.update(formato=formato, outra_conta=str(form.get("outra_conta") or ""),
+                slides=str(form.get("slides") or "6"), frase=str(form.get("frase") or ""))
+    if len(contas) != 1:
+        return create_page(request, "Com o meu rosto: escolha uma só conta (cada criação tem o seu custo).", keep)
+    tema = str(form.get("tema") or "").strip()
+    if not tema and not keep["frase"]:
+        return create_page(request, "Escreva o tema (ou a frase que diz para a câmara).", keep)
+    try:
+        slides = max(5, min(7, int(form.get("slides") or 6)))
+    except ValueError:
+        slides = 6
+    try:
+        q = rosto_quote(contas[0], formato, tema, keep["segundos"], slides, "", keep["frase"],
+                        keep["outra_conta"] == "sim")
+    except RostoRecusa as exc:
+        return create_page(request, str(exc), keep)
+    if form.get("confirmado") != "1":
+        return create_page(request, "", keep, custo=q)
+    jobs.enqueue("rosto-criar", q["args"], q["label"], user_id=me.id)
+    return RedirectResponse("/criar#progresso", 303)
 
 
 MAX_AUDIO_BYTES = 25 * 1024 * 1024  # ~3 minutos de voz chegam e sobram
@@ -3376,13 +3422,10 @@ def music_generate(request: Request):
     return RedirectResponse("/tarefas", 303)
 
 
-@app.get("/assistente", response_class=HTMLResponse)
+@app.get("/assistente")
 def chat_page(request: Request):
-    me = request.state.user
-    with connect() as conn:
-        msgs = [dict(r) for r in conn.execute("SELECT * FROM chat WHERE user_id=? ORDER BY id DESC LIMIT 40",
-                                              (me.id,))][::-1]
-    return _render(request, "chat.html", {"msgs": msgs, "page": "chat"})
+    """O «Assistente» passou para dentro de «Criar com IA» (Fase 3): mesma conversa, mesmo histórico."""
+    return RedirectResponse("/criar#agente", 303)
 
 
 @app.post("/assistente")
@@ -4188,3 +4231,4 @@ def _leader_duties() -> None:
 
 from . import equipa_routes as _equipa_routes  # noqa: E402,F401  (espaço da equipa: /publicar, /semana, /resultados)
 from . import definicoes as _definicoes  # noqa: E402,F401  (Fase 2: /definicoes, só o dono)
+from . import agente_routes as _agente_routes  # noqa: E402,F401  (Fase 3/4: cartões de progresso e agente do Publicar)

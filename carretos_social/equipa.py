@@ -108,6 +108,34 @@ def new_lote(conn, user_id: int, files: list[str], brief: str = "") -> int:
     return cur.lastrowid
 
 
+def fill_accounts(conn, lote: dict, mine: list[str]) -> None:
+    """Contas do lote (todas marcadas, com a hora sugerida); as redes que não aceitam este tipo ficam de fora."""
+    from .config import accounts
+    ok = [a for a in mine if platform_ok(accounts()[a].platform, lote["tipo"])]
+    sug = suggest_times(conn, ok)
+    for a in mine:
+        if a in ok:
+            lote["contas"][a] = {"marcada": True, "legenda": "", "quando": "",
+                                 "sugerida": sug.get(a, {}).get("quando", ""),
+                                 "porque": sug.get(a, {}).get("porque", "")}
+        else:
+            lote["contas"][a] = {"marcada": False, "indisponivel": "esta rede só aceita vídeo"
+                                 if accounts()[a].platform == "youtube" else "esta rede não aceita este tipo"}
+
+
+def lote_from_files(conn, user, files: list[str], brief: str, covers_dir) -> int:
+    """Conteúdo novo no «Publicar» de quem pediu (ex.: criado pelo agente com o rosto do David). Fica no bloco 1,
+    com as contas e as horas sugeridas; publicar continua a ser um clique de uma pessoa."""
+    lid = new_lote(conn, user.id, files, brief)
+    lote = get_lote(conn, lid)
+    if lote["tipo"] == "video":
+        lote["capas"] = cover_candidates(lote["ficheiros"][0], covers_dir)
+        lote["capa"] = lote["capas"][0] if lote["capas"] else ""
+    fill_accounts(conn, lote, accounts_for(user))
+    save_lote(conn, lote)
+    return lid
+
+
 def get_lote(conn, lote_id: int) -> dict | None:
     r = conn.execute("SELECT * FROM lotes WHERE id=?", (lote_id,)).fetchone()
     if not r:

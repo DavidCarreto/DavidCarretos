@@ -117,6 +117,8 @@ def clip(image_url: str, prompt: str, seconds: float, out: Path, *, session=None
          ref: str = "", negative: str = NEGATIVE) -> tuple[Path, float, str]:
     """Clipe image-to-video sem áudio. Devolve (ficheiro, custo, modelo)."""
     rosto.check_request(prompt)
+    from ..progress import stage
+    stage("rosto")
     model = video_model()
     secs = clip_seconds(model, seconds)
     est = clip_cost(model, secs)
@@ -387,6 +389,8 @@ def _split_phrase(text: str, moves: list[str]) -> list[str]:
 def run_lipsync(key_or_model: str, source_url: str, audio_url: str, session=None) -> tuple[dict, str]:
     """Chama um modelo de lip-sync (imagem+áudio ou vídeo+áudio) com as instruções de boca natural. Se o modelo
     recusar um parâmetro opcional (422), repete só com os obrigatórios; se não existir (404), usa o de reserva."""
+    from ..progress import stage
+    stage("rosto")
     if re.search(r"\.(jpe?g|png|webp)(\?|$)", source_url or "", re.I) and (
             "sync-lipsync" in key_or_model or (LIPSYNC_MODELS.get(key_or_model) or {}).get("input") == "video"):
         raise VideoGenError("Este modelo de lip-sync só recebe vídeo real (com uma imagem parada a boca não mexe).")
@@ -535,6 +539,8 @@ def _subtitle(text: str, start: float, speech: float) -> dict:
 
 
 def _join(parts: list[Path], tmp: Path, final: Path, subs: list[dict], render_fn, EditOptions) -> None:
+    from ..progress import stage
+    stage("montagem")
     lst = tmp / "lista.txt"
     lst.write_text("".join(f"file '{x.as_posix()}'\n" for x in parts))
     joined = tmp / "juntos.mp4"

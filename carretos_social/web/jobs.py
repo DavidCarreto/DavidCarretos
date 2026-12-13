@@ -38,7 +38,8 @@ def _run(job) -> None:
         envfile.refresh_if_changed(ROOT)
     except Exception:  # noqa: BLE001
         pass
-    env = {**os.environ, "CARRETOS_USER_ID": str(job["created_by"] or "")}
+    env = {**os.environ, "CARRETOS_USER_ID": str(job["created_by"] or ""), "CARRETOS_JOB_ID": str(job["id"]),
+           "CARRETOS_JOB_KIND": job["kind"], "CARRETOS_JOB_ARGS": job["args"]}   # etapas do cartão (progress.py)
     proc = subprocess.run([sys.executable, "-m", "carretos_social", job["kind"], *args],
                           capture_output=True, text=True, env=env)
     log = (proc.stdout + "\n" + "\n".join(l for l in proc.stderr.splitlines()
@@ -47,9 +48,10 @@ def _run(job) -> None:
     from ..errors import reason_from_log
     reason = reason_from_log(proc.stdout, proc.stderr, proc.returncode)
     with connect() as conn:
-        conn.execute("UPDATE jobs SET status=?, log=?, post_id=?, finished_at=?, reason=? WHERE id=?",
+        conn.execute("UPDATE jobs SET status=?, log=?, post_id=?, finished_at=?, reason=?, "
+                     "stage=CASE WHEN ?=0 THEN 'pronto' ELSE stage END WHERE id=?",
                      ("done" if proc.returncode == 0 else "failed", log, int(post[-1]) if post else None,
-                      datetime.now().isoformat(timespec="seconds"), reason, job["id"]))
+                      datetime.now().isoformat(timespec="seconds"), reason, proc.returncode, job["id"]))
 
 
 def _worker() -> None:
@@ -61,8 +63,8 @@ def _worker() -> None:
                 _run(job)
             except Exception as exc:  # noqa: BLE001
                 with connect() as conn:
-                    conn.execute("UPDATE jobs SET status='failed', log=?, reason=? WHERE id=?",
-                                 (str(exc), f"Erro interno a correr a tarefa: {str(exc)[:150]}", job["id"]))
+                    conn.execute("UPDATE jobs SET status='failed', log=?, reason=?, finished_at=? WHERE id=?",
+                                 (str(exc), f"Erro interno a correr a tarefa: {str(exc)[:150]}", now(), job["id"]))
         else:
             time.sleep(2)
 

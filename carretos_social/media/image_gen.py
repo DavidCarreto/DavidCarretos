@@ -227,6 +227,8 @@ def quote_card(text: str, out: str | Path, author: str | None = None, size=(1080
 # ------------------------------------------------------------------ fotografia com título
 def photo_post(photo: str | Path | None, title: str, out: str | Path, size=(1080, 1350),
                tag: str = "") -> Path:
+    from ..progress import stage
+    stage("montagem")
     if _dark():                           # «Escuro premium»: fotografia tratada, 4:5, sem título nem etiqueta
         from .. import style
         return style.photo(photo, out, size)
@@ -255,6 +257,8 @@ def carousel(slides: list[str], out_dir: str | Path, size=(1080, 1350), cover_ph
              cta: str | None = None, handle: str = "", photos: list | None = None) -> list[Path]:
     """slides[0] = título de capa; restantes = conteúdo; acrescenta slide final com CTA.
     No estilo «Escuro premium»: um slide por fotografia (photos), tratadas e sem texto; os textos vão na legenda."""
+    from ..progress import stage
+    stage("montagem")
     if _dark():
         from .. import style
         pics = [p for p in ([cover_photo] if cover_photo else []) + list(photos or []) if p]

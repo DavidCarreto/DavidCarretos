@@ -266,8 +266,8 @@ def test_criar_and_assistant_default_music_only(client, monkeypatch, jantar):  #
         _clip(jantar / n, 3, 3000)
     got = []
     monkeypatch.setattr(app_mod.jobs, "enqueue", lambda kind, args, label, **k: got.append((kind, args)) or 1)
-    page = client.get("/criar").text
-    assert "Só música (recomendado)" in page and "Música + voz original" in page
+    page = client.get("/criar").text            # Fase 3: a montagem saiu do ecrã «Criar com IA» (a rota fica)
+    assert "Só música (recomendado)" not in page and 'value="montagem"' not in page
     client.post("/criar", data={"tipo": "montagem", "contas": "ig_davidcarreto", "segundos": "25",
                                 "quando_ig_davidcarreto": "",
                                 "existentes": ["20261204_jantar/a.mp4", "20261204_jantar/b.mp4"]})

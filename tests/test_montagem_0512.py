@@ -185,7 +185,8 @@ def test_criar_accepts_images_and_existing_uploads(client, monkeypatch, tmp_path
     _clip_with_sound(d / "v1.mp4")
     _photo(d / "f1.jpg")
     page = client.get("/criar").text
-    assert 'accept="video/*,image/*"' in page and "20261205_090746/f1.jpg" in page and "data/uploads/" in page
+    # Fase 3: no ecrã ficam só as fotos (imagem e carrossel); a montagem com vídeos saiu do ecrã mas a rota fica
+    assert 'accept="image/*"' in page and "20261205_090746/f1.jpg" in page and "20261205_090746/v1.mp4" not in page
     got = []
     monkeypatch.setattr(app_mod.jobs, "enqueue", lambda kind, args, label, **k: got.append((kind, args, label)) or 1)
     r = client.post("/criar", data={"tipo": "mista", "contas": "ig_davidcarreto", "segundos": "30",
