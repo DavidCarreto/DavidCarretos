@@ -242,7 +242,7 @@ def sec_avisos() -> list[dict]:
     owner = users.owner_id()
     out = []
     on = notify.enabled()
-    out.append(_row("Telegram do David", "ligado · resumo semanal à segunda às 09:00" if on else "por configurar",
+    out.append(_row("Telegram do David", "ligado · resumo semanal ao domingo às 09:00" if on else "por configurar",
                     "ok" if on else "off", "/configurar"))
     with connect() as conn:
         ids = [r["id"] for r in conn.execute("SELECT id FROM users WHERE active=1") if r["id"] != owner]

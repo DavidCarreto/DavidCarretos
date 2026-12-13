@@ -1177,10 +1177,11 @@ def test_routines_fixed_times_no_repeat_and_weekly(client, monkeypatch):
     out = routine.run_due(monday.replace(hour=8, minute=31))
     assert out == ["ligações verificadas: todas OK"] and len(checks) == 1
     out = routine.run_due(monday.replace(hour=9, minute=1))
-    assert "lembrete 'por aprovar': 1 publicação(ões)" in out and "resumo semanal enviado" in out
+    assert "lembrete 'por aprovar': 1 publicação(ões)" in out
+    assert "resumo semanal enviado" not in out                           # o resumo semanal é ao domingo (13/12/2026)
     pend = next(t for t in sent if t.startswith("📝 Por aprovar"))
     assert "AURON (Instagram)" in pend and "/aprovar" in pend and "carretos approve" not in pend
-    assert any(t.startswith("🗓 Resumo semanal") for t in sent)
+    assert not any(t.startswith("🗓 Resumo semanal") for t in sent)
     n = len(sent)
     assert routine.run_due(monday.replace(hour=15)) == [] and len(sent) == n   # reinício/mais tarde: não repete
     # ligações a expirar: só a 14, 7, 3, 1 e 0 dias
@@ -1189,6 +1190,53 @@ def test_routines_fixed_times_no_repeat_and_weekly(client, monkeypatch):
     assert not expiry.remind(only_days=routine.EXPIRY_DAYS)
     save_account_override("li_davidcarreto", token_expires=(date.today() + timedelta(days=7)).isoformat())
     assert expiry.remind(only_days=routine.EXPIRY_DAYS)
+
+
+def test_weekly_summary_on_sunday_and_not_twice_in_the_change_week(client, monkeypatch):
+    """Resumo semanal ao domingo às 09:00 (hora de Lisboa), com os últimos 7 dias. Na semana da mudança (já enviado
+    à segunda, com a regra antiga) o domingo não envia um 2.º resumo; o domingo seguinte já envia."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from carretos_social import health, notify, routine
+    _setup_admin(client)
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda t: sent.append(t))
+    monkeypatch.setattr(notify, "enabled", lambda: True)
+    monkeypatch.setattr(health, "check_all", lambda alert=True: {})
+    tz = ZoneInfo("Europe/Lisbon")
+    weekly = lambda: [t for t in sent if t.startswith("🗓 Resumo semanal")]  # noqa: E731
+    # semana da mudança: a segunda-feira 07/12/2026 já enviou (regra antiga) → marca da semana ISO 2026-W50
+    routine._save({"weekly": datetime(2026, 12, 7, 9, 0, tzinfo=tz).strftime("%G-W%V")})
+    sunday = datetime(2026, 12, 13, 8, 59, tzinfo=tz)                    # domingo, mesma semana ISO
+    assert sunday.weekday() == routine.WEEKLY_DAY == 6
+    assert "resumo semanal enviado" not in routine.run_due(sunday)       # 08:59: ainda não
+    assert "resumo semanal enviado" not in routine.run_due(sunday.replace(hour=9, minute=5))   # não envia 2 vezes
+    assert weekly() == []
+    for day in range(14, 20):                                            # segunda a sábado: nunca
+        assert "resumo semanal enviado" not in routine.run_due(datetime(2026, 12, day, 10, 0, tzinfo=tz))
+    next_sunday = datetime(2026, 12, 20, 9, 0, tzinfo=tz)
+    assert "resumo semanal enviado" in routine.run_due(next_sunday)
+    assert len(weekly()) == 1 and "Últimos 7 dias:" in weekly()[0]
+    assert "resumo semanal enviado" not in routine.run_due(next_sunday.replace(hour=18))   # reinício: não repete
+    assert "resumo semanal enviado" in routine.run_due(datetime(2026, 12, 27, 9, 30, tzinfo=tz)) and len(weekly()) == 2
+
+
+def test_weekly_summary_covers_last_7_days(client, monkeypatch):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from carretos_social import notify, routine
+    from carretos_social.db import add_post, connect
+    _setup_admin(client)
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda t: sent.append(t))
+    tz = ZoneInfo("Europe/Lisbon")
+    sunday = datetime(2026, 12, 20, 9, 0, tzinfo=tz)
+    with connect() as conn:
+        for days, st in ((2, "published"), (6, "published"), (9, "published"), (3, "failed")):
+            add_post(conn, account_id="ig_auron", format="image", title="x", status=st,
+                     scheduled_at=(sunday - timedelta(days=days)).isoformat())
+    routine.weekly_summary(sunday)
+    assert "Últimos 7 dias: 2 publicada(s)" in sent[-1] and "1 falhada(s)" in sent[-1]
 
 
 def test_env_reload_without_restart_and_confirmations(client, monkeypatch, tmp_path):

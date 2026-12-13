@@ -4,7 +4,7 @@ data/agendador.json: um reinício do agendador nunca repete uma mensagem já env
   08:30  verificação de todas as ligações (alerta só quando uma passa a falhar)
   09:00  "Por aprovar nas próximas 24h" (só se houver)
   09:00  ligações a expirar: a 14, 7, 3 e 1 dia(s) e no próprio dia (depois de expirar: todos os dias)
-  09:00 de segunda-feira  resumo semanal
+  09:00 de domingo  resumo semanal (últimos 7 dias; decisão do David, 13/12/2026: passou de segunda para domingo)
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from . import config as _cfg
 from .config import ROOT
 
 HEALTH_AT, MORNING_AT = (8, 30), (9, 0)
+WEEKLY_DAY = 6                    # domingo (segunda = 0); o resumo semanal sai ao domingo às 09:00
 EXPIRY_DAYS = {14, 7, 3, 1, 0}
 
 
@@ -41,11 +42,13 @@ def _save(state: dict) -> None:
 
 
 def _due(state: dict, key: str, now: datetime, at: tuple[int, int], period: str = "day") -> bool:
-    """Já passou a hora de hoje (ou desta semana, à segunda-feira) e ainda não foi feito?"""
+    """Já passou a hora de hoje (ou desta semana, ao domingo) e ainda não foi feito?
+    A marca da semana é a semana ISO (segunda a domingo): o domingo fica na mesma semana da segunda anterior, por isso
+    na semana da mudança (já enviado à segunda) o domingo não envia um 2.º resumo."""
     if (now.hour, now.minute) < at:
         return False
     if period == "week":
-        if now.weekday() != 0:
+        if now.weekday() != WEEKLY_DAY:
             return False
         stamp = now.strftime("%G-W%V")
     else:
@@ -105,7 +108,7 @@ def remind_pending(now: datetime) -> int:
 
 
 def weekly_summary(now: datetime) -> None:
-    """Segunda-feira: o que saiu na semana passada, o que falhou, o que está por publicar à mão e o que vem aí."""
+    """Domingo: o que saiu nos últimos 7 dias, o que falhou, o que está por publicar à mão e o que vem aí."""
     from . import notify
     from .db import connect
     from .scheduler import parse_dt
@@ -124,7 +127,7 @@ def weekly_summary(now: datetime) -> None:
     upcoming = [r for r in rows if when(r, "scheduled_at") and now < when(r, "scheduled_at") <= next_week]
     manual = sum(1 for r in rows if r["status"] in ("assist_sent", "tiktok_draft"))
     text = ("🗓 Resumo semanal\n"
-            f"Semana passada: {count('published', last)} publicada(s), {count('tiktok_draft', last)} enviada(s) para o "
+            f"Últimos 7 dias: {count('published', last)} publicada(s), {count('tiktok_draft', last)} enviada(s) para o "
             f"TikTok, {count('assist_sent', last)} para publicar à mão, {count('failed', last)} falhada(s).\n"
             f"Por publicar à mão (inclui rascunhos do TikTok): {manual}.\n"
             f"Próximos 7 dias: {len(upcoming)} agendada(s), das quais {count('approved', upcoming)} aprovada(s) e "

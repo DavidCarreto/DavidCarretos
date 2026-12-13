@@ -13,7 +13,7 @@ As rotinas a horas fixas usam a hora de Lisboa e nunca se repetem no mesmo dia (
 | Ligações com problemas | 08:30, verificação diária; só quando uma ligação passa a falhar (uma vez) | Telegram + email + aviso no dashboard |
 | 📝 Por aprovar nas próximas 24h | 09:00, só se houver publicações com data nas próximas 24 h por aprovar | Telegram |
 | Ligações a renovar | 09:00, a 14, 7, 3 e 1 dia(s) antes e no dia em que expira (depois: todos os dias) | Telegram + aviso no dashboard |
-| 🗓 Resumo semanal | Segunda-feira às 09:00 | Telegram |
+| 🗓 Resumo semanal | Domingo às 09:00 (últimos 7 dias; até 13/12/2026 era à segunda) | Telegram |
 
 Tudo o que é para publicar à mão também fica no dashboard → **Publicar à mão** (legenda para copiar, ficheiros,
 "Já publiquei"), mesmo sem Telegram.
