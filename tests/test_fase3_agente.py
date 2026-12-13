@@ -358,3 +358,48 @@ def test_team_creation_lands_in_publicar_not_in_para_aprovar(client, image, monk
     assert not set(lote["contas"]) & set(PERSONAL)
     _login(client, "david", "segredo123")
     assert "o David na oficina" not in client.get("/aprovar").text
+
+
+# ── correções: voz do David por defeito na equipa, tabelas do agente, caixa no telemóvel ──
+
+def test_team_account_without_voice_uses_david_voice_by_default():
+    from carretos_social.config import accounts
+    from carretos_social.media import rosto
+    accs = accounts()
+    for aid in ("ig_carretosgroup", "fb_auron"):
+        assert accs[aid].narrator == "generica"
+        assert rosto.team_default_voice(accs[aid])
+        assert rosto.face_account(accs[aid]).narrator == rosto.david_voice() == "david_elevenlabs"
+    for aid in PERSONAL:                                   # contas pessoais: nada muda
+        if aid in accs:
+            assert not rosto.team_default_voice(accs[aid])
+            assert rosto.face_account(accs[aid]) is accs[aid]
+
+
+def test_team_face_quote_uses_david_voice_and_still_shows_cost(monkeypatch):
+    from carretos_social.media import fal, fal_video, rosto, voice
+    from carretos_social.web import assistant
+    monkeypatch.setattr(fal, "configured", lambda: True)
+    monkeypatch.setattr(fal, "check_budget", lambda usd: None)
+    monkeypatch.setattr(fal, "status", lambda: {"spent": 0, "cap": 50})
+    monkeypatch.setattr(rosto, "ready", lambda: True)
+    monkeypatch.setattr(voice, "narrator", lambda name, test=False: {"engine": "elevenlabs" if name ==
+                                                                     "david_elevenlabs" else "piper"})
+    q = assistant.rosto_quote("ig_carretosgroup", "video", "revisão de inverno", 20, modo="narracao", explicit=True)
+    assert q["usd"] > 0 and "voz do David" in q["desc"]
+    q = assistant.rosto_quote("ig_davidcarreto", "video", "revisão de inverno", 20, modo="narracao")
+    assert "voz do David (ElevenLabs), por defeito" not in q["desc"]
+    assert fal_video  # o custo vem da estimativa normal
+
+
+def test_agent_renders_markdown_tables():
+    from pathlib import Path
+    js = (Path(__file__).parents[1] / "carretos_social/web/static/agente.js").read_text(encoding="utf-8")
+    assert "<table>" in js and "isSep" in js and "render" in js
+    css = (Path(__file__).parents[1] / "carretos_social/web/static/style.css").read_text(encoding="utf-8")
+    assert ".ag-tbl" in css and "overflow-wrap:break-word" in css
+
+
+def test_phone_agent_box_fits_above_bottom_bar(client):
+    page = client.get("/criar").text
+    assert "function fit()" in page and "nav.tabs" in page

@@ -90,7 +90,7 @@ Ramo `claude/fase3-agente` (parte do ramo principal na versão a4d8e01). **Não 
 
 **O agente da equipa só cria com o rosto (e a voz do David nesses vídeos).**
 - Não cria «vídeo do zero» nem imagens com frase para a equipa: o pedido falava de voz e rosto, e a equipa carrega conteúdo já editado.
-- Um vídeo com rosto numa conta da equipa só arranca se essa conta tiver a voz ElevenLabs do David definida em Contas. Se não tiver, o agente explica isso antes de gastar.
+- Numa conta da equipa (Carretos Group ou AURON) sem voz ElevenLabs definida em Contas, o vídeo com rosto usa por defeito a voz do David (decisão do David). O custo aparece na mesma e espera pelo «sim». As contas pessoais não mudam.
 
 **O que o agente cria para a equipa abre um conteúdo novo no «Publicar».**
 - O conteúdo que estava aberto fica guardado e não é substituído.

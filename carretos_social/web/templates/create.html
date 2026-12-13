@@ -63,7 +63,13 @@
 <script src="/static/progresso.js?v={{ asset_v }}"></script><script src="/static/agente.js?v={{ asset_v }}"></script>
 <script>
 const grid=document.getElementById('ci'),tabs=document.querySelectorAll('.ci-tabs button');
-let ag;function tab(t){grid.dataset.tab=t;tabs.forEach(b=>b.classList.toggle('on',b.dataset.tab===t));if(t==='agente'&&ag)ag.scroll();}
+const agbox=document.getElementById('agbox');
+// telemóvel: a caixa do agente acaba acima da barra de baixo (caixa de escrever sempre inteira e visível)
+function fit(){if(innerWidth>=900||grid.dataset.tab!=='agente'){agbox.style.height=agbox.style.minHeight='';return;}
+ const nav=document.querySelector('nav.tabs'),bottom=nav?nav.getBoundingClientRect().top:innerHeight;
+ agbox.style.minHeight='0';agbox.style.height=Math.max(220,Math.floor(bottom-(agbox.getBoundingClientRect().top+scrollY)-10))+'px';}
+addEventListener('resize',fit);
+let ag;function tab(t){grid.dataset.tab=t;tabs.forEach(b=>b.classList.toggle('on',b.dataset.tab===t));if(t==='agente'){scrollTo(0,0);fit();if(ag)ag.scroll();}else fit();}
 tabs.forEach(b=>b.onclick=()=>{tab(b.dataset.tab);history.replaceState(null,'',b.dataset.tab==='agente'?'#agente':'#criar');});
 const pg=Progresso.init(document.getElementById('progresso'),'criar');
 ag=Agente.init(document.getElementById('agbox'),{url:'/assistente',onReply:()=>{pg.refresh();}});

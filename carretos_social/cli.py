@@ -1406,6 +1406,7 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
     from .media import fal_video, image_gen, rosto
     from .progress import stage
     stage("guiao")
+    acc = rosto.face_account(acc)          # equipa sem voz: a voz do David por defeito
     if not rosto.allowed_account(acc.id, explicit):
         raise SystemExit(f"A conta {acc.name} não é uma conta pessoal do David: só gero com o rosto dele se o David "
                          f"pedir explicitamente (--explicit).")

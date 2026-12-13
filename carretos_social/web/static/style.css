@@ -207,6 +207,12 @@ textarea.need-fix{border-color:var(--danger)}
 .ag-form{display:flex;gap:6px;padding:8px;border-top:1px solid var(--border);position:relative}
 .ag-form textarea{flex:1;min-width:0;min-height:44px;height:44px;resize:none;font:inherit;font-size:14px}
 .ag-form .btn{min-width:48px}
+.ag-tbl{margin:6px 0;max-width:100%}
+.ag-tbl table{width:100%;border-collapse:collapse;font-size:13px;white-space:normal}
+.ag-tbl th,.ag-tbl td{border:1px solid var(--border);padding:4px 6px;text-align:left;vertical-align:top;overflow-wrap:break-word}
+.ag-tbl th{background:var(--surface);font-weight:600}
+.ag-msgs .msg:has(.ag-tbl){max-width:100%;width:100%}
+@media(max-width:899px){.ag-form textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 .pg-list{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}.pg-list:empty{display:none}
 .pg-card{border:1px solid var(--border);background:var(--surface);padding:12px;min-width:0}
 .pg-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}

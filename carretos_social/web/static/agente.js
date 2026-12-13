@@ -1,10 +1,34 @@
 /* Conversa com o agente (Fase 3): «Criar com IA» e «Publicar».
    Agente.init(caixa, {url, extra: () => FormData|null, onReply: resposta => …}) */
 window.Agente = (function () {
-  function md(el) {
-    const e = el.textContent.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-    el.innerHTML = e.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^#+ (.*)$/gm, "<b>$1</b>");
+  const esc = t => t.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const inline = t => t.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^#+ (.*)$/, "<b>$1</b>");
+  const isRow = l => /^\s*\|.*\|\s*$/.test(l);
+  const isSep = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+  const cells = l => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => inline(c.trim()));
+  function table(rows) {
+    // tabela markdown → <table> (1.ª linha = cabeçalho quando há a linha «|---|»); quebra de linha nas células
+    let head = null, body = rows;
+    if (rows.length > 1 && isSep(rows[1])) { head = cells(rows[0]); body = rows.slice(2); }
+    body = body.filter(r => !isSep(r));
+    let h = '<div class="ag-tbl"><table>';
+    if (head) h += "<thead><tr>" + head.map(c => "<th>" + c + "</th>").join("") + "</tr></thead>";
+    h += "<tbody>" + body.map(r => "<tr>" + cells(r).map(c => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</tbody>";
+    return h + "</table></div>";
   }
+  function render(text) {
+    const lines = esc(text).split("\n"), out = [];
+    for (let i = 0; i < lines.length;) {
+      if (isRow(lines[i]) && i + 1 < lines.length && (isRow(lines[i + 1]) || isSep(lines[i + 1]))) {
+        const rows = [];
+        while (i < lines.length && (isRow(lines[i]) || isSep(lines[i]))) rows.push(lines[i++]);
+        out.push({ t: table(rows), tbl: true });
+      } else out.push({ t: inline(lines[i++]) });
+    }
+    // as tabelas são blocos: sem «\n» à volta (a mensagem tem white-space:pre-wrap)
+    return out.map((o, k) => o.t + (k < out.length - 1 && !o.tbl && !out[k + 1].tbl ? "\n" : "")).join("");
+  }
+  function md(el) { el.innerHTML = render(el.textContent); }
   function init(box, opt) {
     const list = box.querySelector(".ag-msgs"), f = box.querySelector("form"), ta = f.querySelector("textarea");
     list.querySelectorAll("[data-md]").forEach(md);
@@ -25,5 +49,5 @@ window.Agente = (function () {
     end();
     return { scroll: end };
   }
-  return { init };
+  return { init, render };
 })();

@@ -305,7 +305,7 @@ def rosto_quote(conta: str, tipo: str, tema: str = "", segundos: int = 20, slide
     movimento = movimento if movimento in ("misto", "parado", "a caminhar") else "misto"
     if tipo == "video":
         from ..media import voice
-        acc = accounts()[conta]
+        acc = rosto.face_account(accounts()[conta])   # equipa sem voz definida: a voz do David por defeito
         if conta not in rosto.PERSONAL and voice.narrator(acc.narrator).get("engine") != "elevenlabs":
             raise RostoRecusa(f"A conta {acc.name} não tem a voz do David (ElevenLabs) definida em Contas: escolhe "
                               f"a voz dele nessa conta antes de criar vídeos com o rosto.")
@@ -328,6 +328,8 @@ def rosto_quote(conta: str, tipo: str, tema: str = "", segundos: int = 20, slide
             est = fal_video.estimate_narration(segundos)
             desc = f"vídeo de ~{segundos} s com narração ({est['clipes']} clipe(s) Kling sem som + voz ElevenLabs)"
         usd = est["usd_total"]
+        if rosto.team_default_voice(accounts()[conta]):
+            desc += "; voz do David (ElevenLabs), por defeito nesta conta"
     elif tipo in ("imagem", "carrossel"):
         n = 1 if tipo == "imagem" else max(5, min(7, int(slides or 6)))
         usd, desc = rosto.image_estimate(n), (f"{n} imagem(ns) com o rosto")
