@@ -429,3 +429,17 @@ def test_saved_reply_instructions_get_new_parts_rule(tmp_path, monkeypatch):
     assert pc.NEW_PARTS_LINE in os.environ["POUCOS_CANAIS_IA_INSTRUCOES"] and "Texto do David." in pc.ai_instructions()
     assert pc.OLD_PARTS_LINE not in (tmp_path / ".env").read_text()
     assert not pc.migrate_parts_rule(root=tmp_path)                         # só uma vez
+
+
+def test_revision_quote_parts_rule():
+    from carretos_social.content import ai
+    from carretos_social import poucos_canais as pc
+    from carretos_social.content.guard import fix_parts
+    for rules in (ai.FIXED_RULES, ai.TEAM_RULES, pc.DEFAULT_AI_INSTRUCTIONS, pc.NEW_PARTS_LINE):
+        assert "1.ª escolha são peças de qualidade original" in rules.replace("\\\n", "").replace("\n", " ")
+    import yaml
+    from carretos_social.config import ROOT
+    fichas = {f["chave"]: f for f in yaml.safe_load((ROOT / "config" / "conhecimento.yaml").read_text())["fichas"]}
+    f = fichas["g-pecas-orcamento"]
+    assert f["auto"] and "primeira escolha são peças de qualidade original" in f["texto"]
+    assert fix_parts(f["texto"]) == f["texto"]                           # já fala dos dois tipos: não muda

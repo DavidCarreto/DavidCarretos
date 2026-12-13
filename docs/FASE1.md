@@ -206,6 +206,10 @@ Esta regra substitui a de 02/12/2026, que mandava dizer só «peças de qualidad
 - **Instruções guardadas no ⚙:** se o texto das respostas guardado no ⚙ ainda tiver a frase antiga das peças, essa
   frase é trocada sozinha pela nova ao arrancar. O resto do texto fica como está.
 
+**Preço da revisão.** Nos preços de revisão, a 1.ª escolha são peças de qualidade original; o cliente pode
+escolher e pedir o orçamento da revisão com peças originais Mercedes-Benz. Está nas instruções da IA (legendas,
+agente e respostas) e numa ficha nova da base de conhecimento («g-pecas-orcamento», que entra sozinha uma vez).
+
 **Marcas.** A Carretos Group é especialista em Mercedes-Benz, AMG e Smart. Isto está nas regras fixas da IA, nas
 legendas da equipa e na base de conhecimento.
 

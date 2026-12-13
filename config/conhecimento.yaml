@@ -66,6 +66,9 @@ fichas:
      texto: "Em 2014 o David Carreto abriu o seu próprio negócio."}
   - {chave: g-pecas-originais, marca: geral, secao: servicos, auto: true,
      texto: "As oficinas trabalham com peças originais Mercedes-Benz e peças de qualidade original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz)."}
+  # decisão do David a 13/12/2026
+  - {chave: g-pecas-orcamento, marca: geral, secao: servicos, auto: true,
+     texto: "Nos preços de revisão, a primeira escolha são peças de qualidade original; o cliente pode escolher e obter um orçamento de revisão com peças originais Mercedes-Benz."}
   - {chave: g-parcerias, marca: geral, secao: contactos, funcao: info, auto: true,
      texto: "Propostas de parceria: davidcarreto@carretos.pt."}
   # decisão do David a 29/11/2026 (política de aceitação de viaturas; só se diz quando perguntam)

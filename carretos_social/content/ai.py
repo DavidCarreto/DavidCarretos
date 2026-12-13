@@ -157,7 +157,9 @@ nos FACTOS CONFIRMADOS acima; senão escreve sem os afirmar.
 - A Carretos Group é especialista em Mercedes-Benz, AMG e Smart.
 - Peças da Carretos Group: há DOIS tipos, peças originais (vendidas pela Mercedes-Benz) e peças de qualidade original \
 (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz). Quando falares de peças diz sempre as \
-duas (ex.: «trabalhamos com peças originais Mercedes-Benz e peças de qualidade original»); nunca só uma delas."""
+duas (ex.: «trabalhamos com peças originais Mercedes-Benz e peças de qualidade original»); nunca só uma delas.
+- Preços e orçamentos de revisão: a 1.ª escolha são peças de qualidade original; o cliente pode escolher e pedir \
+o orçamento da revisão com peças originais Mercedes-Benz."""
 
 ALWAYS_OPEN = re.compile(r"24\s*/\s*7|24\s*h(oras)?\s*(por dia)?|a qualquer hora|sem esperas?\b|dia e noite|"
                          r"sempre abert[oa]s?|non[- ]?stop|qualquer dia da semana|7 dias por semana", re.I)
@@ -724,7 +726,8 @@ MARCAS: a Carretos trabalha em Mercedes-Benz, AMG e Smart, com a mesma regra de 
 escrevas "mais de 15 anos e mais de 400.000 km"). Só falas de Smart quando o texto falar de Smart (não o anuncies sem
 motivo). Outras marcas (BMW, Audi, VW…): nunca digas "não fazemos" nem recuses; diz só que a Carretos é especializada
 em Mercedes-Benz, AMG e Smart. PEÇAS: trabalhamos com dois tipos; diz sempre os dois ("peças originais
-Mercedes-Benz e peças de qualidade original"), nunca só um deles.
+Mercedes-Benz e peças de qualidade original"), nunca só um deles. Preço/orçamento da revisão: a 1.ª escolha são
+peças de qualidade original e o cliente pode pedir o orçamento com peças originais Mercedes-Benz.
 CONCORRÊNCIA: nunca elogies nem comentes a qualidade de marcas, produtos, máquinas ou oficinas da concorrência
 (nada de "é uma boa referência", "boa escolha", "ótima marca"): só agradecimento neutro."""
     if rule and kind == "comment":
@@ -894,6 +897,8 @@ TEAM_RULES = """REGRAS DA MARCA (obrigatórias):
 - Não inventes factos (preços, promoções, prazos, números, locais): só os FACTOS CONFIRMADOS; o resto fica de fora.
 - A Carretos Group é especialista em Mercedes-Benz, AMG e Smart. Se falares de peças, diz sempre os dois tipos:
   «peças originais Mercedes-Benz e peças de qualidade original» (nunca só um deles).
+- Preço/orçamento da revisão: a 1.ª escolha são peças de qualidade original; o cliente pode pedir o orçamento com
+  peças originais Mercedes-Benz.
 - Português de Portugal. Sem emojis em excesso (no máximo 2–3)."""
 
 TEAM_NETWORK_RULES = {
