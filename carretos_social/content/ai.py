@@ -129,7 +129,7 @@ def brand_tone(brand_id: str | None = None) -> str:
         return knowledge.tone(conn, brand_id or _BRAND.get())
 
 
-def _ask(prompt: str, schema: dict, max_tokens: int = 16000, effort: str = "medium") -> dict:
+def _ask(prompt: "str | list", schema: dict, max_tokens: int = 16000, effort: str = "medium") -> dict:
     response = client().beta.messages.create(
         model=MODEL,
         max_tokens=max_tokens,
@@ -874,3 +874,78 @@ def check_frames(frames: list[bytes]) -> dict:
         betas=["server-side-fallback-2026-07-01"], fallbacks="default")
     text = next(b.text for b in response.content if b.type == "text")
     return json.loads(text)
+
+
+# ------------------------------------------------------------------ espaço da equipa (Fase 1): legendas em «Publicar»
+TEAM_RULES = """REGRAS DA MARCA (obrigatórias):
+- WhatsApp escrito exatamente assim: 211 45 46 46. Nunca escrevas o número 91 030 34 08.
+- Nas contas Carretos Group nunca escrevas o nome AURON: destaca o benefício para o cliente.
+- Não inventes factos (preços, promoções, prazos, números, locais): só os FACTOS CONFIRMADOS; o resto fica de fora.
+- Português de Portugal. Sem emojis em excesso (no máximo 2–3)."""
+
+TEAM_NETWORK_RULES = {
+    "instagram": "Instagram: 1.ª linha forte, 2–5 frases curtas, chamada à ação, 3–6 hashtags no fim.",
+    "facebook_page": "Facebook: tom próximo, pode ser um pouco mais longa, chamada à ação, 0–3 hashtags.",
+    "tiktok": "TikTok: muito curta (1–2 frases), gancho, 3–5 hashtags.",
+    "linkedin_org": "LinkedIn (página da empresa): profissional, 1.ª linha que obriga a «ver mais», frases curtas, "
+                    "0–3 hashtags.",
+    "youtube": "YouTube: 1.ª linha = título curto e claro; depois 2–3 frases; 2–4 hashtags.",
+}
+
+TEAM_ACTIONS = {
+    "curta": "Reescreve MAIS CURTA (metade ou menos), mantendo a ideia principal.",
+    "direta": "Reescreve MAIS DIRETA: frases curtas, sem rodeios, a mensagem logo na primeira linha.",
+    "comercial": "Reescreve MAIS COMERCIAL: destaca o benefício e termina com uma chamada à ação clara para o "
+                 "WhatsApp 211 45 46 46 (sem inventar preços nem promoções).",
+    "outra": "Escreve OUTRA VERSÃO, com outro gancho e outra estrutura, mesma mensagem.",
+}
+
+
+def _image_blocks(images: list[bytes]) -> list[dict]:
+    import base64
+    return [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                         "data": base64.b64encode(b).decode()}} for b in images[:4]]
+
+
+def team_captions(accs: list[Account], brief: str, images: list[bytes] | None = None) -> dict:
+    """Uma legenda por conta (todas da MESMA marca: nunca misturar factos), a partir do que se vê no conteúdo
+    carregado e da descrição opcional. Devolve {"legendas": {conta: {caption, hashtags}}, "logotipos": [...]}"""
+    if not accs:
+        return {"legendas": {}, "logotipos": []}
+    item = _obj({"conta": STR, "caption": STR, "hashtags": STRS})
+    schema = _obj({"legendas": {"type": "array", "items": item}, "logotipos": STRS})
+    lines = "\n".join(f"- {a.id}: {_account_line(a, captions=True)} {TEAM_NETWORK_RULES.get(a.platform, '')}"
+                      for a in accs)
+    text = f"""Contas onde vai sair este conteúdo (uma legenda para cada, no tom da marca e da rede):
+{lines}
+
+{TEAM_RULES}
+
+O que a equipa diz sobre o conteúdo (pode estar vazio): \"\"\"{(brief or '')[:1500]}\"\"\"
+{'As imagens são fotogramas/imagens do conteúdo carregado.' if images else 'Não há imagens: usa só a descrição.'}
+
+Responde:
+- legendas: uma por conta (campo conta = o id da conta), legenda pronta a publicar e hashtags.
+- logotipos: lista do que vês nas imagens que viole a marca: a estrela da Mercedes-Benz (emblema ou grelha
+  com a estrela) ou logótipos de OUTRAS marcas bem visíveis (vazio se não houver ou se não houver imagens)."""
+    content = [*_image_blocks(images or []), {"type": "text", "text": text}]
+    res = _ask(content, schema, max_tokens=6000, effort="low")
+    out = {r["conta"]: {"caption": (r.get("caption") or "").strip(), "hashtags": r.get("hashtags") or []}
+           for r in res.get("legendas") or [] if r.get("conta")}
+    return {"legendas": out, "logotipos": [x for x in res.get("logotipos") or [] if x.strip()]}
+
+
+def team_rewrite(acc: Account, caption: str, action: str = "", request: str = "", brief: str = "") -> str:
+    """Botões rápidos (Mais curta, Mais direta, Mais comercial, Outra versão) e «Pedir ao agente»."""
+    what = TEAM_ACTIONS.get(action) or ""
+    if request:
+        what = (what + "\n" if what else "") + f"Pedido de quem publica: {request[:600]}"
+    schema = _obj({"caption": STR})
+    prompt = f"""{_account_line(acc)} {TEAM_NETWORK_RULES.get(acc.platform, '')}
+{TEAM_RULES}
+Conteúdo (descrição da equipa, pode estar vazia): \"\"\"{(brief or '')[:800]}\"\"\"
+Legenda atual:
+\"\"\"{(caption or '')[:3000]}\"\"\"
+{what or 'Melhora a legenda.'}
+caption: a nova legenda (com as hashtags no fim, se as usares)."""
+    return (_ask(prompt, schema, max_tokens=2500, effort="low") or {}).get("caption", "").strip()

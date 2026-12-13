@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block title %}Resultados · Carretos Studio{% endblock %}{% block body %}
+<style>
+.rs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.rs .card h3{margin:0 0 8px;font-size:15px}
+.rs-n{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.rs-n div{background:var(--surface-alt);padding:8px 4px}.rs-n b{display:block;font-size:18px}.rs-n span{font-size:11.5px;color:var(--text-muted)}
+</style>
+<h1>Resultados <span class="muted" style="font-size:14px">(últimos 30 dias)</span></h1>
+<div class="rs">{% for r in rows %}
+ <div class="card"><h3>{{ net_name(r.name) }}{% if not r.connected %} <span class="muted" style="font-size:12px;font-weight:400">(não ligada)</span>{% endif %}</h3>
+  <div class="rs-n">
+   <div><b>{{ r.posts }}</b><span>publicações</span></div>
+   <div><b>{{ '{:,}'.format(r.views).replace(',', ' ') }}</b><span>visualizações</span></div>
+   <div><b>{{ r.followers if r.followers is not none else '—' }}</b><span>seguidores</span></div>
+   <div><b>{{ r.likes }}</b><span>gostos</span></div>
+   <div><b>{{ r.comments }}</b><span>comentários</span></div>
+   <div><b>{{ r.shares }}</b><span>partilhas</span></div>
+  </div>
+  {% if r.best %}<div style="font-size:13px;margin-top:8px"><span class="muted">Melhor:</span> {{ r.best.caption or '(sem legenda)' }} <span class="muted">· {{ r.best.views }} visualizações · {{ r.best.likes }} gostos</span></div>{% endif %}
+ </div>
+{% else %}<p class="muted">Sem contas da equipa visíveis.</p>{% endfor %}</div>
+{% endblock %}

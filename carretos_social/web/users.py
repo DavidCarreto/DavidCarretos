@@ -60,6 +60,13 @@ class User:
     replies: dict = field(default_factory=dict)  # account_id -> responder a comentários/mensagens (True/False/None)
     manages_team: bool = False                   # «Gerir a equipa» (sem acesso total)
     telegram_chat: str = ""                      # chat do Telegram ligado («Ligar o meu Telegram»)
+    is_owner: bool = False                       # o dono (o David): vê tudo; os outros só o espaço da equipa
+
+    @property
+    def team_mode(self) -> bool:
+        """Fase 1: quem não é o dono trabalha no espaço da equipa (só contas Carretos Group e AURON, menu de 3
+        entradas, sem configuração à vista)."""
+        return not self.is_owner
 
     @property
     def can_manage_team(self) -> bool:
@@ -73,10 +80,16 @@ class User:
                     and target.id != self.id)
 
     def level(self, account_id: str) -> str:
+        if not self.is_owner:                    # espaço da equipa: nunca as contas pessoais do David nem Carreto Clips
+            from .. import equipa
+            if not equipa.is_team(account_id):
+                return "nenhum"
         return "aprovar" if self.is_admin else self.levels.get(account_id, "nenhum")
 
     def can_reply(self, account_id: str) -> bool:
         """Responder a comentários e mensagens (permissão separada; sem valor gravado = quem aprova)."""
+        if self.level(account_id) == "nenhum":
+            return False
         if self.is_admin:
             return True
         r = self.replies.get(account_id)
@@ -125,7 +138,8 @@ def load(user_id: int) -> User | None:
     return User(r["id"], r["username"], r["name"] or r["username"], bool(r["is_admin"]), levels,
                 bool(r["must_change"]), r["email"] or "", replies,
                 bool(r["can_manage_team"]) if "can_manage_team" in r.keys() and r["can_manage_team"] else False,
-                (r["telegram_chat_id"] or "") if "telegram_chat_id" in r.keys() else "")
+                (r["telegram_chat_id"] or "") if "telegram_chat_id" in r.keys() else "",
+                r["id"] == owner_id())
 
 
 def authenticate(username: str, password: str) -> User | None:

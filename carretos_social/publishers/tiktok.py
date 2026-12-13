@@ -131,6 +131,17 @@ def _send_caption(req: PublishRequest, test: bool = False) -> list[str]:
     from ..routine import dashboard_url
     text_tg = text + f"\n\nDepois marque \"Já publiquei\" em {dashboard_url('/manual')}"
     out = []
+    if getattr(req, "notify_user", None) is not None:
+        # espaço da equipa: a legenda vai para o Telegram de quem publicou (não para o email do David), à hora
+        # escolhida (é o lembrete para terminar na app)
+        import html as _html
+        from ..equipa import tell
+        where = tell(req.notify_user,
+                     f"♪ <b>Hora de terminar no TikTok</b> · {_html.escape(req.account.name)}\nO vídeo já está nos "
+                     f"rascunhos da app TikTok: abra a notificação da TikTok, cole esta legenda e publique.\n"
+                     f"<pre>{_html.escape(req.caption[:3000])}</pre>",
+                     f"Hora de terminar no TikTok · {req.account.name}", text)
+        return [f"✔ Legenda enviada a quem publicou ({where})"]
     try:
         from ..web import mailer
         to = os.environ.get("TIKTOK_CAPTION_EMAIL") or _admin_emails()

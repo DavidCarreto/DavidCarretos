@@ -18,6 +18,7 @@ class PublishRequest:
     unlisted: bool = False          # YouTube: enviar como «não listado» (teste de que os públicos já não ficam presos)
     ai_generated: bool = False      # conteúdo gerado com IA (rosto/voz): etiqueta oficial da rede quando existe
     collaborators: list[str] = field(default_factory=list)  # Instagram: convidar contas como colaboradoras (@)
+    notify_user: object = None      # espaço da equipa: quem publicou (os avisos vão para o Telegram dessa pessoa)
 
 
 @dataclass

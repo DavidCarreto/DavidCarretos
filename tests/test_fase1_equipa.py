@@ -1,0 +1,228 @@
+"""Fase 1: espaço da equipa (Publicar, Calendário, Resultados)."""
+import json
+import subprocess
+from datetime import datetime, timedelta
+
+import pytest
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+TEAM = ["li_carretosgroup", "ig_carretosgroup", "fb_carretosgroup", "tt_carretosgroup", "yt_carretosgroup",
+        "fb_auron", "ig_auron"]
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
+    for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("SETUP_CODE", "codigo-teste")
+    monkeypatch.setenv("DICTATION_PRELOAD", "0")
+    import carretos_social.web.app as app_mod
+    monkeypatch.setattr(app_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(app_mod, "ROOT", tmp_path)
+    monkeypatch.setattr(app_mod.jobs, "start_worker", lambda: None)
+    c = TestClient(app_mod.app)
+    c.post("/configurar", data={"codigo": "codigo-teste", "admin_password": "segredo123",
+                                "admin_email": "david@exemplo.pt"}, follow_redirects=False)
+    return c
+
+
+def _login(c, user, pw):
+    c.cookies.clear()
+    return c.post("/login", data={"username": user, "password": pw}, follow_redirects=False)
+
+
+def _filipe(levels=None):
+    from carretos_social.web import users
+    uid = users.create("filipe", "Filipe Costa", "senha-filipe-1", email="filipe@exemplo.pt")
+    users.set_levels(uid, levels or {a: "criar" for a in TEAM} | {"ig_davidcarreto": "aprovar",
+                                                                     "ig_carretoclips": "aprovar"})
+    return uid
+
+
+@pytest.fixture
+def image(tmp_path):
+    from PIL import Image
+    p = tmp_path / "foto.jpg"
+    Image.new("RGB", (1080, 1350), (40, 60, 90)).save(p, "JPEG")
+    return p
+
+
+def test_team_never_sees_personal_accounts(client):
+    from carretos_social.web import users
+    uid = _filipe()
+    u = users.load(uid)
+    assert u.team_mode and not users.load(1).team_mode
+    assert u.level("ig_davidcarreto") == "nenhum" and u.level("ig_carretoclips") == "nenhum"
+    assert set(u.visible_accounts) == set(TEAM)
+    assert users.load(1).level("ig_davidcarreto") == "aprovar"          # o David continua a ver tudo
+
+
+def test_team_menu_and_home_redirect(client):
+    _filipe()
+    _login(client, "filipe", "senha-filipe-1")
+    assert client.get("/", follow_redirects=False).headers["location"] == "/publicar"
+    page = client.get("/publicar").text
+    for t in ("Publicar", "Calendário", "Resultados"):
+        assert f"</span>{t}</a>" in page
+    for hidden in ('href="/configurar"', 'href="/contas"', 'href="/conhecimento"', 'href="/rosto"',
+                   'href="/aprovar"', 'href="/criar"', 'href="/equipa"', 'href="/tarefas"'):
+        assert hidden not in page
+    # o David mantém os ecrãs atuais e tem a ligação ao espaço da equipa
+    _login(client, "david", "segredo123")
+    page = client.get("/").text
+    assert 'href="/aprovar"' in page and 'href="/publicar"' in page
+
+
+def test_apply_rules():
+    from carretos_social import equipa
+    t, notes, grave = equipa.apply_rules("ig_carretosgroup", "Fale connosco: 211454646 ou 91 030 34 08")
+    assert t.count("211 45 46 46") == 2 and "91 030" not in t and notes and not grave
+    _, _, grave = equipa.apply_rules("ig_carretosgroup", "Agora com a AURON!")
+    assert grave
+    _, _, grave = equipa.apply_rules("ig_auron", "Agora com a AURON!")
+    assert not grave
+    _, _, grave = equipa.apply_rules("fb_carretosgroup", "Preço: [PREENCHER: preço]")
+    assert grave
+    _, _, grave = equipa.apply_rules("fb_carretosgroup", "   ")
+    assert grave
+
+
+def test_suggest_times_avoid_overlap():
+    from carretos_social import equipa
+    from carretos_social.db import add_post, connect
+    with connect() as conn:
+        s1 = equipa.suggest_times(conn, ["ig_carretosgroup"])["ig_carretosgroup"]["quando"]
+        add_post(conn, account_id="ig_carretosgroup", format="reel", caption="x", status="approved",
+                 scheduled_at=s1 + ":00+00:00")
+        s2 = equipa.suggest_times(conn, ["ig_carretosgroup"])["ig_carretosgroup"]["quando"]
+    assert s1 != s2
+    assert datetime.fromisoformat(s1) > datetime.now() + timedelta(minutes=30)
+
+
+def test_publicar_flow_creates_scheduled_posts(client, image, monkeypatch):
+    from carretos_social import equipa
+    from carretos_social.content import ai
+    from carretos_social.db import connect
+    _filipe()
+    _login(client, "filipe", "senha-filipe-1")
+    monkeypatch.setattr(ai, "team_captions", lambda accs, brief, images=None: {
+        "legendas": {a.id: {"caption": f"Legenda {a.id} 211454646", "hashtags": ["carros"]} for a in accs},
+        "logotipos": []})
+    r = client.post("/publicar/carregar", files={"ficheiros": ("foto.jpg", image.read_bytes(), "image/jpeg")},
+                    data={"descricao": "carro entregue"}, follow_redirects=False)
+    assert r.status_code == 303
+    lid = int(r.headers["location"].rsplit("/", 1)[1])
+    page = client.get(f"/publicar/{lid}").text
+    assert "Aceitar todas as sugeridas" in page and "Mudar" in page and "Publicar em todas" in page
+    assert "Sugerida" in page and "ig_davidcarreto" not in page
+    res = client.post(f"/publicar/{lid}/legendas").json()
+    assert "211 45 46 46" in res["legendas"]["ig_carretosgroup"] and "#carros" in res["legendas"]["ig_auron"]
+    with connect() as conn:
+        lote = equipa.get_lote(conn, lid)
+    assert lote["contas"]["yt_carretosgroup"].get("indisponivel")          # YouTube: só vídeo
+    form = {}
+    for a, c in lote["contas"].items():
+        if c.get("indisponivel"):
+            continue
+        form[f"marcar_{a}"] = "1"
+        form[f"legenda_{a}"] = c["legenda"]
+        form[f"quando_{a}"] = ""                                              # ainda sem hora escolhida
+    r = client.post(f"/publicar/{lid}", data=form, follow_redirects=False)
+    assert "erro=" in r.headers["location"]                                   # nada sai sem hora escolhida
+    form = {k: (lote["contas"][k[7:]]["sugerida"] if k.startswith("quando_") else v) for k, v in form.items()}
+    form.pop("marcar_fb_auron")                                               # desmarca uma conta
+    r = client.post(f"/publicar/{lid}", data=form, follow_redirects=False)
+    assert r.headers["location"].startswith("/semana")
+    with connect() as conn:
+        job = conn.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 1").fetchone()
+        assert job["kind"] == "publicar-lote"
+        lote = equipa.get_lote(conn, lid)
+        assert lote["status"] == "a_preparar"
+        from carretos_social.web import users
+        ids = equipa.publish_lote(conn, lote, users.load(2), image.parent / "out")
+        rows = [dict(r) for r in conn.execute("SELECT * FROM posts WHERE id IN (%s)" % ",".join("?" * len(ids)), ids)]
+    assert len(rows) == 5 and {r["account_id"] for r in rows} == {"li_carretosgroup", "ig_carretosgroup",
+                                                                    "fb_carretosgroup", "tt_carretosgroup", "ig_auron"}
+    assert all(r["status"] == "approved" and r["approved_by"] == 2 for r in rows)
+    assert all(json.loads(r["script"])["origem"] == "equipa" for r in rows)
+    page = client.get("/semana?s=" + rows[0]["scheduled_at"][:10]).text
+    assert "Agendado" in page
+
+
+def test_publicar_blocks_auron_in_carretos(client, image, monkeypatch):
+    from carretos_social import equipa
+    from carretos_social.db import connect
+    _filipe({"ig_carretosgroup": "criar"})
+    _login(client, "filipe", "senha-filipe-1")
+    r = client.post("/publicar/carregar", files={"ficheiros": ("foto.jpg", image.read_bytes(), "image/jpeg")},
+                    follow_redirects=False)
+    lid = int(r.headers["location"].rsplit("/", 1)[1])
+    with connect() as conn:
+        sug = equipa.get_lote(conn, lid)["contas"]["ig_carretosgroup"]["sugerida"]
+    r = client.post(f"/publicar/{lid}", data={"marcar_ig_carretosgroup": "1", "quando_ig_carretosgroup": sug,
+                                              "legenda_ig_carretosgroup": "Novidade AURON"}, follow_redirects=False)
+    assert "erro=" in r.headers["location"]
+
+
+def test_lote_of_other_user_is_private(client, image):
+    from carretos_social.web import users
+    _filipe()
+    uid = users.create("marta", "Marta Gonçalves", "senha-marta-1", email="marta@exemplo.pt")
+    users.set_levels(uid, {a: "criar" for a in TEAM})
+    _login(client, "filipe", "senha-filipe-1")
+    r = client.post("/publicar/carregar", files={"ficheiros": ("foto.jpg", image.read_bytes(), "image/jpeg")},
+                    follow_redirects=False)
+    lid = int(r.headers["location"].rsplit("/", 1)[1])
+    _login(client, "marta", "senha-marta-1")
+    assert client.get(f"/publicar/{lid}").status_code == 403
+    assert client.get(f"/publicar/{lid}/ficheiro/f/0").status_code == 403
+
+
+def test_retry_then_warn_publisher(client, monkeypatch):
+    from carretos_social import equipa
+    from carretos_social.db import add_post, connect, get_post
+    uid = _filipe()
+    told = []
+    monkeypatch.setattr(equipa, "tell", lambda user, html, subject, plain, files=None: told.append((user.id, subject)))
+    with connect() as conn:
+        pid = add_post(conn, account_id="ig_carretosgroup", format="image", caption="x", status="publishing",
+                       scheduled_at="2030-01-01T10:00:00+00:00", created_by=uid,
+                       script=json.dumps({"origem": "equipa", "publicado_por": uid, "tentativas": 0}))
+        assert equipa.retry_or_fail(conn, get_post(conn, pid), "erro de rede") is True
+        row = get_post(conn, pid)
+        assert row["status"] == "approved" and not told
+        assert equipa.retry_or_fail(conn, row, "erro de rede") is False
+    assert told and told[0][0] == uid
+
+
+def test_tiktok_and_assist_go_to_publisher(client, monkeypatch):
+    from carretos_social import equipa, notify
+    from carretos_social.publishers.base import PublishRequest
+    from carretos_social.web import users
+    uid = _filipe()
+    users.load(uid)
+    sent, owner = [], []
+    monkeypatch.setattr(equipa, "tell", lambda user, html, subject, plain, files=None: sent.append((user.id, subject)))
+    monkeypatch.setattr(notify, "send", lambda *a, **k: owner.append(a))
+    from carretos_social.config import accounts
+    from carretos_social.publishers.assist import AssistPublisher
+    acc = accounts()["li_carretosgroup"]
+    req = PublishRequest(account=acc, format="image", caption="Olá", notify_user=users.load(uid), title="t")
+    res = AssistPublisher().publish(req)
+    assert res.status == "assist_sent"
+    assert sent and sent[0][0] == uid and not owner
+    from carretos_social.publishers import tiktok
+    out = tiktok._send_caption(PublishRequest(account=accounts()["tt_carretosgroup"], format="video", caption="Olá",
+                                              notify_user=users.load(uid)))
+    assert "quem publicou" in out[0] and len(sent) == 2 and sent[1][0] == uid and not owner
+
+
+def test_week_and_results_pages(client):
+    _filipe()
+    _login(client, "filipe", "senha-filipe-1")
+    assert "Semana" in client.get("/semana").text
+    page = client.get("/resultados").text
+    assert "Carretos Group" in page and "David Carreto (" not in page

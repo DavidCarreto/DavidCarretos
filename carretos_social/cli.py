@@ -1577,6 +1577,33 @@ def cmd_rosto_criar(a):
 
 
 # ------------------------------------------------------------------ parser
+def cmd_publicar_lote(a):
+    """«Publicar em todas (N)» do espaço da equipa: ajusta o formato de cada rede e cria as publicações já
+    agendadas (sem aprovação: quem publica decide). Se falhar, quem publicou recebe o aviso."""
+    import html
+    from . import equipa
+    from .db import connect
+    from .web import users
+    with connect() as conn:
+        lote = equipa.get_lote(conn, a.lote)
+        if not lote or lote["status"] != "a_preparar":
+            raise SystemExit("Este conteúdo já não está à espera de ser publicado.")
+    user = users.load(lote["user_id"])
+    try:
+        with connect() as conn:
+            ids = equipa.publish_lote(conn, lote, user, config.DATA_DIR / "uploads" / "equipa" / f"lote{lote['id']}")
+            equipa.save_lote(conn, lote, status="publicado")
+    except Exception as exc:  # noqa: BLE001
+        with connect() as conn:
+            equipa.save_lote(conn, lote, status="aberto")     # volta ao ecrã Publicar, tal como estava
+        msg = str(exc)[:600] or type(exc).__name__
+        equipa.tell(user, f"⚠️ <b>Não foi possível agendar</b>\n{html.escape(msg)}\nAbra «Publicar» para corrigir.",
+                    "Não foi possível agendar", f"Não foi possível agendar: {msg}\nAbra «Publicar» para corrigir.")
+        raise SystemExit(f"Não foi possível agendar: {msg}")
+    for pid in ids:
+        print(f"Publicação #{pid} agendada")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="carretos", description="Gestão automática das redes sociais Carretos")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1747,6 +1774,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = add("voice-test", cmd_voice_test, "gera uma frase de teste com um narrador")
     s.add_argument("text"); s.add_argument("--narrator", default="david"); s.add_argument("--speed", type=float, default=1.0)
     s.add_argument("--out")
+    s = add("publicar-lote", cmd_publicar_lote, "espaço da equipa: cria as publicações de um conteúdo carregado")
+    s.add_argument("--lote", type=int, required=True)
     return p
 
 

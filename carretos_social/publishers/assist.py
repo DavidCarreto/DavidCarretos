@@ -20,6 +20,19 @@ class AssistPublisher(Publisher):
             shutil.copy(p, folder / Path(p).name)
         (folder / "legenda.txt").write_text(req.caption, encoding="utf-8")
         from ..routine import dashboard_url
+        if getattr(req, "notify_user", None) is not None:
+            # espaço da equipa (ex.: LinkedIn da página Carretos Group): fica pronto e o aviso vai para quem publicou
+            import html
+            from ..equipa import tell
+            where = tell(req.notify_user,
+                         f"📲 <b>Pronto a publicar à mão</b> · {html.escape(req.account.name)}\nCopie a legenda e "
+                         f"publique com o ficheiro em anexo.\n<pre>{html.escape(req.caption[:3000])}</pre>\n"
+                         f"Depois marque «Já publiquei» em {dashboard_url('/manual')}",
+                         f"Pronto a publicar · {req.account.name}",
+                         f"Pronto a publicar em {req.account.name}:\n\n{req.caption}\n\n{dashboard_url('/manual')}",
+                         files=list(req.media))
+            return PublishResult(remote_id=f"assist:{folder.name}", note=f"aviso a quem publicou ({where})",
+                                 status="assist_sent")
         notify.send(f"📲 Hora de publicar em {req.account.name}:\n\n{req.caption}\n\n"
                     f"Legenda para copiar, ficheiros e \"Já publiquei\": {dashboard_url('/manual')}")
         for p in req.media:

@@ -205,7 +205,7 @@ def _current_user(request: Request) -> users.User | None:
 def _render(request: Request, name: str, ctx: dict):
     ctx.setdefault("page", "")
     ctx["me"] = request.state.user
-    if ctx["me"] and getattr(ctx["me"], "is_admin", False):
+    if ctx["me"] and getattr(ctx["me"], "is_admin", False) and not getattr(ctx["me"], "team_mode", False):
         from . import system
         from ..expiry import expiring
         ctx.setdefault("reboot", system.reboot_notice())
@@ -544,6 +544,8 @@ def _visible_clause(user: users.User) -> tuple[str, list]:
 def home(request: Request):
     from ..analytics.analyzer import summary
     me = request.state.user
+    if me.team_mode:                       # espaço da equipa (Fase 1): o ecrã principal é «Publicar»
+        return RedirectResponse("/publicar", 303)
     where, params = _visible_clause(me)
     with connect() as conn:
         report = []
@@ -2852,7 +2854,7 @@ def media(request: Request, mid: int):
     me = request.state.user
     with connect() as conn:
         row = conn.execute("SELECT path FROM media WHERE id=?", (mid,)).fetchone()
-        if not me.is_admin:  # só media ligada a publicações de contas a que a pessoa tem acesso
+        if not (me.is_admin and me.is_owner):  # só media ligada a publicações de contas a que a pessoa tem acesso
             posts = conn.execute("SELECT account_id, media_ids, cover_id FROM posts").fetchall()
             allowed = any(me.can_see(p["account_id"]) and (mid in json.loads(p["media_ids"] or "[]")
                                                             or p["cover_id"] == mid) for p in posts)
@@ -4170,3 +4172,6 @@ def _leader_duties() -> None:
         system.finish_update()         # guarda o registo/resultado da atualização que reiniciou o dashboard
     except Exception:  # noqa: BLE001
         log.exception("verificação de reinício")
+
+
+from . import equipa_routes as _equipa_routes  # noqa: E402,F401  (espaço da equipa: /publicar, /semana, /resultados)

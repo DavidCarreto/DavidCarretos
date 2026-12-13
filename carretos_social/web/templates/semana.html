@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block title %}Calendário · Carretos Studio{% endblock %}{% block body %}
+<style>
+.wk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}.wk-head h1{margin:0;font-size:20px}
+.wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.wk-day{background:var(--surface);border:1px solid var(--border);min-height:120px;padding:8px}
+.wk-day.today{border-color:var(--primary-solid)}
+.wk-day h3{font-size:13px;margin:0 0 6px;color:var(--text-muted);font-weight:600}
+.wk-it{display:block;font-size:12.5px;padding:6px;margin-bottom:6px;background:var(--surface-alt);color:var(--text);border-left:3px solid var(--border)}
+.wk-it .st{display:inline-block;font-size:11px;padding:1px 5px;margin-top:3px}
+.st-Agendado{background:#EEF2FF;color:#4338CA}.st-Publicado{background:#ECFDF3;color:var(--success-text)}
+.st-Falta{background:#FFFAEB;color:var(--warning-text)}.st-Falhou{background:#FEF3F2;color:var(--danger-text)}
+.wk-it.b-Agendado{border-left-color:#6366F1}.wk-it.b-Publicado{border-left-color:#12B76A}.wk-it.b-Falta{border-left-color:#F79009}.wk-it.b-Falhou{border-left-color:#F04438}
+@media(max-width:899px){.wk{grid-template-columns:1fr}.wk-day{min-height:0}.wk-day.empty{display:none}}
+</style>
+{% if msg %}<div class="card" style="border-color:var(--success-text);margin-bottom:12px">{{ msg }}</div>{% endif %}
+{% if preparing %}<div class="card" style="margin-bottom:12px">⏳ A preparar {{ preparing }} conteúdo(s) (formato de cada rede). Aparecem aqui dentro de instantes: <a class="gold" href="">atualizar</a>.</div>{% endif %}
+<div class="wk-head"><a class="btn" href="/semana?s={{ prev }}" aria-label="Semana anterior">‹</a>
+ <h1>Semana {{ titulo }}</h1><a class="btn" href="/semana?s={{ next }}" aria-label="Semana seguinte">›</a></div>
+<div class="wk">{% for d in days %}
+ <div class="wk-day{{ ' today' if d.hoje }}{{ ' empty' if not d.itens }}"><h3>{{ d.nome }} {{ d.dia }}{{ ' · hoje' if d.hoje }}</h3>
+ {% for x in d.itens %}{% set k = x.estado.split()[0] %}
+  <a class="wk-it b-{{ k }}" href="{{ x.url if x.url else '/post/' ~ x.id }}"{% if x.url %} target="_blank" rel="noopener"{% endif %}><b>{{ x.hora }}</b> · {{ net_name(x.conta) }}<br>
+   <span class="muted">{{ x.legenda }}</span><br><span class="st st-{{ k }}">{{ x.estado }}</span></a>
+ {% else %}<span class="muted" style="font-size:12px">—</span>{% endfor %}</div>
+{% endfor %}</div>
+{% if not total %}<p class="muted" style="margin-top:12px">Sem publicações nesta semana. <a class="gold" href="/publicar">Publicar</a></p>{% endif %}
+<p class="muted" style="font-size:12.5px;margin-top:12px">Agendado: sai sozinho à hora · Publicado: já está na rede · Falta terminar na app: TikTok (rascunhos) ou LinkedIn da página: o aviso com a legenda foi para o Telegram de quem publicou.</p>
+{% endblock %}

@@ -160,6 +160,16 @@ CREATE TABLE IF NOT EXISTS metrics (
     UNIQUE(account_id, remote_id)
 );
 
+-- espaço da equipa (Fase 1): conteúdo carregado em «Publicar», ainda por publicar
+-- status: aberto | a_preparar | publicado | descartado
+CREATE TABLE IF NOT EXISTS lotes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  status TEXT NOT NULL DEFAULT 'aberto',
+  data TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,                 -- comando carretos (create-video, montage, ...)

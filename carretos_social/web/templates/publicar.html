@@ -1,0 +1,180 @@
+{% extends "base.html" %}{% block title %}Publicar · Carretos Studio{% endblock %}{% block body %}
+<style>
+.pb h2{font-size:15px;margin:0 0 10px;display:flex;align-items:center;gap:8px}.pb h2 b{display:inline-flex;width:22px;height:22px;align-items:center;justify-content:center;background:var(--text);color:#fff;font-size:12px}
+.pb .card{margin-bottom:12px}
+.pb-drop{display:block;border:1.5px dashed var(--border);padding:28px 14px;text-align:center;cursor:pointer;background:var(--surface-alt)}
+.pb-drop input{display:none}
+.pb-media{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.pb-media video,.pb-media img.main{max-width:220px;max-height:300px;background:#000}
+.pb-capas{display:flex;gap:6px;flex-wrap:wrap}.pb-capas button{padding:0;border:2px solid transparent;background:none;cursor:pointer}
+.pb-capas button.on{border-color:var(--primary-solid)}.pb-capas img{width:62px;height:62px;object-fit:cover;display:block}
+.pb-acc{display:flex;flex-wrap:wrap;gap:6px}
+.pb-acc label{display:flex;align-items:center;gap:6px;padding:8px 10px;background:var(--secondary-bg);cursor:pointer;margin:0;font-size:14px}
+.pb-acc label.off{opacity:.5}.pb-acc input{width:18px;height:18px}
+.pb-net{border-top:1px solid var(--border);padding:12px 0}.pb-net:first-of-type{border-top:0;padding-top:0}
+.pb-net.hide{display:none}
+.pb-net textarea{width:100%;min-height:130px;font:inherit;font-size:14px}
+.pb-quick{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.pb-quick .btn{min-height:32px;font-size:13px;padding:0 10px}
+.pb-ask{display:flex;gap:6px}.pb-ask input{flex:1;min-width:0}
+.pb-when{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)}
+.pb-when:first-of-type{border-top:0}.pb-when.hide{display:none}
+.pb-when .nm{flex:1 1 180px;font-size:14px}.pb-tag{font-size:11px;padding:2px 6px;background:var(--secondary-bg);color:var(--text-muted)}
+.pb-tag.ok{background:#ECFDF3;color:var(--success-text)}
+.pb-when input[type=datetime-local]{min-height:36px}
+.pb-note{font-size:12.5px;color:var(--text-muted);margin-top:4px}.pb-warn{font-size:13px;color:var(--warning-text);margin-top:4px}
+.pb-bad{font-size:13px;color:var(--danger-text);margin-top:4px}
+.pb-go{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));background:var(--surface);padding:10px 0;z-index:5}
+.pb-go .btn{width:100%;min-height:48px;font-size:16px}
+@media(min-width:900px){.pb-go{bottom:0}}
+</style>
+<div class="pb">
+{% if not lote %}
+ <h1>Publicar</h1>
+ {% if sem_contas %}<div class="card alert">Ainda não tem contas onde publicar. Peça ao David para lhe dar acesso (Equipa → permissões «criar»).</div>
+ {% else %}
+ {% if msg %}<div class="card alert">{{ msg }}</div>{% endif %}
+ <form class="card" method="post" action="/publicar/carregar" enctype="multipart/form-data" id="up">
+  <h2><b>1</b> Conteúdo</h2>
+  <label class="pb-drop" id="drop"><input type="file" name="ficheiros" accept="video/*,image/*" multiple required>
+   <span style="font-size:28px">⬆</span><br><b>Carregar vídeo ou imagem já editados</b><br>
+   <span class="muted" style="font-size:13px">Um vídeo, uma imagem ou várias imagens (carrossel). Sai tal como está: o formato de cada rede ajusta-se sozinho.</span>
+   <div id="chosen" style="margin-top:8px;font-size:13px"></div></label>
+  <label style="display:block;margin-top:10px">O que é? <span class="muted">(opcional, ajuda a IA nas legendas)</span>
+   <input name="descricao" maxlength="1500" placeholder="ex.: Classe A entregue hoje, reparação da caixa automática" style="width:100%"></label>
+  <button class="btn primary" style="margin-top:12px;width:100%;min-height:46px" id="upbtn">Carregar</button>
+ </form>
+ <script>
+ (function(){const i=document.querySelector('#drop input'),c=document.getElementById('chosen');
+  i.addEventListener('change',()=>{c.textContent=[...i.files].map(f=>f.name).join(', ')});
+  document.getElementById('up').addEventListener('submit',()=>{const b=document.getElementById('upbtn');b.disabled=true;b.textContent='A carregar… (vídeos grandes podem demorar)'});})();
+ </script>
+ {% endif %}
+{% else %}
+ <h1>Publicar</h1>
+ {% if erros %}<div class="card alert" id="erros"><b>Falta resolver antes de publicar:</b>{% for e in erros %}<br>• {{ e }}{% endfor %}</div>{% endif %}
+ <div class="card">
+  <h2><b>1</b> Conteúdo <span class="muted" style="font-weight:400;font-size:13px">({{ 'vídeo' if lote.tipo == 'video' else ('carrossel de ' ~ lote.ficheiros|length ~ ' imagens' if lote.tipo == 'carousel' else 'imagem') }})</span></h2>
+  <div class="pb-media">
+   {% if lote.tipo == 'video' %}<video src="/publicar/{{ lote.id }}/ficheiro/f/0" controls playsinline preload="metadata"{% if lote.capas %} poster="/publicar/{{ lote.id }}/ficheiro/capa/{{ lote.capas.index(lote.capa) if lote.capa in lote.capas else 0 }}"{% endif %}></video>
+    {% if lote.capas %}<div><div style="font-size:13px;margin-bottom:6px">Capa <span class="muted">(escolhida automaticamente; toque noutra para mudar)</span></div>
+     <div class="pb-capas">{% for c in lote.capas %}<button type="button" data-n="{{ loop.index0 }}" class="{{ 'on' if c == lote.capa }}"><img src="/publicar/{{ lote.id }}/ficheiro/capa/{{ loop.index0 }}" alt="capa {{ loop.index }}"></button>{% endfor %}</div></div>{% endif %}
+   {% else %}{% for f in lote.ficheiros %}<img class="main" src="/publicar/{{ lote.id }}/ficheiro/f/{{ loop.index0 }}" alt="imagem {{ loop.index }}" style="max-width:{{ '220px' if loop.length == 1 else '110px' }}">{% endfor %}{% endif %}
+  </div>
+  {% if lote.descricao %}<div class="pb-note">«{{ lote.descricao }}»</div>{% endif %}
+  <form method="post" action="/publicar/{{ lote.id }}/descartar" style="margin-top:8px" data-confirm="Descartar este conteúdo?"><button class="btn" style="font-size:13px;min-height:30px">Trocar de conteúdo</button></form>
+ </div>
+
+ <form method="post" action="/publicar/{{ lote.id }}" id="pub">
+ <div class="card">
+  <h2><b>2</b> Onde</h2>
+  <div class="pb-acc">{% for r in rows %}
+   <label class="{{ 'off' if r.problemas }}" title="{{ r.problemas|join('; ') }}"><input type="checkbox" name="marcar_{{ r.id }}" value="1" data-acc="{{ r.id }}" {{ 'checked' if r.marcada }} {{ 'disabled' if r.problemas and not r.marcada }}>{{ net_name(r.name) }}</label>
+  {% endfor %}</div>
+  {% for r in rows if r.problemas %}<div class="pb-note">{{ r.name }}: {{ r.problemas|join('; ') }}</div>{% endfor %}
+ </div>
+
+ <div class="card">
+  <h2><b>3</b> Legendas <span id="ia-state" class="muted" style="font-weight:400;font-size:13px"></span></h2>
+  <div id="logos"></div>
+  {% for r in rows if not (r.problemas and not r.marcada) %}
+  <div class="pb-net{{ '' if r.marcada else ' hide' }}" data-acc="{{ r.id }}">
+   <div style="font-size:14px;font-weight:600">{{ net_name(r.name) }}{% if r.formato and r.formato != 'tal como está' %} <span class="pb-tag">{{ r.formato }}</span>{% endif %}
+    {% if r.platform == 'tiktok' %} <span class="pb-tag">fica nos rascunhos do TikTok: recebe a legenda no Telegram</span>{% elif r.mode == 'assist' %} <span class="pb-tag">fica pronto: recebe o aviso no Telegram para publicar na app</span>{% endif %}</div>
+   <textarea name="legenda_{{ r.id }}" data-acc="{{ r.id }}" placeholder="A IA está a escrever…">{{ r.legenda }}</textarea>
+   <div class="pb-quick">
+    <button type="button" class="btn" data-act="curta">Mais curta</button><button type="button" class="btn" data-act="direta">Mais direta</button>
+    <button type="button" class="btn" data-act="comercial">Mais comercial</button><button type="button" class="btn" data-act="outra">Outra versão</button>
+   </div>
+   <div class="pb-ask"><input type="text" placeholder="Pedir ao agente (ex.: fala da garantia)" maxlength="600"><button type="button" class="btn" data-act="pedido">Pedir</button></div>
+   <div class="pb-rules">{% for n in r.regras %}<div class="pb-warn">✓ {{ n }}</div>{% endfor %}{% for g in r.grave %}<div class="pb-bad">⛔ {{ g }}</div>{% endfor %}</div>
+  </div>
+  {% endfor %}
+ </div>
+
+ <div class="card">
+  <h2><b>4</b> Quando</h2>
+  <div style="margin-bottom:8px"><button type="button" class="btn" id="acc-all">Aceitar todas as sugeridas</button></div>
+  {% for r in rows if not (r.problemas and not r.marcada) %}
+  <div class="pb-when{{ '' if r.marcada else ' hide' }}" data-acc="{{ r.id }}" data-sug="{{ r.sugerida }}">
+   <span class="nm">{{ net_name(r.name) }}<br><span class="muted wtxt" style="font-size:13px">{% if r.quando %}{{ r.quando_txt }}{% else %}{{ r.sugerida_txt }}{% endif %}</span>
+    <span class="pb-tag{{ ' ok' if r.quando }}">{% if r.quando and r.quando == r.sugerida %}Sugerida · aceite{% elif r.quando %}Escolhida{% else %}Sugerida{% endif %}</span></span>
+   <input type="hidden" name="quando_{{ r.id }}" value="{{ r.quando }}">
+   <input type="datetime-local" class="pick" value="{{ r.quando or r.sugerida }}" style="display:none">
+   <button type="button" class="btn change">Mudar</button>
+   {% if r.porque %}<div class="pb-note" style="flex-basis:100%">Sugerida pelas {{ r.porque }}.</div>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="pb-note">Nada é publicado sem escolher a hora: carregue «Aceitar todas as sugeridas» ou «Mudar».</div>
+ </div>
+
+ <div id="logos-ok" style="display:none" class="card"><label style="display:flex;gap:8px;align-items:flex-start;margin:0"><input type="checkbox" name="logos_ok" value="1" style="width:18px;height:18px"> Confirmo que não há estrela da Mercedes-Benz nem outros logótipos à vista.</label></div>
+
+ <div class="pb-go" id="publicar"><button class="btn primary" id="go">Publicar em todas (<span id="n">0</span>)</button>
+  <div class="pb-note" id="go-why" style="text-align:center"></div></div>
+ </form>
+<script>
+(function(){
+ const L={{ lote.id }}, form=document.getElementById('pub'), go=document.getElementById('go');
+ const post=(url,data)=>fetch(url,{method:'POST',body:new URLSearchParams(data)}).then(r=>r.json());
+ const box=a=>[...document.querySelectorAll('[data-acc="'+a+'"]')];
+ const checks=[...form.querySelectorAll('input[type=checkbox][data-acc]')];
+ function update(){
+  let n=0,missing=0;
+  checks.forEach(c=>{box(c.dataset.acc).forEach(el=>{if(el.classList.contains('pb-net')||el.classList.contains('pb-when'))el.classList.toggle('hide',!c.checked)});
+   if(c.checked){n++;const h=form.querySelector('input[name="quando_'+c.dataset.acc+'"]');if(h&&!h.value)missing++;}});
+  document.getElementById('n').textContent=n;
+  go.disabled=!n||missing>0;
+  document.getElementById('go-why').textContent=!n?'Marque pelo menos uma conta.':(missing?('Falta escolher a hora em '+missing+(missing>1?' contas':' conta')+'.'):'');
+ }
+ checks.forEach(c=>c.addEventListener('change',update));
+ function fmt(v){if(!v)return'';const d=new Date(v),w=['dom','seg','ter','qua','qui','sex','sáb'][d.getDay()];
+  return w+' '+String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+' às '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
+ function setWhen(row,v,sug){row.querySelector('input[type=hidden]').value=v;row.querySelector('.wtxt').textContent=fmt(v);
+  const t=row.querySelector('.pb-tag');t.textContent=sug?'Sugerida · aceite':'Escolhida';t.classList.add('ok');update();}
+ document.querySelectorAll('.pb-when').forEach(row=>{
+  const pick=row.querySelector('.pick');
+  row.querySelector('.change').addEventListener('click',()=>{pick.style.display='';pick.focus();if(pick.showPicker)try{pick.showPicker()}catch(e){}});
+  pick.addEventListener('change',()=>{if(pick.value)setWhen(row,pick.value,pick.value===row.dataset.sug)});
+ });
+ document.getElementById('acc-all').addEventListener('click',()=>{document.querySelectorAll('.pb-when').forEach(row=>{
+  const h=row.querySelector('input[type=hidden]');if(!h.value&&row.dataset.sug)setWhen(row,row.dataset.sug,true)})});
+ // capa
+ document.querySelectorAll('.pb-capas button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.pb-capas button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+  post('/publicar/'+L+'/capa',{n:b.dataset.n});const v=document.querySelector('.pb-media video');if(v)v.poster=b.querySelector('img').src;}));
+ // regras da marca enquanto se escreve
+ function rules(net,res){const d=net.querySelector('.pb-rules');d.innerHTML='';
+  (res.regras||[]).forEach(t=>{const e=document.createElement('div');e.className='pb-warn';e.textContent='✓ '+t;d.appendChild(e)});
+  (res.grave||[]).forEach(t=>{const e=document.createElement('div');e.className='pb-bad';e.textContent='⛔ '+t;d.appendChild(e)});}
+ let timer;
+ document.querySelectorAll('.pb-net').forEach(net=>{
+  const ta=net.querySelector('textarea'),acc=net.dataset.acc,ask=net.querySelector('.pb-ask input');
+  ta.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>post('/publicar/'+L+'/verificar',{conta:acc,legenda:ta.value}).then(r=>rules(net,r)).catch(()=>{}),700)});
+  net.querySelectorAll('[data-act]').forEach(b=>b.addEventListener('click',()=>{
+   const act=b.dataset.act,ped=act==='pedido'?ask.value.trim():'';if(act==='pedido'&&!ped){ask.focus();return;}
+   const old=b.textContent;b.disabled=true;b.textContent='…';
+   post('/publicar/'+L+'/legenda',{conta:acc,acao:act==='pedido'?'':act,pedido:ped,legenda:ta.value}).then(r=>{
+    if(r.legenda){ta.value=r.legenda;rules(net,r);if(act==='pedido')ask.value='';}else alert(r.erro||'Tente outra vez.');
+   }).catch(()=>alert('Sem ligação. Tente outra vez.')).finally(()=>{b.disabled=false;b.textContent=old;});}));
+ });
+ // legendas da IA ao abrir (se ainda não houver)
+ const empty=[...document.querySelectorAll('.pb-net textarea')].filter(t=>!t.value.trim());
+ const st=document.getElementById('ia-state');
+ function showLogos(l){const d=document.getElementById('logos');d.innerHTML='';if(l&&l.length){
+  d.innerHTML='<div class="pb-bad" style="margin-bottom:8px"></div>';d.firstChild.textContent='⚠ A IA viu no conteúdo: '+l.join(', ')+'. Os carros não podem mostrar a estrela da Mercedes-Benz nem outros logótipos.';
+  document.getElementById('logos-ok').style.display='';}}
+ showLogos({{ (lote.logotipos or [])|tojson }});
+ if(empty.length && !{{ 'true' if lote.legendas_ok else 'false' }}){
+  st.textContent='· a IA está a escrever…';
+  post('/publicar/'+L+'/legendas',{}).then(r=>{
+   Object.entries(r.legendas||{}).forEach(([a,t])=>{const ta=document.querySelector('textarea[data-acc="'+a+'"]');if(ta&&!ta.value.trim()){ta.value=t;ta.dispatchEvent(new Event('input'));}});
+   showLogos(r.logotipos);st.textContent=r.erro?'· '+r.erro:'· feitas pela IA, pode editar';
+  }).catch(()=>{st.textContent='· a IA não respondeu: escreva à mão ou carregue «Outra versão»';});
+ }
+ form.addEventListener('submit',()=>{go.disabled=true;go.textContent='A enviar…'});
+ update();
+})();
+</script>
+{% endif %}
+</div>
+{% endblock %}

@@ -85,8 +85,11 @@ def publish_post(conn, post_id: int, dry_run: bool = False) -> str:
         _collab = [str(c) for c in (_extra.get("colaboradores") or [])] if acc.platform == "instagram" else []
     except (ValueError, AttributeError):
         _ai, _collab = False, []
+    from . import equipa
+    team_post = equipa.is_team_post(row)      # espaço da equipa: avisos para quem publicou, não para o David
     req = PublishRequest(account=acc, format=row["format"], caption=caption_with_tags(row), media=media,
-                         cover=cover, title=row["title"] or "", ai_generated=_ai, collaborators=_collab)
+                         cover=cover, title=row["title"] or "", ai_generated=_ai, collaborators=_collab,
+                         notify_user=equipa.publisher_of(row) if team_post else None)
     if dry_run:
         return f"#{post_id} [simulação] {acc.name}: {row['format']} com {len(media)} ficheiro(s)"
     if not dry_run:
@@ -107,6 +110,11 @@ def publish_post(conn, post_id: int, dry_run: bool = False) -> str:
         when = datetime.now().strftime("%d/%m %H:%M")
         update_post(conn, post_id, status="failed", error=f"[{when}] {msg}"[:1500])
         _log_failure(post_id, acc.name, msg, redact(traceback.format_exc()))
+        if team_post:                         # nova tentativa sozinha; à 2.ª falha, aviso a quem publicou
+            print(redact(traceback.format_exc()))
+            if equipa.retry_or_fail(conn, get_post(conn, post_id), msg):
+                return f"#{post_id} falhou (nova tentativa automática daqui a {equipa.RETRY_MINUTES} min): {msg}"
+            return f"#{post_id} FALHOU (2.ª tentativa): {msg}"
         try:
             notify.send(f"⚠️ Falhou a publicação #{post_id} em {acc.name} ({when}).\nMotivo: {msg[:1200]}\n"
                         f"Veja o rascunho no dashboard; depois de corrigir, use \"Tentar outra vez\".")
@@ -117,6 +125,8 @@ def publish_post(conn, post_id: int, dry_run: bool = False) -> str:
         return f"#{post_id} FALHOU: {msg}"
     status = res.status or "published"
     update_post(conn, post_id, status=status, remote_id=res.remote_id, remote_url=res.url, error=res.note or None)
+    if team_post:                             # quem publicou já recebeu o que precisa (TikTok/LinkedIn)
+        return f"#{post_id} {status} em {acc.name} {res.url or ''} {res.note}".strip()
     _confirm(acc, row, status, res)
     _team(conn, post_id, {"assist_sent": "manual", "tiktok_draft": "tiktok", "published": "publicado"}.get(status, ""),
           res.url or "")
