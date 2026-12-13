@@ -812,6 +812,18 @@ def cmd_backup(a):
     print(f"Cópia da base de dados: {dest}" if dest else "Ainda não há base de dados.")
 
 
+def cmd_apagar_publicacoes(a):
+    """Apaga DE VEZ publicações que nunca saíram numa rede (cópia de segurança antes; ver apagar.py)."""
+    from .apagar import delete_posts, parse_ids, summary
+    try:
+        ids = parse_ids(" ".join(a.ids))
+    except ValueError as exc:
+        raise SystemExit(f"Números inválidos: {exc}")
+    if not ids:
+        raise SystemExit("Indique os números das publicações (ex.: 89,90,91,97-120).")
+    print(summary(delete_posts(ids)))
+
+
 def cmd_reject(a):
     with connect() as conn:
         for pid in a.ids:
@@ -1717,6 +1729,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--estado", choices=["idea", "draft", "approved"], help="por defeito: 'draft' (Para aprovar)")
     s = add("backup", cmd_backup, "cópia de segurança da base de dados (data/backups/)")
     s.add_argument("motivo", nargs="?", default="manual")
+    s = add("apagar-publicacoes", cmd_apagar_publicacoes,
+            "apaga DE VEZ publicações nunca publicadas (ex.: 89,90,91,97-120; cópia de segurança antes)")
+    s.add_argument("ids", nargs="+", help="números separados por vírgulas e/ou intervalos com traço")
     s = add("reject", cmd_reject, "rejeita publicações"); s.add_argument("ids", nargs="+", type=int)
     s.add_argument("--regenerate", action="store_true")
     s = add("calendar", cmd_calendar, "agenda de conteúdos")

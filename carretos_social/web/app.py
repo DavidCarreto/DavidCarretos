@@ -652,7 +652,8 @@ def approve_page(request: Request):
     with connect() as conn:
         rows = [_post_view(conn, r) for r in conn.execute(
             f"SELECT * FROM posts WHERE status='draft' AND {where} ORDER BY scheduled_at IS NULL, scheduled_at", params)]
-    return _render(request, "approve.html", {"posts": rows, "post_groups": _group_posts(rows), "page": "approve"})
+    return _render(request, "approve.html", {"posts": rows, "post_groups": _group_posts(rows), "page": "approve",
+                                             "can_delete": _can_delete(me)})
 
 
 @app.post("/aprovar/todas")
@@ -688,6 +689,53 @@ async def approve_all(request: Request):
         f" Ficaram {len(blocked)} por aprovar porque têm problemas a corrigir: " + ", ".join(f"#{i}" for i in blocked)
         if blocked else "")
     return RedirectResponse("/aprovar?msg=" + quote(msg), 303)
+
+
+def _can_delete(me) -> bool:
+    """«Apagar de vez»: só o dono (o David), fora do modo equipa."""
+    return bool(me and getattr(me, "is_owner", False) and me.is_admin and not getattr(me, "team_mode", False))
+
+
+def _apagaveis() -> set[str]:
+    from ..apagar import APAGAVEIS
+    return set(APAGAVEIS)
+
+
+def _delete_msg(res: dict) -> str:
+    msg = f"🗑 Apagadas de vez: {len(res['apagadas'])}" + (
+        " (" + ", ".join(f"#{i}" for i in res["apagadas"]) + ")" if res["apagadas"] else "") + "."
+    if res["nao"]:
+        msg += " Não apagadas: " + "; ".join(f"#{i} ({m})" for i, m in res["nao"]) + "."
+    return msg
+
+
+@app.post("/post/{pid}/apagar")
+def post_delete(request: Request, pid: int):
+    """Apaga DE VEZ uma publicação nunca publicada (só o dono; cópia de segurança da base de dados antes)."""
+    from urllib.parse import quote
+    from ..apagar import delete_posts
+    me = request.state.user
+    if not _can_delete(me):
+        return _forbidden("Só o dono pode apagar publicações de vez.")
+    res = delete_posts([pid])
+    if not res["apagadas"]:
+        return RedirectResponse(f"/post/{pid}?falha=" + quote(_delete_msg(res)), 303)
+    return RedirectResponse("/aprovar?msg=" + quote(_delete_msg(res)), 303)
+
+
+@app.post("/aprovar/apagar")
+async def approve_delete(request: Request):
+    """«Apagar de vez as selecionadas» em «Para aprovar» (só o dono; as mesmas regras)."""
+    from urllib.parse import quote
+    from ..apagar import delete_posts
+    me = request.state.user
+    if not _can_delete(me):
+        return _forbidden("Só o dono pode apagar publicações de vez.")
+    form = await request.form()
+    ids = sorted({int(x) for x in form.getlist("ids") if str(x).isdigit()})
+    if not ids:
+        return RedirectResponse("/aprovar?msg=" + quote("Selecione pelo menos uma publicação (as caixas ☐)."), 303)
+    return RedirectResponse("/aprovar?msg=" + quote(_delete_msg(delete_posts(ids))), 303)
 
 
 def _li_preview(p: dict) -> dict | None:
@@ -939,6 +987,7 @@ def post_page(request: Request, pid: int):
                                           "copy_ok": bool(me.creatable_accounts),
                                           "copied": request.query_params.get("copiada", ""),
                                           "can_approve": me.can_approve(acc), "history": history,
+                                          "can_delete": _can_delete(me) and p["status"] in _apagaveis(),
                                           "suggested": suggested, "fix_hint": _fix_hint(p.get("error") or ""),
                                           "approve_error": request.query_params.get("erro") == "aprovar",
                                           "estilo": estilo})
