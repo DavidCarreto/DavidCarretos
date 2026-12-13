@@ -913,7 +913,7 @@ def team_captions(accs: list[Account], brief: str, images: list[bytes] | None = 
     if not accs:
         return {"legendas": {}, "logotipos": []}
     item = _obj({"conta": STR, "caption": STR, "hashtags": STRS})
-    schema = _obj({"legendas": {"type": "array", "items": item}, "logotipos": STRS})
+    schema = _obj({"geral": STR, "legendas": {"type": "array", "items": item}, "logotipos": STRS})
     lines = "\n".join(f"- {a.id}: {_account_line(a, captions=True)} {TEAM_NETWORK_RULES.get(a.platform, '')}"
                       for a in accs)
     text = f"""Contas onde vai sair este conteúdo (uma legenda para cada, no tom da marca e da rede):
@@ -925,14 +925,17 @@ O que a equipa diz sobre o conteúdo (pode estar vazio): \"\"\"{(brief or '')[:1
 {'As imagens são fotogramas/imagens do conteúdo carregado.' if images else 'Não há imagens: usa só a descrição.'}
 
 Responde:
-- legendas: uma por conta (campo conta = o id da conta), legenda pronta a publicar e hashtags.
+- geral: a legenda da MARCA (a mensagem base, sem hashtags), que quem publica lê e ajusta.
+- legendas: uma por conta (campo conta = o id da conta), a legenda «geral» adaptada a essa rede, pronta a
+  publicar, e as hashtags.
 - logotipos: lista do que vês nas imagens que viole a marca: a estrela da Mercedes-Benz (emblema ou grelha
   com a estrela) ou logótipos de OUTRAS marcas bem visíveis (vazio se não houver ou se não houver imagens)."""
     content = [*_image_blocks(images or []), {"type": "text", "text": text}]
     res = _ask(content, schema, max_tokens=6000, effort="low")
     out = {r["conta"]: {"caption": (r.get("caption") or "").strip(), "hashtags": r.get("hashtags") or []}
            for r in res.get("legendas") or [] if r.get("conta")}
-    return {"legendas": out, "logotipos": [x for x in res.get("logotipos") or [] if x.strip()]}
+    return {"geral": (res.get("geral") or "").strip(), "legendas": out,
+            "logotipos": [x for x in res.get("logotipos") or [] if x.strip()]}
 
 
 def team_rewrite(acc: Account, caption: str, action: str = "", request: str = "", brief: str = "") -> str:
@@ -949,3 +952,32 @@ Legenda atual:
 {what or 'Melhora a legenda.'}
 caption: a nova legenda (com as hashtags no fim, se as usares)."""
     return (_ask(prompt, schema, max_tokens=2500, effort="low") or {}).get("caption", "").strip()
+
+
+def team_rewrite_brand(accs: list[Account], base: str, action: str = "", request: str = "", brief: str = "") -> dict:
+    """Botões rápidos e «Pedir ao agente» na legenda da MARCA: reescreve a legenda da marca e volta a adaptá-la a
+    cada rede dessa marca, numa só chamada. Devolve {"geral": str, "legendas": {conta: legenda com hashtags}}."""
+    if not accs:
+        return {"geral": "", "legendas": {}}
+    what = TEAM_ACTIONS.get(action) or ""
+    if request:
+        what = (what + "\n" if what else "") + f"Pedido de quem publica: {request[:600]}"
+    item = _obj({"conta": STR, "caption": STR})
+    schema = _obj({"geral": STR, "legendas": {"type": "array", "items": item}})
+    lines = "\n".join(f"- {a.id}: {_account_line(a, captions=True)} {TEAM_NETWORK_RULES.get(a.platform, '')}"
+                      for a in accs)
+    prompt = f"""Contas desta marca (uma legenda para cada):
+{lines}
+
+{TEAM_RULES}
+Conteúdo (descrição da equipa, pode estar vazia): \"\"\"{(brief or '')[:800]}\"\"\"
+Legenda atual da marca:
+\"\"\"{(base or '')[:3000]}\"\"\"
+{what or 'Melhora a legenda.'}
+Responde:
+- geral: a nova legenda da marca (sem hashtags).
+- legendas: uma por conta (conta = o id), a nova legenda adaptada a essa rede, com as hashtags no fim."""
+    res = _ask(prompt, schema, max_tokens=5000, effort="low") or {}
+    return {"geral": (res.get("geral") or "").strip(),
+            "legendas": {r["conta"]: (r.get("caption") or "").strip() for r in res.get("legendas") or []
+                         if r.get("conta")}}

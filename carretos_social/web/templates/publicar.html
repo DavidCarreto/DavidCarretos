@@ -12,7 +12,12 @@
 .pb-acc label{display:flex;align-items:center;gap:6px;padding:8px 10px;background:var(--secondary-bg);cursor:pointer;margin:0;font-size:14px}
 .pb-acc label.off{opacity:.5}.pb-acc input{width:18px;height:18px}
 .pb-net{border-top:1px solid var(--border);padding:12px 0}.pb-net:first-of-type{border-top:0;padding-top:0}
-.pb-net.hide{display:none}
+.pb-net.hide,.pb-brand.hide{display:none}
+.pb-brand{border-top:1px solid var(--border);padding:12px 0}.pb-brand:first-of-type{border-top:0;padding-top:0}
+.pb-bname{font-size:15px;font-weight:600;margin-bottom:6px}
+.pb-brand>textarea{width:100%;min-height:130px;font:inherit;font-size:14px}
+.pb-per{margin-top:8px}.pb-per summary{cursor:pointer;font-size:14px;color:var(--primary-solid);padding:6px 0}
+.pb-per .pb-net{padding:10px 0 0;border-top:1px dashed var(--border)}
 .pb-net textarea{width:100%;min-height:130px;font:inherit;font-size:14px}
 .pb-quick{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.pb-quick .btn{min-height:32px;font-size:13px;padding:0 10px}
 .pb-ask{display:flex;gap:6px}.pb-ask input{flex:1;min-width:0}
@@ -76,17 +81,29 @@
  <div class="card">
   <h2><b>3</b> Legendas <span id="ia-state" class="muted" style="font-weight:400;font-size:13px"></span></h2>
   <div id="logos"></div>
-  {% for r in rows if not (r.problemas and not r.marcada) %}
-  <div class="pb-net{{ '' if r.marcada else ' hide' }}" data-acc="{{ r.id }}">
-   <div style="font-size:14px;font-weight:600">{{ net_name(r.name) }}{% if r.formato and r.formato != 'tal como está' %} <span class="pb-tag">{{ r.formato }}</span>{% endif %}
-    {% if r.platform == 'tiktok' %} <span class="pb-tag">fica nos rascunhos do TikTok: recebe a legenda no Telegram</span>{% elif r.mode == 'assist' %} <span class="pb-tag">fica pronto: recebe o aviso no Telegram para publicar na app</span>{% endif %}</div>
-   <textarea name="legenda_{{ r.id }}" data-acc="{{ r.id }}" placeholder="A IA está a escrever…">{{ r.legenda }}</textarea>
+  {% for m in marcas %}
+  <div class="pb-brand" data-marca="{{ m.id }}">
+   <div class="pb-bname">{{ m.nome }} <span class="muted pb-count" style="font-weight:400;font-size:13px"></span></div>
+   <textarea class="brand-ta" name="marca_{{ m.id }}" data-marca="{{ m.id }}" placeholder="A IA está a escrever…">{{ m.legenda }}</textarea>
    <div class="pb-quick">
     <button type="button" class="btn" data-act="curta">Mais curta</button><button type="button" class="btn" data-act="direta">Mais direta</button>
     <button type="button" class="btn" data-act="comercial">Mais comercial</button><button type="button" class="btn" data-act="outra">Outra versão</button>
    </div>
    <div class="pb-ask"><input type="text" placeholder="Pedir ao agente (ex.: fala da garantia)" maxlength="600"><button type="button" class="btn" data-act="pedido">Pedir</button></div>
-   <div class="pb-rules">{% for n in r.regras %}<div class="pb-warn">✓ {{ n }}</div>{% endfor %}{% for g in r.grave %}<div class="pb-bad">⛔ {{ g }}</div>{% endfor %}</div>
+   <div class="pb-note">A IA adapta esta legenda a cada rede. Se a escrever à mão, vai igual para todas as redes da marca.</div>
+   <div class="brand-rules"></div>
+   <details class="pb-per"><summary>Ver por rede</summary>
+   {% for r in m.redes %}
+    <div class="pb-net{{ '' if r.marcada else ' hide' }}" data-acc="{{ r.id }}" data-marca="{{ m.id }}" data-name="{{ r.name }}">
+     <div style="font-size:14px;font-weight:600">{{ net_name(r.name) }}{% if r.formato and r.formato != 'tal como está' %} <span class="pb-tag">{{ r.formato }}</span>{% endif %}
+      {% if r.platform == 'tiktok' %} <span class="pb-tag">fica nos rascunhos do TikTok: recebe a legenda no Telegram</span>{% elif r.mode == 'assist' %} <span class="pb-tag">fica pronto: recebe o aviso no Telegram para publicar na app</span>{% endif %}
+      <span class="pb-tag own"{% if not r.propria %} style="display:none"{% endif %}>mudada à mão</span></div>
+     <textarea name="legenda_{{ r.id }}" data-acc="{{ r.id }}" data-marca="{{ m.id }}" placeholder="A IA está a escrever…">{{ r.legenda }}</textarea>
+     <input type="hidden" name="propria_{{ r.id }}" value="{{ '1' if r.propria else '' }}">
+     <div class="pb-rules">{% for n in r.regras %}<div class="pb-warn">✓ {{ n }}</div>{% endfor %}{% for g in r.grave %}<div class="pb-bad">⛔ {{ g }}</div>{% endfor %}</div>
+    </div>
+   {% endfor %}
+   </details>
   </div>
   {% endfor %}
  </div>
@@ -114,19 +131,50 @@
  </form>
 <script>
 (function(){
- const L={{ lote.id }}, form=document.getElementById('pub'), go=document.getElementById('go');
- const post=(url,data)=>fetch(url,{method:'POST',body:new URLSearchParams(data)}).then(r=>r.json());
- const box=a=>[...document.querySelectorAll('[data-acc="'+a+'"]')];
+ const L={{ lote.id }}, form=document.getElementById('pub'), go=document.getElementById('go'), why=document.getElementById('go-why');
+ const post=(url,data)=>fetch(url,{method:'POST',body:data instanceof FormData?data:new URLSearchParams(data)}).then(r=>r.json());
  const checks=[...form.querySelectorAll('input[type=checkbox][data-acc]')];
- function update(){
-  let n=0,missing=0;
-  checks.forEach(c=>{box(c.dataset.acc).forEach(el=>{if(el.classList.contains('pb-net')||el.classList.contains('pb-when'))el.classList.toggle('hide',!c.checked)});
-   if(c.checked){n++;const h=form.querySelector('input[name="quando_'+c.dataset.acc+'"]');if(h&&!h.value)missing++;}});
-  document.getElementById('n').textContent=n;
-  go.disabled=!n||missing>0;
-  document.getElementById('go-why').textContent=!n?'Marque pelo menos uma conta.':(missing?('Falta escolher a hora em '+missing+(missing>1?' contas':' conta')+'.'):'');
+ const nets=[...document.querySelectorAll('.pb-net')];
+ const net=a=>document.querySelector('.pb-net[data-acc="'+a+'"]');
+ const avisos={};            // conta -> {regras, grave}
+ let pending=0, writing=false;
+ const isOn=a=>{const c=form.querySelector('input[type=checkbox][data-acc="'+a+'"]');return c&&c.checked;};
+ function mk(cls,txt){const e=document.createElement('div');e.className=cls;e.textContent=txt;return e;}
+ // ⛔ junto da legenda certa: na rede («Ver por rede») e, resumido com o nome da rede, debaixo da legenda da marca
+ function paint(){
+  nets.forEach(n=>{const a=n.dataset.acc,v=avisos[a]||{regras:[],grave:[]},d=n.querySelector('.pb-rules');d.innerHTML='';
+   v.regras.forEach(t=>d.appendChild(mk('pb-warn','✓ '+t)));v.grave.forEach(t=>d.appendChild(mk('pb-bad','⛔ '+t)));});
+  document.querySelectorAll('.pb-brand').forEach(b=>{const d=b.querySelector('.brand-rules');d.innerHTML='';
+   const mine=nets.filter(n=>n.dataset.marca===b.dataset.marca&&isOn(n.dataset.acc));
+   mine.forEach(n=>(avisos[n.dataset.acc]||{grave:[]}).grave.forEach(t=>d.appendChild(mk('pb-bad','⛔ '+n.dataset.name+': '+t))));
+   b.querySelector('.pb-count').textContent=mine.length?'· vai para '+mine.length+(mine.length>1?' redes':' rede'):'';
+   b.classList.toggle('hide',!mine.length);});
  }
+ function update(){
+  let n=0,missing=0,bad=null;
+  checks.forEach(c=>{const a=c.dataset.acc;document.querySelectorAll('.pb-net[data-acc="'+a+'"],.pb-when[data-acc="'+a+'"]').forEach(el=>el.classList.toggle('hide',!c.checked));
+   if(!c.checked)return;n++;const h=form.querySelector('input[name="quando_'+a+'"]');if(h&&!h.value)missing++;
+   const ta=form.querySelector('textarea[name="legenda_'+a+'"]');
+   if(!bad&&ta&&(!ta.value.trim()||((avisos[a]||{}).grave||[]).length))bad=net(a).dataset.name;});
+  const logos=document.getElementById('logos-ok'),logosBad=logos.style.display!=='none'&&!logos.querySelector('input').checked;
+  paint();
+  document.getElementById('n').textContent=n;
+  let msg='';
+  if(!n)msg='Marque pelo menos uma conta.';
+  else if(writing)msg='A IA está a escrever as legendas…';
+  else if(bad)msg='Corrija a legenda de '+bad+'.';
+  else if(logosBad)msg='Confirme que não há estrela nem logótipos (ou troque o conteúdo).';
+  else if(pending)msg='A verificar as legendas…';
+  else if(missing)msg='Falta escolher a hora em '+missing+(missing>1?' contas':' conta')+'.';
+  go.disabled=!!msg; why.textContent=msg; why.classList.toggle('pb-bad',!!(bad||logosBad));
+ }
+ // verificar todas as legendas (regras da marca do servidor) sem recarregar
+ let vt;
+ function verify(now){clearTimeout(vt);pending++;update();vt=setTimeout(()=>{const fd=new FormData();
+  nets.forEach(n=>{const ta=n.querySelector('textarea');fd.append('legenda_'+n.dataset.acc,ta.value)});
+  post('/publicar/'+L+'/verificar',fd).then(r=>{Object.assign(avisos,r.avisos||{});}).catch(()=>{}).finally(()=>{pending=0;update();});},now?0:500);}
  checks.forEach(c=>c.addEventListener('change',update));
+ document.querySelector('#logos-ok input').addEventListener('change',update);
  function fmt(v){if(!v)return'';const d=new Date(v),w=['dom','seg','ter','qua','qui','sex','sáb'][d.getDay()];
   return w+' '+String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+' às '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
  function setWhen(row,v,sug){row.querySelector('input[type=hidden]').value=v;row.querySelector('.wtxt').textContent=fmt(v);
@@ -142,36 +190,42 @@
  document.querySelectorAll('.pb-capas button').forEach(b=>b.addEventListener('click',()=>{
   document.querySelectorAll('.pb-capas button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
   post('/publicar/'+L+'/capa',{n:b.dataset.n});const v=document.querySelector('.pb-media video');if(v)v.poster=b.querySelector('img').src;}));
- // regras da marca enquanto se escreve
- function rules(net,res){const d=net.querySelector('.pb-rules');d.innerHTML='';
-  (res.regras||[]).forEach(t=>{const e=document.createElement('div');e.className='pb-warn';e.textContent='✓ '+t;d.appendChild(e)});
-  (res.grave||[]).forEach(t=>{const e=document.createElement('div');e.className='pb-bad';e.textContent='⛔ '+t;d.appendChild(e)});}
- let timer;
- document.querySelectorAll('.pb-net').forEach(net=>{
-  const ta=net.querySelector('textarea'),acc=net.dataset.acc,ask=net.querySelector('.pb-ask input');
-  ta.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>post('/publicar/'+L+'/verificar',{conta:acc,legenda:ta.value}).then(r=>rules(net,r)).catch(()=>{}),700)});
-  net.querySelectorAll('[data-act]').forEach(b=>b.addEventListener('click',()=>{
-   const act=b.dataset.act,ped=act==='pedido'?ask.value.trim():'';if(act==='pedido'&&!ped){ask.focus();return;}
-   const old=b.textContent;b.disabled=true;b.textContent='…';
-   post('/publicar/'+L+'/legenda',{conta:acc,acao:act==='pedido'?'':act,pedido:ped,legenda:ta.value}).then(r=>{
-    if(r.legenda){ta.value=r.legenda;rules(net,r);if(act==='pedido')ask.value='';}else alert(r.erro||'Tente outra vez.');
-   }).catch(()=>alert('Sem ligação. Tente outra vez.')).finally(()=>{b.disabled=false;b.textContent=old;});}));
+ // legenda de uma rede mudada à mão: passa a ser «dela» (a legenda da marca já não a substitui)
+ nets.forEach(n=>{const ta=n.querySelector('textarea');ta.addEventListener('input',()=>{
+  n.querySelector('input[name^="propria_"]').value='1';n.querySelector('.own').style.display='';verify();});});
+ // legenda da marca: escrita à mão vai igual para as redes da marca que não foram mudadas à mão
+ document.querySelectorAll('.pb-brand').forEach(b=>{
+  const ta=b.querySelector('.brand-ta'),g=b.dataset.marca,ask=b.querySelector('.pb-ask input');
+  ta.addEventListener('input',()=>{nets.filter(n=>n.dataset.marca===g&&n.querySelector('input[name^="propria_"]').value!=='1')
+   .forEach(n=>{n.querySelector('textarea').value=ta.value;});verify();});
+  b.querySelectorAll('[data-act]').forEach(btn=>btn.addEventListener('click',()=>{
+   const act=btn.dataset.act,ped=act==='pedido'?ask.value.trim():'';if(act==='pedido'&&!ped){ask.focus();return;}
+   const old=btn.textContent;btn.disabled=true;btn.textContent='…';
+   post('/publicar/'+L+'/marca',{marca:g,acao:act==='pedido'?'':act,pedido:ped,legenda:ta.value}).then(r=>{
+    if(r.erro){alert(r.erro);return;}
+    ta.value=r.geral||ta.value;
+    Object.entries(r.legendas||{}).forEach(([a,t])=>{const n=net(a);if(!n)return;n.querySelector('textarea').value=t;
+     n.querySelector('input[name^="propria_"]').value='';n.querySelector('.own').style.display='none';});
+    Object.assign(avisos,r.avisos||{});if(act==='pedido')ask.value='';update();
+   }).catch(()=>alert('Sem ligação. Tente outra vez.')).finally(()=>{btn.disabled=false;btn.textContent=old;});}));
  });
  // legendas da IA ao abrir (se ainda não houver)
- const empty=[...document.querySelectorAll('.pb-net textarea')].filter(t=>!t.value.trim());
  const st=document.getElementById('ia-state');
  function showLogos(l){const d=document.getElementById('logos');d.innerHTML='';if(l&&l.length){
-  d.innerHTML='<div class="pb-bad" style="margin-bottom:8px"></div>';d.firstChild.textContent='⚠ A IA viu no conteúdo: '+l.join(', ')+'. Os carros não podem mostrar a estrela da Mercedes-Benz nem outros logótipos.';
-  document.getElementById('logos-ok').style.display='';}}
+  d.appendChild(mk('pb-bad','⚠ A IA viu no conteúdo: '+l.join(', ')+'. Os carros não podem mostrar a estrela da Mercedes-Benz nem outros logótipos.'));
+  d.firstChild.style.marginBottom='8px';document.getElementById('logos-ok').style.display='';}}
  showLogos({{ (lote.logotipos or [])|tojson }});
+ const empty=nets.filter(n=>!n.querySelector('textarea').value.trim());
  if(empty.length && !{{ 'true' if lote.legendas_ok else 'false' }}){
-  st.textContent='· a IA está a escrever…';
+  writing=true;st.textContent='· a IA está a escrever…';
   post('/publicar/'+L+'/legendas',{}).then(r=>{
-   Object.entries(r.legendas||{}).forEach(([a,t])=>{const ta=document.querySelector('textarea[data-acc="'+a+'"]');if(ta&&!ta.value.trim()){ta.value=t;ta.dispatchEvent(new Event('input'));}});
+   Object.entries(r.marcas||{}).forEach(([g,t])=>{const ta=document.querySelector('.brand-ta[data-marca="'+g+'"]');if(ta&&!ta.value.trim())ta.value=t;});
+   Object.entries(r.legendas||{}).forEach(([a,t])=>{const n=net(a);if(n&&!n.querySelector('textarea').value.trim())n.querySelector('textarea').value=t;});
    showLogos(r.logotipos);st.textContent=r.erro?'· '+r.erro:'· feitas pela IA, pode editar';
-  }).catch(()=>{st.textContent='· a IA não respondeu: escreva à mão ou carregue «Outra versão»';});
- }
- form.addEventListener('submit',()=>{go.disabled=true;go.textContent='A enviar…'});
+  }).catch(()=>{st.textContent='· a IA não respondeu: escreva à mão ou carregue «Outra versão»';})
+   .finally(()=>{writing=false;verify(true);});
+ } else verify(true);
+ form.addEventListener('submit',e=>{if(go.disabled){e.preventDefault();return;}go.disabled=true;go.textContent='A enviar…'});
  update();
 })();
 </script>

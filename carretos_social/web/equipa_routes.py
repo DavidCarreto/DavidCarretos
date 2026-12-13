@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 
 from .. import equipa
 from .. import config
-from ..config import accounts, facts_brand
+from ..config import accounts, groups
 from ..db import connect
 from . import jobs
 from .app import _forbidden, _render, app
@@ -61,9 +61,22 @@ def _view(lote: dict, me) -> list[dict]:
                      "sugerida": c.get("sugerida") or "", "sugerida_txt": _label(c.get("sugerida") or ""),
                      "porque": c.get("porque") or "", "quando": c.get("quando") or "",
                      "quando_txt": _label(c.get("quando") or ""), "formato": note, "problemas": problems,
-                     "regras": rule_notes, "grave": grave, "mode": acc.mode, "connected": acc.connected})
+                     "regras": rule_notes, "grave": grave, "mode": acc.mode, "connected": acc.connected,
+                     "propria": bool(c.get("propria"))})
     rows.sort(key=lambda r: (r["group"] != "carretos", r["name"]))
     return rows
+
+
+def _brands(lote: dict, rows: list[dict]) -> list[dict]:
+    """Uma legenda por marca (Carretos Group, AURON), com as redes dessa marca por baixo («Ver por rede»)."""
+    out = []
+    for g in groups():
+        nets = [r for r in rows if r["group"] == g["id"] and not (r["problemas"] and not r["marcada"])]
+        if nets:
+            out.append({"id": g["id"], "nome": g.get("short") or g["name"], "redes": nets,
+                        "legenda": ((lote.get("marcas") or {}).get(g["id"]) or {}).get("legenda", "")})
+    out.sort(key=lambda b: b["id"] != "carretos")
+    return out
 
 
 # ------------------------------------------------------------------ Publicar
@@ -149,7 +162,9 @@ def publicar_lote(request: Request, lote_id: int, erro: str = ""):
         return _forbidden("Este conteúdo não existe ou não é seu.")
     if lote["status"] != "aberto":
         return RedirectResponse("/semana", 303)
-    return _render(request, "publicar.html", {"page": "publicar", "lote": lote, "rows": _view(lote, me),
+    rows = _view(lote, me)
+    return _render(request, "publicar.html", {"page": "publicar", "lote": lote, "rows": rows,
+                                              "marcas": _brands(lote, rows),
                                               "erros": [e for e in erro.split("\n") if e]})
 
 
@@ -171,7 +186,15 @@ def _brand_groups(lote: dict, me) -> dict[str, list]:
     out: dict[str, list] = {}
     for a, c in lote["contas"].items():
         if a in accs and not c.get("indisponivel") and me.can_create(a):
-            out.setdefault(facts_brand(a), []).append(accs[a])
+            out.setdefault(accs[a].group, []).append(accs[a])   # carretos / auron: nunca se misturam
+    return out
+
+
+def _avisos(acc_ids_texts: dict[str, str]) -> dict[str, dict]:
+    out = {}
+    for a, text in acc_ids_texts.items():
+        _, notes, grave = equipa.apply_rules(a, text)
+        out[a] = {"regras": notes, "grave": grave}
     return out
 
 
@@ -186,13 +209,17 @@ def publicar_legendas(request: Request, lote_id: int):
             return JSONResponse({"erro": "sem acesso"}, 403)
         images = equipa.preview_images(lote)
         out, logos, erros = {}, [], []
-        for _brand, accs in _brand_groups(lote, me).items():
+        marcas = lote.setdefault("marcas", {})
+        for gid, accs in _brand_groups(lote, me).items():
             try:
                 res = ai.team_captions(accs, lote.get("descricao") or "", images)
             except Exception as exc:  # noqa: BLE001
                 erros.append(f"{', '.join(a.name for a in accs)}: {type(exc).__name__}")
                 continue
             logos += res["logotipos"]
+            if not ((marcas.get(gid) or {}).get("legenda") or "").strip():
+                first = next(iter(res["legendas"].values()), {}).get("caption", "")
+                marcas[gid] = {"legenda": res.get("geral") or first}
             for a in accs:
                 r = res["legendas"].get(a.id) or {}
                 tags = " ".join(h if h.startswith("#") else "#" + h for h in r.get("hashtags") or [])
@@ -205,41 +232,51 @@ def publicar_legendas(request: Request, lote_id: int):
         lote["logotipos"] = sorted(set(logos))
         lote["legendas_ok"] = not erros
         equipa.save_lote(conn, lote)
-    return JSONResponse({"legendas": {a: lote["contas"][a]["legenda"] for a in out}, "logotipos": lote["logotipos"],
+    return JSONResponse({"marcas": {g: m.get("legenda", "") for g, m in marcas.items()},
+                         "legendas": {a: lote["contas"][a]["legenda"] for a in out}, "logotipos": lote["logotipos"],
                          "erro": ("A IA não respondeu para " + "; ".join(erros) + ". Escreva a legenda à mão "
                                   "ou carregue «Outra versão».") if erros else ""})
 
 
-@app.post("/publicar/{lote_id}/legenda")
-def publicar_legenda(request: Request, lote_id: int, conta: str = Form(...), acao: str = Form(""),
-                     pedido: str = Form(""), legenda: str = Form("")):
-    """Botões rápidos e «Pedir ao agente» para a legenda de uma rede."""
+@app.post("/publicar/{lote_id}/marca")
+def publicar_marca(request: Request, lote_id: int, marca: str = Form(...), acao: str = Form(""),
+                   pedido: str = Form(""), legenda: str = Form("")):
+    """Botões rápidos e «Pedir ao agente» na legenda da MARCA: aplicam-se a todas as redes dessa marca (a IA volta
+    a adaptar a legenda a cada rede)."""
     from ..content import ai
     me = request.state.user
     with connect() as conn:
         lote = _lote_for(conn, me, lote_id)
-        if not lote or conta not in lote["contas"] or not me.can_create(conta):
+        accs = _brand_groups(lote, me).get(marca) if lote else None
+        if not accs:
             return JSONResponse({"erro": "sem acesso"}, 403)
         try:
-            text = ai.team_rewrite(accounts()[conta], legenda, acao, pedido, lote.get("descricao") or "")
+            res = ai.team_rewrite_brand(accs, legenda, acao, pedido, lote.get("descricao") or "")
         except Exception as exc:  # noqa: BLE001
             return JSONResponse({"erro": f"A IA não respondeu ({type(exc).__name__}). Tente outra vez."}, 502)
-        if not text:
+        if not res["geral"] and not res["legendas"]:
             return JSONResponse({"erro": "A IA não devolveu texto. Tente outra vez."}, 502)
-        text, notes, grave = equipa.apply_rules(conta, text)
-        lote["contas"][conta]["legenda"] = text
+        lote.setdefault("marcas", {})[marca] = {"legenda": res["geral"] or legenda}
+        out = {}
+        for a in accs:
+            text = res["legendas"].get(a.id) or res["geral"]
+            if text:
+                text, _, _ = equipa.apply_rules(a.id, text)
+                lote["contas"][a.id].update(legenda=text, propria=False)
+                out[a.id] = text
         equipa.save_lote(conn, lote)
-    return JSONResponse({"legenda": text, "regras": notes, "grave": grave})
+    return JSONResponse({"geral": lote["marcas"][marca]["legenda"], "legendas": out, "avisos": _avisos(out)})
 
 
 @app.post("/publicar/{lote_id}/verificar")
-def publicar_verificar(request: Request, lote_id: int, conta: str = Form(...), legenda: str = Form("")):
-    """Avisos das regras da marca enquanto se escreve (sem gravar)."""
+async def publicar_verificar(request: Request, lote_id: int):
+    """Avisos das regras da marca de todas as legendas enquanto se escreve (sem gravar)."""
     me = request.state.user
-    if not me.can_create(conta) or not equipa.is_team(conta):
+    form = await request.form()
+    texts = {k[8:]: str(v) for k, v in form.items() if k.startswith("legenda_")}
+    if any(not me.can_create(a) or not equipa.is_team(a) for a in texts):
         return JSONResponse({"erro": "sem acesso"}, 403)
-    text, notes, grave = equipa.apply_rules(conta, legenda)
-    return JSONResponse({"legenda": text, "regras": notes, "grave": grave})
+    return JSONResponse({"avisos": _avisos(texts)})
 
 
 @app.post("/publicar/{lote_id}/capa")
@@ -316,7 +353,11 @@ async def publicar_enviar(request: Request, lote_id: int):
             c["marcada"] = form.get(f"marcar_{a}") == "1"
             if f"legenda_{a}" in form:
                 c["legenda"] = str(form.get(f"legenda_{a}") or "")
+                c["propria"] = form.get(f"propria_{a}") == "1"
             c["quando"] = str(form.get(f"quando_{a}") or "")
+        for g in groups():
+            if f"marca_{g['id']}" in form:
+                lote.setdefault("marcas", {})[g["id"]] = {"legenda": str(form.get(f"marca_{g['id']}") or "")}
         errs = _check(lote, me, form.get("logos_ok") == "1")
         if errs:
             equipa.save_lote(conn, lote)

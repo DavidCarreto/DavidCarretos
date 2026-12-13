@@ -41,13 +41,19 @@ publica. Não há aprovação: quem publica decide.
 - Todas as contas da pessoa vêm marcadas e desmarca-se com um toque.
 - O YouTube só aparece disponível para vídeo; com uma imagem fica desativado e explica porquê.
 
-**c) Legendas**
-- A IA escreve-as ao abrir o ecrã: uma por rede, no tom da marca, a partir do que vê no conteúdo e da descrição
-  opcional.
+**c) Legendas** (correção de 13/12/2026: uma legenda por marca)
+- Aparece **uma legenda por marca**: uma para a Carretos Group e outra para o AURON. A IA escreve-as ao abrir o
+  ecrã e, por trás, adapta cada uma a cada rede dessa marca (o tamanho e as hashtags de cada rede).
 - Carretos Group e AURON são pedidos em separado, para nunca misturar factos.
-- Botões rápidos: Mais curta, Mais direta, Mais comercial, Outra versão.
-- O campo «Pedir ao agente» reescreve a legenda dessa rede.
-- A legenda pode sempre ser editada à mão.
+- Os botões rápidos (Mais curta, Mais direta, Mais comercial, Outra versão) e o «Pedir ao agente» ficam na legenda
+  da marca. Aplicam-se a **todas as redes dessa marca**: a IA reescreve a legenda da marca e volta a adaptá-la a
+  cada rede, numa só chamada.
+- **«Ver por rede»** (fechado por defeito) mostra a legenda de cada rede, para mudar só uma em particular. A rede
+  mudada à mão fica marcada «mudada à mão».
+- Escrever à mão na legenda da marca põe esse texto igual em todas as redes da marca que não foram mudadas à mão.
+  Os botões rápidos voltam a adaptá-lo a cada rede.
+- Os avisos ⛔ aparecem junto da legenda de cada rede e, resumidos com o nome da rede, por baixo da legenda da
+  marca.
 
 **d) Quando**
 - Cada conta recebe uma hora com a etiqueta «Sugerida»: a melhor hora dos últimos 30 dias (com pelo menos 3
@@ -56,6 +62,11 @@ publica. Não há aprovação: quem publica decide.
 - Há um botão «Mudar» por conta e o botão «Aceitar todas as sugeridas».
 - O botão principal **«Publicar em todas (N)»** só ativa quando todas as contas marcadas têm hora escolhida.
   **Nada sai sem quem publica escolher.**
+- **Enquanto houver um ⛔ numa conta marcada, o botão fica desativado** (correção de 13/12/2026), mesmo depois de
+  «Aceitar todas as sugeridas». Conta como ⛔: AURON numa conta Carretos Group, legenda vazia, partes por
+  preencher, palavras internas e o logótipo por confirmar. Por baixo do botão aparece onde está o problema, por
+  exemplo «Corrija a legenda de Carretos Group (Instagram).». As legendas são verificadas enquanto se escreve e,
+  quando o ⛔ desaparece, o botão volta a ativar sozinho, sem recarregar a página.
 
 ### 4. Sem aprovação
 - «Publicar em todas» cria uma publicação por conta, já agendada (estado aprovado, com quem publicou como autor).

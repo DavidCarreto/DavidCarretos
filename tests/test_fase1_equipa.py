@@ -226,3 +226,74 @@ def test_week_and_results_pages(client):
     assert "Semana" in client.get("/semana").text
     page = client.get("/resultados").text
     assert "Carretos Group" in page and "David Carreto (" not in page
+
+
+def _lote_with_captions(client, image, monkeypatch, levels=None):
+    from carretos_social.content import ai
+    _filipe(levels)
+    _login(client, "filipe", "senha-filipe-1")
+    monkeypatch.setattr(ai, "team_captions", lambda accs, brief, images=None: {
+        "geral": f"Base {accs[0].group}",
+        "legendas": {a.id: {"caption": f"Legenda {a.id}", "hashtags": ["carros"]} for a in accs},
+        "logotipos": []})
+    r = client.post("/publicar/carregar", files={"ficheiros": ("foto.jpg", image.read_bytes(), "image/jpeg")},
+                    follow_redirects=False)
+    lid = int(r.headers["location"].rsplit("/", 1)[1])
+    client.post(f"/publicar/{lid}/legendas")
+    return lid
+
+
+def test_one_caption_per_brand_with_per_network_view(client, image, monkeypatch):
+    lid = _lote_with_captions(client, image, monkeypatch)
+    page = client.get(f"/publicar/{lid}").text
+    assert page.count('class="brand-ta"') == 2                           # Carretos Group e AURON
+    assert 'name="marca_carretos"' in page and 'name="marca_auron"' in page
+    assert "Base carretos" in page and "Base auron" in page
+    assert page.count("<summary>Ver por rede</summary>") == 2
+    assert page.count('data-act="curta"') == 2                           # botões rápidos só na legenda da marca
+
+
+def test_brand_quick_action_applies_to_all_networks_of_that_brand(client, image, monkeypatch):
+    from carretos_social import equipa
+    from carretos_social.content import ai
+    from carretos_social.db import connect
+    lid = _lote_with_captions(client, image, monkeypatch)
+    seen = {}
+
+    def fake(accs, base, action="", request="", brief=""):
+        seen["accs"] = [a.id for a in accs]
+        return {"geral": "Curta", "legendas": {a.id: f"Curta {a.id} 211454646" for a in accs}}
+    monkeypatch.setattr(ai, "team_rewrite_brand", fake)
+    r = client.post(f"/publicar/{lid}/marca", data={"marca": "auron", "acao": "curta", "legenda": "Base auron"}).json()
+    assert set(seen["accs"]) == {"ig_auron", "fb_auron"}                  # nunca mistura marcas
+    assert set(r["legendas"]) == {"ig_auron", "fb_auron"} and "211 45 46 46" in r["legendas"]["ig_auron"]
+    with connect() as conn:
+        lote = equipa.get_lote(conn, lid)
+    assert lote["marcas"]["auron"]["legenda"] == "Curta"
+    assert lote["contas"]["ig_carretosgroup"]["legenda"].startswith("Legenda ig_carretosgroup")  # Carretos intacta
+
+
+def test_verify_returns_grave_per_network(client, image, monkeypatch):
+    lid = _lote_with_captions(client, image, monkeypatch)
+    r = client.post(f"/publicar/{lid}/verificar", data={"legenda_ig_carretosgroup": "Novidade AURON",
+                                                       "legenda_ig_auron": "Novidade AURON",
+                                                       "legenda_fb_carretosgroup": ""}).json()["avisos"]
+    assert r["ig_carretosgroup"]["grave"] and not r["ig_auron"]["grave"] and r["fb_carretosgroup"]["grave"]
+
+
+def test_brand_and_own_captions_are_saved_on_publish(client, image, monkeypatch):
+    from carretos_social import equipa
+    from carretos_social.db import connect
+    lid = _lote_with_captions(client, image, monkeypatch, {"ig_carretosgroup": "criar", "fb_carretosgroup": "criar"})
+    with connect() as conn:
+        lote = equipa.get_lote(conn, lid)
+    data = {"marca_carretos": "Texto da marca"}
+    for a in ("ig_carretosgroup", "fb_carretosgroup"):
+        data |= {f"marcar_{a}": "1", f"quando_{a}": lote["contas"][a]["sugerida"], f"legenda_{a}": "Texto da marca"}
+    data |= {"legenda_fb_carretosgroup": "Só no Facebook", "propria_fb_carretosgroup": "1"}
+    r = client.post(f"/publicar/{lid}", data=data, follow_redirects=False)
+    assert r.headers["location"].startswith("/semana")
+    with connect() as conn:
+        lote = equipa.get_lote(conn, lid)
+    assert lote["marcas"]["carretos"]["legenda"] == "Texto da marca"
+    assert lote["contas"]["fb_carretosgroup"]["propria"] and not lote["contas"]["ig_carretosgroup"]["propria"]
