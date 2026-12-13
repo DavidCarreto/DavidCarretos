@@ -42,10 +42,23 @@ aprovação, avisos no Telegram, base de conhecimento).
 | `TTB_APP_ID`, `TTB_APP_SECRET` | chaves da app nova (⚙ Configurar) |
 | `TTB_TT_CARRETOSGROUP_REFRESH_TOKEN`, `TTB_TT_CARRETOSGROUP_BUSINESS_ID` | autorização da Carretos Group |
 | `TTB_TT_CARRETOCLIPS_REFRESH_TOKEN`, `TTB_TT_CARRETOCLIPS_BUSINESS_ID` | autorização da Carreto Clips |
+| `TTB_TT_CARRETOSGROUP_LINKED_AT`, `TTB_TT_CARRETOCLIPS_LINKED_AT` | data e hora em que a conta foi ligada (desde 13/12/2026; nas ligações anteriores o Studio mostra «antes de» a data da 1.ª leitura) |
 | `TTB_AUTH_URL` (opcional) | URL de autorização mostrado no portal, se for diferente do de omissão |
 | `TTB_COMMENTS_MINUTES` (opcional) | intervalo de leitura (mínimo 5, omissão 15) |
 
 O token de acesso fica só em memória e renova-se sozinho com o refresh token.
+
+## Onde se vê o estado (13/12/2026)
+
+- **Contas → TikTok:** ao lado de cada botão «Ligar os comentários» (passa a «Religar» quando já está ligada):
+  ✅ ligada desde quando e a última leitura (com quantos comentários novos), ⚠ se a última leitura deu erro
+  (com o erro), ⭕ se ainda não está ligada.
+- **💬 Mensagens:** as contas TikTok e YouTube mostram o estado da própria rede (TikTok for Business / API do
+  YouTube, última leitura). Já não aparece «ainda não ativado na Meta» nem o botão «Ativar na Meta» nessas contas
+  (esse botão é só para Instagram e Páginas de Facebook).
+- **Poucos canais → TikTok · Comentários:** o mesmo estado real em vez de «Ainda não lidos pelo Studio».
+- O estado vem do `.env` e de `data/tiktok_comentarios.json` (última leitura por conta): abrir as páginas não
+  chama a API da TikTok.
 
 ## Por confirmar no portal
 

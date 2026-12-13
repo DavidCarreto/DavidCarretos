@@ -49,7 +49,7 @@
   ≥ 4.5:1 em todo o degradê (com #8B5CF6/#6366F1/#4F8AE6 o fim azul só dava 3.4:1).
 - Tokens num só sítio (`static/style.css`, `:root`); white-label: `<body data-tenant="x">` + bloco `[data-tenant="x"]`.
 - «Rejeitar», «Ajustar», «Atualizar» e dar acessos passam a botões secundários; perigo (vermelho) só para apagar,
-  desligar e desativar. O painel da IMG.LY no editor continua escuro.
+  desligar e desativar. (O editor IMG.LY saiu a 13/12/2026: ver abaixo.)
 - Tipos de letra (30/11/2026, pedido do David: mais modernos e finos): **Manrope** no texto e **Outfit** (fino, 200/300)
   no nome «Carretos Studio» e nos títulos; alojados no próprio Studio (`static/fonts`, licença OFL), sem pedidos à Google.
 - Nomes das redes no nome de cada conta (ex.: «Carretos Group (Instagram)»): a palavra da rede nas cores do logótipo
@@ -66,3 +66,11 @@ WhatsApp. Contas pessoais do David fora da regra. Mafra ainda não abriu (março
 Só `ig_davidcarreto` e a Página «David Carreto Especialista Mercedes»: imagens escuras e limpas (sem texto, 4:5; vídeos
 9:16; capa = fotograma escuro sem título), legendas ≤150 caracteres e ≤3 hashtags, grelha alternada com
 pré-visualização na Agenda, aviso nas colaborações. Restantes contas sem alterações. Ver `docs/ESTILO_ESCURO_PREMIUM.md`.
+
+## 13/12/2026 · Fase 5 (arrumação): saiu o editor IMG.LY
+- O editor de vídeo e imagem IMG.LY CE.SDK (prova de conceito) foi retirado: pacote `carretos_social/editor`, rotas
+  `/editor/…`, página `editor.html`, `static/editor/`, botões «✂ Editar» nas publicações, botão das publicações de
+  teste do editor, comando `editor-teste`, chaves ⚙ `EDITOR_ATIVO`, `EDITOR_MOTOR`, `IMGLY_LICENSE`, `IMGLY_VERSION`
+  e `docs/editor/`. As versões já gravadas pelo editor continuam nas publicações (nada se apagou da base de dados).
+- O **editor de vídeo próprio do Studio** (`carretos_social/media/video_editor.py`: cortes, legendas, montagens) fica.
+- As chaves antigas que ainda estejam no `.env` do servidor deixam de ser lidas (não fazem nada).

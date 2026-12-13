@@ -65,7 +65,8 @@ def _link(monkeypatch, acc="tt_carretosgroup"):
 def test_env_names_and_login_url(ttb):
     tb, _ = ttb
     assert tb.env_names("tt_carretosgroup") == {"refresh_token": "TTB_TT_CARRETOSGROUP_REFRESH_TOKEN",
-                                                "business_id": "TTB_TT_CARRETOSGROUP_BUSINESS_ID"}
+                                                "business_id": "TTB_TT_CARRETOSGROUP_BUSINESS_ID",
+                                                "linked_at": "TTB_TT_CARRETOSGROUP_LINKED_AT"}
     assert tb.configured()
     url = tb.login_url("https://x/contas/tiktok-business/callback", "st123")
     q = parse_qs(urlparse(url).query)
@@ -79,6 +80,8 @@ def test_env_names_and_login_url(ttb):
 def test_exchange_parses_tokens(ttb, monkeypatch):
     tb, calls = ttb
     env = tb.exchange("CODE", "https://x/cb", "tt_carretoclips")
+    linked_at = env.pop("TTB_TT_CARRETOCLIPS_LINKED_AT")                # data da ligação (13/12/2026)
+    assert linked_at[:2] == "20" and "T" in linked_at
     assert env == {"TTB_TT_CARRETOCLIPS_REFRESH_TOKEN": "RT", "TTB_TT_CARRETOCLIPS_BUSINESS_ID": "BIZ1"}
     m, u, k = calls[0]
     assert m == "POST" and u == tb.TOKEN and k["json"]["auth_code"] == "CODE" and \

@@ -1,5 +1,5 @@
 """Respostas automáticas a comentários e mensagens (Instagram e Páginas de Facebook), a encaminhar para o
-assistente do WhatsApp (preço, orçamento, serviços e marcação, 24 horas).
+WhatsApp 211 45 46 46 (preço, orçamento, serviços e marcação).
 
 Fluxo: a Meta entrega cada comentário/mensagem no webhook (/webhooks/meta) → fica na caixa de entrada (tabela
 inbox) → se as respostas automáticas estiverem ligadas nessa conta, a IA classifica e escreve uma resposta curta
@@ -25,13 +25,13 @@ from .config import Account, accounts
 from .db import connect, now
 
 DEFAULT_WHATSAPP = "https://wa.me/351211454646"
-FALLBACK = {
+FALLBACK = {   # só quando a IA falha; sem «24 horas», «assistente» nem «resposta na hora» (13/12/2026)
     "comment": "Obrigado pelo seu comentário! Para saber o preço, pedir orçamento ou marcar, fale connosco no "
-               "WhatsApp: {wa} (resposta imediata, 24 horas).",
-    "private": "Olá! Obrigado pelo comentário. No nosso WhatsApp tem resposta imediata, 24 horas, com preço, "
-               "orçamento e marcação: {wa}",
-    "message": "Olá! Obrigado pela mensagem. Para uma resposta imediata (preço, orçamento e marcação, 24 horas), "
-               "fale connosco no WhatsApp: {wa}",
+               "WhatsApp 211 45 46 46.",
+    "private": "Olá! Obrigado pelo comentário. Para preço, orçamento e marcação, fale connosco no WhatsApp "
+               "211 45 46 46: {wa}",
+    "message": "Olá! Obrigado pela mensagem. Para preço, orçamento e marcação, fale connosco no WhatsApp "
+               "211 45 46 46: {wa}",
 }
 
 
@@ -1026,6 +1026,10 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
             from .poucos_canais import ADMITS
             if action == "auto" and ADMITS.search(res.get("reply") or ""):
                 action, why = "aprovacao", "a resposta pede desculpa/assume culpa: espera aprovação (só lamentar)"
+            from .poucos_canais import PUBLIC_FORBIDDEN
+            bad = PUBLIC_FORBIDDEN.search(" ".join(str(res.get(k) or "") for k in ("reply", "private_reply")))
+            if action == "auto" and bad:
+                action, why = "aprovacao", f"a resposta tem «{bad.group(0)}» (proibido em textos públicos): espera aprovação"
             if limit_reached and why.startswith("limite"):
                 _notify_limit(acc, daily_limit(settings_acc))
             if action == "auto":
@@ -1590,8 +1594,9 @@ def _log_aviso(item_id: int, conta: str, rede: str, cat: str, ok: bool, err: str
     """Uma linha por aviso (enviado ou falhado): no registo do processo e em data/avisos_comentarios.jsonl
     (⚙ Configurar → Registos)."""
     from .redact import redact
+    from .notify import chat_tail
     line = (f"aviso Telegram comentário #{item_id} ({conta} · {rede} · {cat}): "
-            + ("enviado" if ok else f"FALHOU — {redact(err)[:300]}"))
+            + (f"enviado para o chat {chat_tail()}" if ok else f"FALHOU — {redact(err)[:300]}"))
     print(datetime.now().strftime("%H:%M"), line, flush=True)
     try:
         path = _cfg.DATA_DIR / "avisos_comentarios.jsonl"

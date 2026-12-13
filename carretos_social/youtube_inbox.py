@@ -54,6 +54,7 @@ def poll(force: bool = False) -> list[str]:
         except Exception as exc:  # noqa: BLE001
             from .redact import redact
             lines.append(f"YouTube comentários {acc.name}: erro — {redact(str(exc))[:300]}")
+            st.setdefault("accounts", {})[acc.id] = {"at": time.time(), "ok": False, "msg": redact(str(exc))[:200]}
             continue
         items = []
         for th in data:
@@ -72,6 +73,7 @@ def poll(force: bool = False) -> list[str]:
                               or sn.get("textDisplay", ""), "context": f"{video}|{top.get('id', c['id'])}",
                               "own": channel_id})
         new = receive_items(items, background=False)
+        st.setdefault("accounts", {})[acc.id] = {"at": time.time(), "ok": True, "msg": f"{len(new)} novo(s)"}
         lines.append(f"YouTube comentários {acc.name}: {len(data)} conversas lidas, {len(new)} comentário(s) novo(s)")
     _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
     _state_path().write_text(json.dumps(st), encoding="utf-8")
@@ -145,3 +147,23 @@ def video_text(acc: Account, row) -> str:
 def view_link(row) -> str:
     video, _ = _ids(row)
     return f"https://www.youtube.com/watch?v={video}&lc={row['external_id']}"
+
+
+def status(acc) -> dict:
+    """Estado dos comentários do YouTube desta conta (para /mensagens): ligada? e última leitura."""
+    from datetime import datetime
+    acc_id = getattr(acc, "id", acc)
+    st = _state()
+    last = st.get("accounts", {}).get(acc_id) or {}
+    at = last.get("at") or (st.get("last_poll") if acc_id in st.get("since", {}) else None)
+    when = datetime.fromtimestamp(at).astimezone().strftime("%d/%m/%Y %H:%M") if at else ""
+    linked = any(a.id == acc_id for a in youtube_accounts())
+    if not linked:
+        text = "canal por ligar (Contas → YouTube)"
+    elif not when:
+        text = f"ligado; ainda sem leitura (lê de {interval_minutes()} em {interval_minutes()} min)"
+    elif last and not last.get("ok"):
+        text = f"ligado; última leitura {when} com ERRO: {last.get('msg', '')}"
+    else:
+        text = f"ligado (API do YouTube); última leitura {when}" + (f" ({last['msg']})" if last.get("msg") else "")
+    return {"linked": linked, "last_read": when, "ok": last.get("ok"), "text": text}

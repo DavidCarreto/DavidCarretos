@@ -54,12 +54,13 @@ fichas:
   - {chave: g-preco-plano, marca: geral, secao: servicos, texto: "O preço é calculado segundo o plano de manutenção oficial da Mercedes-Benz e aparece linha a linha, sem surpresas."}
   - {chave: g-matricula, marca: geral, secao: servicos, texto: "Basta indicar a matrícula ou o VIN e a quilometragem."}
   - {chave: g-marcar, marca: geral, secao: servicos, texto: "A revisão pode ser marcada logo online, no mesmo momento."}
-  - {chave: g-assistente-wa, marca: geral, secao: servicos, texto: "No WhatsApp 211 45 46 46 damos o preço da revisão na hora, explicamos o orçamento e os serviços e tratamos da marcação, sem tempo de espera."}
+  - {chave: g-assistente-wa, marca: geral, secao: servicos, texto: "No WhatsApp 211 45 46 46 damos o preço da revisão, explicamos o orçamento e os serviços e tratamos da marcação."}
   - {chave: g-desconto, marca: geral, secao: condicoes, texto: "Quem paga online no momento da marcação tem 5% de desconto."}
   - {chave: g-limites, marca: geral, secao: condicoes, texto: "A Carretos Group não aceita viaturas (Mercedes-Benz, AMG e Smart) com mais de 15 anos ou mais de 400.000 km (basta uma das condições)."}
   - {chave: g-whatsapp, marca: geral, secao: contactos, funcao: cta, valor: "https://wa.me/351211454646",
      texto: "WhatsApp 211 45 46 46: preço da revisão, orçamento, serviços, marcação e dúvidas."}
-  - {chave: g-link-marcacao, marca: geral, secao: contactos, funcao: alternativa, valor: "auron.carretos.pt/schedule",
+  # interno desde 13/12/2026: na Carretos Group nunca o nome AURON nem links do AURON (todos os caminhos: WhatsApp)
+  - {chave: g-link-marcacao, marca: geral, secao: contactos, funcao: alternativa, estado: interno, valor: "auron.carretos.pt/schedule",
      texto: "Ver o preço e marcar a revisão online, sozinho: auron.carretos.pt/schedule"}
   # auto: true = entra sozinha no dashboard (uma vez) na próxima atualização; depois edita-se lá
   - {chave: g-candidaturas, marca: geral, secao: contactos, funcao: info, auto: true,
@@ -97,13 +98,13 @@ fichas:
   - {chave: a-identificacao, marca: auron, secao: servicos, texto: "O carro é identificado pela matrícula ou pelo VIN e pela quilometragem."}
   - {chave: a-linha, marca: auron, secao: servicos, texto: "O preço aparece discriminado linha a linha, sem surpresas."}
   - {chave: a-marcar, marca: auron, secao: servicos, texto: "A revisão pode ser marcada logo online, no mesmo sítio."}
-  - {chave: a-assistente-wa, marca: auron, secao: servicos, texto: "No WhatsApp 211 45 46 46 há um assistente integrado com o AURON, disponível 24 horas, que dá o preço, explica o orçamento e os serviços e faz a marcação."}
+  - {chave: a-assistente-wa, marca: auron, secao: servicos, texto: "No WhatsApp 211 45 46 46 damos o preço, explicamos o orçamento e os serviços e tratamos da marcação."}
   - {chave: a-limites, marca: auron, secao: condicoes, texto: "O AURON não aceita viaturas com mais de 15 anos e mais de 400.000 km."}
   - {chave: a-desconto, marca: auron, secao: condicoes, texto: "Quem paga online no momento da marcação tem 5% de desconto."}
   - {chave: a-link, marca: auron, secao: contactos, funcao: cta, valor: "auron.carretos.pt/schedule",
      texto: "Ver o preço e marcar: auron.carretos.pt/schedule"}
   - {chave: a-whatsapp, marca: auron, secao: contactos, funcao: alternativa, valor: "https://wa.me/351211454646",
-     texto: "WhatsApp 211 45 46 46: preço, orçamento e marcação com o assistente 24 horas."}
+     texto: "WhatsApp 211 45 46 46: preço, orçamento e marcação."}
   - {chave: a-contas, marca: auron, secao: contactos, funcao: info, texto: "Instagram: @_auron_2026. Página de Facebook: AURON."}
 
   # ---------------- Todas as marcas: o que NÃO se publica ----------------
@@ -155,6 +156,19 @@ correcoes:
   - {chave: wa-cta-sem-assistente-2026-12-13, ficha: g-whatsapp,
      de: "WhatsApp 211 45 46 46: preço da revisão, orçamento, serviços, marcação e dúvidas (assistente 24 horas).",
      para: "WhatsApp 211 45 46 46: preço da revisão, orçamento, serviços, marcação e dúvidas."}
+  # decisão do David a 13/12/2026 (fecho): sem «assistente», «24 horas», «na hora» nem «sem tempo de espera» (a
+  # rapidez não se promete) também na AURON e nas fichas já corrigidas de manhã
+  - {chave: wa-sem-na-hora-2026-12-13, ficha: g-assistente-wa,
+     de: "No WhatsApp 211 45 46 46 damos o preço da revisão na hora, explicamos o orçamento e os serviços e tratamos da marcação, sem tempo de espera.",
+     para: "No WhatsApp 211 45 46 46 damos o preço da revisão, explicamos o orçamento e os serviços e tratamos da marcação."}
+  - {chave: a-wa-sem-assistente-2026-12-13, ficha: a-assistente-wa,
+     de: "No WhatsApp 211 45 46 46 há um assistente integrado com o AURON, disponível 24 horas, que dá o preço, explica o orçamento e os serviços e faz a marcação.",
+     para: "No WhatsApp 211 45 46 46 damos o preço, explicamos o orçamento e os serviços e tratamos da marcação."}
+  - {chave: a-wa-cta-sem-assistente-2026-12-13, ficha: a-whatsapp,
+     de: "WhatsApp 211 45 46 46: preço, orçamento e marcação com o assistente 24 horas.",
+     para: "WhatsApp 211 45 46 46: preço, orçamento e marcação."}
+  # Carretos Group: nunca links do AURON (13/12/2026): a ficha do link de marcação passa a «interno» (não se publica)
+  - {chave: g-link-auron-interno-2026-12-13, ficha: g-link-marcacao, estado: interno}
   # decisão do David a 13/12/2026: a escolha entre os dois tipos de peças já existe (g-pecas-orcamento); a ficha
   # «t-pecas» deixa de estar em desenvolvimento e passa a interna (continua a bloquear o nome antigo)
   - {chave: t-pecas-interno-2026-12-13, ficha: t-pecas, estado: interno,

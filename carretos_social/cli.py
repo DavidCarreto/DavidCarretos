@@ -588,58 +588,6 @@ def cmd_example_carousel(a):
     print(f"Criada publicação de teste #{pid}: carrossel com 3 imagens, Para aprovar, sem data.")
 
 
-def cmd_editor_test(a):
-    """Cria 2 publicações de TESTE «Para aprovar», sem data (nunca saem): um vídeo 9:16 de 8 s e uma imagem 4:5,
-    para experimentar o editor de vídeo e imagem."""
-    import subprocess
-    from PIL import Image, ImageDraw
-    from .media import image_gen
-    acc = account(a.account)
-    out = _out_dir("teste_editor", acc.id)
-    def frame(name, w, h, lines):
-        im = Image.new("RGB", (w, h), (17, 17, 17))
-        d = ImageDraw.Draw(im)
-        d.rectangle([40, 40, w - 40, h - 40], outline=(212, 175, 55), width=10)
-        y = h // 2 - 120
-        for text, size, fill in lines:
-            f = image_gen._font(True, size)
-            d.text(((w - d.textlength(text, font=f)) / 2, y), text, font=f, fill=fill)
-            y += size + 40
-        p = out / name
-        im.save(p, quality=92)
-        return str(p)
-    f1 = frame("ed_1.jpg", 1080, 1920, [("[TESTE] 1/2", 110, (255, 255, 255)), ("Editor do Carretos Studio", 48, (212, 175, 55))])
-    f2 = frame("ed_2.jpg", 1080, 1920, [("[TESTE] 2/2", 110, (255, 255, 255)), ("Cortar · texto · legendas", 48, (212, 175, 55))])
-    video = out / "teste_editor.mp4"
-    voice_wav = out / "teste_editor_voz.wav"
-    audio_in = ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=8"]
-    try:                                    # com fala (voz genérica, local) para se testarem as legendas automáticas
-        from .media.voice import speak
-        speak("Olá, isto é um teste do editor do Carretos Studio. Revisões Mercedes com preço na hora.", voice_wav,
-              narrator_name="generica")
-        audio_in = ["-i", str(voice_wav)]
-    except Exception as exc:  # noqa: BLE001
-        print(f"(sem voz no vídeo de teste: {exc}; vai com um tom)")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", "4", "-i", f1, "-loop", "1", "-t", "4", "-i", f2,
-                    *audio_in,
-                    "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0,scale=1080:1920,fps=30,format=yuv420p[v]",
-                    "-map", "[v]", "-map", "2:a", "-t", "8", "-c:v", "libx264", "-c:a", "aac", "-b:a", "96k",
-                    "-af", "apad", str(video)], check=True)
-    img = frame("teste_editor.jpg", 1080, 1350, [("[TESTE]", 120, (255, 255, 255)), ("Imagem para o editor", 52, (212, 175, 55))])
-    with connect() as conn:
-        vid = add_media(conn, "video", str(video))
-        im = add_media(conn, "image", img)
-        p1 = add_post(conn, account_id=acc.id, format="reel" if acc.platform == "instagram" else "video", media_ids=[vid],
-                      title="[TESTE] Vídeo para o editor", caption="[TESTE] Publicação de teste do editor (sem data: nunca sai).",
-                      status="draft")
-        p2 = add_post(conn, account_id=acc.id, format="image", media_ids=[im],
-                      title="[TESTE] Imagem para o editor", caption="[TESTE] Publicação de teste do editor (sem data: nunca sai).",
-                      status="draft")
-    print(f"✔ Imagem de teste: publicação #{p2}")
-    print(f"✔ Vídeo de teste: Publicação #{p1}")
-    print("Ambas em «Para aprovar», sem data (nunca saem). Abra-as e carregue em «✂ Editar».")
-
-
 def cmd_youtube_test(a):
     """Envia para o canal de YouTube um Short de TESTE de 5 s, sempre PRIVADO (ninguém o vê; pode ser apagado)."""
     import html as _html
@@ -849,6 +797,101 @@ def cmd_ver_aviso(a):
                 print(f"  aviso {h.get('at')}: {h.get('linha')}")
         else:
             print("  aviso: nenhum registado (não chegou a ser enviado; ver journalctl à hora do comentário)")
+
+
+def cmd_telegram_destino(a):
+    """Diagnóstico (só lê, não envia nada): para que chat do Telegram vão os avisos de comentários e o resumo semanal."""
+    import json as _json
+    from . import config as _c, notify
+    info = notify.chat_info()
+    if info.get("ok"):
+        print(f"Chat do Telegram (TELEGRAM_CHAT_ID): {info['tail']} · nome: {info['nome'] or '(sem nome)'}"
+              f" · tipo: {info['tipo']}{' · @' + info['username'] if info.get('username') else ''}")
+    else:
+        print(f"Chat do Telegram: {info.get('tail', '?')} · não foi possível ler o nome: {info.get('erro')}")
+    print("Avisos de comentários (inbox._tg → notify.send) e resumo semanal (routine.weekly_summary → notify.send):"
+          " os dois vão para ESTE mesmo chat (TELEGRAM_CHAT_ID).")
+    print("Aprovações de publicação dos membros da equipa: chat próprio de cada um (team_telegram); não se mexeu.")
+    path = _c.DATA_DIR / "avisos_comentarios.jsonl"
+    log = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    for item in a.item or []:
+        hits = [_json.loads(x) for x in log if f"#{item} (" in x]
+        for h in hits:
+            print(f"  #{item}: {h.get('at')} · {h.get('linha')}")
+        if not hits:
+            print(f"  #{item}: sem linha no registo de avisos")
+        elif not any("para o chat" in h.get("linha", "") for h in hits):
+            print(f"  #{item}: registado antes de 13/12/2026 (o registo ainda não dizia o chat); nessa altura só havia "
+                  f"um destino possível para os avisos de comentários: TELEGRAM_CHAT_ID = {notify.chat_tail()}"
+                  " (se não foi mudado em ⚙ entretanto).")
+
+
+def cmd_aviso_teste(a):
+    """Mostra (e, com --enviar, envia ao Telegram do David marcado como TESTE) o aviso de um comentário simulado
+    de uma conta da equipa. Não grava nada na base de dados e não responde a ninguém."""
+    from . import inbox, notify
+    acc = account(a.conta)
+    net = {"facebook_page": "facebook", "linkedin_org": "linkedin"}.get(acc.platform, acc.platform)
+    row = {"id": 0, "account_id": acc.id, "network": net, "kind": "comment", "author": "Cliente Teste",
+           "author_id": "teste", "text": a.texto, "external_id": "", "context": "", "post_text": "",
+           "created_at": datetime.now().isoformat(timespec="seconds"), "status": "ignored", "note": "", "reply": "", "intent": "", "category": ""}
+    sent: list[str] = []
+    real, real_log = notify.send, inbox._log_aviso
+    notify.send = lambda text, *x, **k: sent.append(text)
+    inbox._log_aviso = lambda *x, **k: None                 # simulação: não fica no registo de avisos
+    try:
+        inbox._notify_team_ignored(acc, row, 0, a.motivo)
+    finally:
+        notify.send, inbox._log_aviso = real, real_log
+    for t in sent:
+        print(notify.PREFIX + t)
+        if a.enviar:
+            notify.send("🧪 TESTE (comentário simulado, não é real)\n" + t, html=True)
+            print(f"\n→ enviado ao chat {notify.chat_tail()} marcado como TESTE")
+    if not sent:
+        print("(nenhum aviso: esta conta não está nas contas da equipa ou os avisos estão desligados)")
+
+
+def cmd_frases_proibidas(a):
+    """Diagnóstico (só lê): textos públicos com palavras proibidas («assistente», «agente», «bot», «24h», «24 horas»,
+    «a qualquer hora», «resposta na hora», 91 030 34 08) nas fichas do Conhecimento, nos textos do ⚙ e nas
+    respostas enviadas nos últimos 30 dias. Na marca Carretos Group, também «AURON» e links do AURON."""
+    import os as _os
+    from .poucos_canais import PUBLIC_FORBIDDEN
+    auron = __import__("re").compile(r"auron", __import__("re").I)
+    total = 0
+    with connect() as conn:
+        print("== Conhecimento (fichas) ==")
+        for r in conn.execute("SELECT id, brand, section, status, base_key, text, answer, value FROM knowledge ORDER BY brand, id"):
+            txt = " · ".join(x for x in (r["text"], r["answer"], r["value"]) if x)
+            m = PUBLIC_FORBIDDEN.search(txt) or (auron.search(txt) if r["brand"] == "geral" else None)
+            if m:
+                total += 1
+                print(f"  #{r['id']} [{r['brand']}/{r['section']}/{r['status']}]{' ' + r['base_key'] if r['base_key'] else ''}"
+                      f": «{m.group(0)}» em «{txt[:160]}»")
+        print("== ⚙ Configurar (textos) ==")
+        for k in sorted(_os.environ):
+            if not (k.startswith("POUCOS_CANAIS_") or k.endswith(("_TEXTO", "_SAUDACAO", "_LEMBRETE", "_COMENTARIO"))):
+                continue
+            m = PUBLIC_FORBIDDEN.search(_os.environ[k].replace("\\n", " "))
+            if m:
+                total += 1
+                print(f"  {k}: «{m.group(0)}»")
+        print("== Respostas enviadas (últimos 30 dias) ==")
+        since = (datetime.now() - timedelta(days=30)).isoformat(timespec="seconds")
+        n = 0
+        for r in conn.execute("SELECT id, account_id, created_at, reply, private_reply FROM inbox WHERE status='respondido' "
+                              "AND created_at >= ? ORDER BY id DESC", (since,)):
+            m = PUBLIC_FORBIDDEN.search(" ".join(x for x in (r["reply"], r["private_reply"]) if x))
+            if m:
+                n += 1
+                if n <= 15:
+                    print(f"  #{r['id']} {r['account_id']} {r['created_at'][:16]}: «{m.group(0)}»")
+        total += n
+        if n > 15:
+            print(f"  … e mais {n - 15}")
+    print(f"\nTotal: {total} ocorrência(s)." if total else "\nNenhuma ocorrência.")
+    print("(As fichas «interno»/«em desenvolvimento» nunca se publicam; as respostas já enviadas não se apagam aqui.)")
 
 
 def cmd_reject(a):
@@ -1747,8 +1790,6 @@ def build_parser() -> argparse.ArgumentParser:
     s = add("multi", cmd_multi, "cria para várias contas da mesma marca (o conteúdo é feito uma vez)")
     s.add_argument("--accounts", required=True); s.add_argument("--when", default="{}")
     s.add_argument("rest", nargs=argparse.REMAINDER)
-    s = add("editor-teste", cmd_editor_test, "cria 2 publicações de TESTE (vídeo e imagem, sem data) para o editor")
-    s.add_argument("--account", default="ig_carretosgroup")
     s = add("youtube-teste", cmd_youtube_test, "envia um Short de TESTE (privado) para o canal de YouTube")
     s.add_argument("--account", required=True)
     s = add("repor", cmd_restore, "repõe a imagem/vídeo de uma publicação (ficheiro ou histórico)")
@@ -1756,6 +1797,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--estado", choices=["idea", "draft", "approved"], help="por defeito: 'draft' (Para aprovar)")
     s = add("backup", cmd_backup, "cópia de segurança da base de dados (data/backups/)")
     s.add_argument("motivo", nargs="?", default="manual")
+    s = add("frases-proibidas", cmd_frases_proibidas,
+            "diagnóstico (só lê): palavras proibidas nos textos públicos (Conhecimento, ⚙, respostas enviadas)")
+    s = add("telegram-destino", cmd_telegram_destino,
+            "diagnóstico (só lê): nome e últimos 4 dígitos do chat do Telegram dos avisos e do resumo semanal")
+    s.add_argument("--item", type=int, action="append", help="n.º do comentário a procurar no registo de avisos")
+    s = add("aviso-teste", cmd_aviso_teste, "mostra o aviso de um comentário simulado de uma conta da equipa")
+    s.add_argument("--conta", default="fb_carretosgroup"); s.add_argument("--texto", default="Bom trabalho, equipa! 👏")
+    s.add_argument("--motivo", default="elogio simples: só aviso")
+    s.add_argument("--enviar", action="store_true", help="envia mesmo ao Telegram do David, marcado como TESTE")
     s = add("ver-aviso", cmd_ver_aviso, "diagnóstico: o que aconteceu ao aviso de um comentário (procura pelo texto)")
     s.add_argument("texto", nargs="+")
     s = add("apagar-publicacoes", cmd_apagar_publicacoes,

@@ -54,10 +54,10 @@ def refresh_if_changed(root=None) -> bool:
     except OSError:
         return False
     key = str(env)
-    if key not in _SEEN:                 # 1.º pedido deste processo: o .env já foi lido ao arrancar
-        _SEEN[key] = mtime
-        return False
-    if _SEEN[key] == mtime:
+    # 1.º pedido deste processo: relê SEMPRE. Ao arrancar, outro processo (o «líder») pode ter mudado o .env depois de
+    # este o ter lido (ex.: o texto da 1.ª mensagem migrado no arranque): guardar só a data deixava o valor antigo
+    # em memória até ao reinício seguinte (13/12/2026: a pré-visualização e os envios mostravam o texto antigo).
+    if key in _SEEN and _SEEN[key] == mtime:
         return False
     _SEEN[key] = mtime
     reload_env(root)

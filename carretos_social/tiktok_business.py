@@ -55,7 +55,8 @@ def allowed(acc) -> bool:
 def env_names(acc_id) -> dict[str, str]:
     """Nomes das variáveis da conta: tt_carretosgroup → TTB_TT_CARRETOSGROUP_REFRESH_TOKEN / _BUSINESS_ID."""
     key = "".join(c if c.isalnum() else "_" for c in _acc_id(acc_id).upper())
-    return {"refresh_token": f"TTB_{key}_REFRESH_TOKEN", "business_id": f"TTB_{key}_BUSINESS_ID"}
+    return {"refresh_token": f"TTB_{key}_REFRESH_TOKEN", "business_id": f"TTB_{key}_BUSINESS_ID",
+            "linked_at": f"TTB_{key}_LINKED_AT"}
 
 
 def configured() -> bool:
@@ -146,7 +147,9 @@ def exchange(code: str, redirect_uri: str, acc) -> dict[str, str]:
         raise RuntimeError("TikTok (Business) não devolveu o id da conta (open_id)")
     _remember(acc, tok)
     names = env_names(acc)
-    return {names["refresh_token"]: tok.get("refresh_token", ""), names["business_id"]: bid}
+    from datetime import datetime
+    return {names["refresh_token"]: tok.get("refresh_token", ""), names["business_id"]: bid,
+            names["linked_at"]: datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M")}
 
 
 def access_token(acc) -> str:
@@ -313,12 +316,59 @@ def poll_all(force: bool = False) -> list[str]:
             except Exception as exc:  # noqa: BLE001
                 from .redact import redact
                 lines.append(f"TikTok comentários {name}: erro — {redact(str(exc))[:300]}")
+                st.setdefault("accounts", {})[acc_id] = {"at": time.time(), "ok": False,
+                                                         "msg": redact(str(exc))[:200]}
                 continue
             new = receive_items(items, background=False)
             lines.append(f"TikTok comentários {name}: {len(new)} comentário(s) novo(s)")
+            st.setdefault("accounts", {})[acc_id] = {"at": time.time(), "ok": True, "msg": f"{len(new)} novo(s)"}
     _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
     _state_path().write_text(json.dumps(st), encoding="utf-8")
     return lines
+
+
+def _fmt(ts) -> str:
+    from datetime import datetime
+    try:
+        if isinstance(ts, (int, float)):
+            return datetime.fromtimestamp(ts).astimezone().strftime("%d/%m/%Y %H:%M")
+        return datetime.fromisoformat(str(ts)).strftime("%d/%m/%Y %H:%M")
+    except (ValueError, OSError, OverflowError):
+        return ""
+
+
+def status(acc) -> dict:
+    """Estado real dos comentários desta conta (para Contas e Poucos canais): ligada?, desde quando,
+    última leitura e se correu bem. Nunca chama a API (só lê o .env e o estado da última leitura)."""
+    acc_id = _acc_id(acc)
+    out = {"allowed": allowed(acc_id), "configured": configured(), "linked": linked(acc_id),
+           "linked_at": "", "last_read": "", "last_ok": None, "last_msg": ""}
+    if not out["allowed"]:
+        out["text"] = "Não usa a API for Business (só as contas Carretos Group e Carreto Clips)."
+        return out
+    try:
+        st = json.loads(_state_path().read_text(encoding="utf-8")) if _state_path().exists() else {}
+    except (OSError, ValueError):
+        st = {}
+    out["linked_at"] = _fmt(os.environ.get(env_names(acc_id)["linked_at"], "")) or (
+        _fmt(st.get("since", {}).get(acc_id, "")) and "antes de " + _fmt(st.get("since", {}).get(acc_id, "")))
+    last = st.get("accounts", {}).get(acc_id) or {}
+    if last:
+        out.update(last_read=_fmt(last.get("at")), last_ok=bool(last.get("ok")), last_msg=last.get("msg", ""))
+    if not out["configured"]:
+        out["text"] = "Por ligar: faltam TTB_APP_ID e TTB_APP_SECRET em ⚙ Configurar."
+    elif not out["linked"]:
+        out["text"] = "Por ligar (Contas → Ligar os comentários)."
+    else:
+        t = "Ligada" + (f" desde {out['linked_at']}" if out["linked_at"] else "")
+        if not last:
+            t += f"; ainda sem leitura (o Studio lê de {interval_minutes()} em {interval_minutes()} min)"
+        elif out["last_ok"]:
+            t += f"; última leitura {out['last_read']} ({out['last_msg']})"
+        else:
+            t += f"; última leitura {out['last_read']} com ERRO: {out['last_msg']}"
+        out["text"] = t + "."
+    return out
 
 
 # ------------------------------------------------------------------ usado pelo inbox (enviar, verificar, apagar)

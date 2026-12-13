@@ -52,8 +52,7 @@ def test_messenger_first_photo_second_and_instagram(rule):
     r = _row(a)
     assert r["status"] == "respondido" and r["category"] == "primeira_mensagem" and r["approved_via"] == "ia"
     assert sent[-1][2] == ("Olá Eurico, bem-vindo à Carretos Group, especialistas em Mercedes-Benz, AMG e Smart! Percebemos o seu pedido, "
-                           "vemos isso com os dados do seu carro.\nFale connosco no WhatsApp 211 45 46 46, tem resposta "
-                           "na hora 👉 https://wa.me/message/DZWX5EZATYSWF1\nEquipa Carretos Group")
+                           "vemos isso com os dados do seu carro.\nFale connosco no WhatsApp 211 45 46 46 👉 https://wa.me/message/DZWX5EZATYSWF1\nEquipa Carretos Group")
     # 2.ª mensagem da mesma pessoa: a IA encaminha para o WhatsApp (02/12/2026)
     n = len(sent)
     b = _item("fb_carretosgroup", "facebook", "message", "É para um C220 de 2018", author_id="p1")
@@ -413,7 +412,8 @@ def test_no_promises_retry_and_complaint_sound(rule, monkeypatch):
     r = _row(_item("fb_carretosgroup", "facebook", "message", "Qual o preço da revisão?", author_id="y2", author="Marta"))
     line1 = r["reply"].split("\n")[0]
     assert "sem surpresas" not in line1 and "na hora" not in line1 and line1.endswith("vemos isso com os dados dele.")
-    assert "tem resposta na hora" in r["reply"].split("\n")[1]                         # só na frase fixa
+    assert r["reply"].split("\n")[1] == "Fale connosco no WhatsApp 211 45 46 46 👉 https://wa.me/message/DZWX5EZATYSWF1"
+    assert "na hora" not in r["reply"]                                                 # nem na frase fixa (13/12/2026)
     assert pc.PROMISES.search("a quilometragem do carro") and not pc.PROMISES.search("com os dados do carro")
 
 

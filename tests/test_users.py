@@ -699,7 +699,8 @@ def test_forbidden_terms_block_carretos_but_not_auron(client, tmp_path):
     from carretos_social.scheduler import all_problems
     _setup_admin(client)
     _login(client, "david", "segredo123")
-    assert len(verified_facts("geral")) == 24 and len(verified_facts("auron")) == 15
+    # 23: o link do AURON na Carretos Group passou a «interno» (13/12/2026)
+    assert len(verified_facts("geral")) == 23 and len(verified_facts("auron")) == 15
     link = "auron.carretos.pt/schedule"
     assert found_terms("ig_carretosgroup", f"Saiba o preço na hora: {link}") == []          # o link pode ficar
     assert found_terms("ig_carretosgroup", f"Com o AURON sabe o preço: {link}")[0][1] == \
@@ -741,10 +742,12 @@ def test_knowledge_base_features(client, tmp_path):
     for sec in ("Empresa e oficinas", "Serviços e produtos", "Condições", "Contactos e links", "Perguntas frequentes",
                 "Regras de comunicação"):
         assert sec in page
-    # chamada à ação principal: WhatsApp (assistente 24 h); link como alternativa
+    # chamada à ação principal: WhatsApp; na Carretos Group nunca o link do AURON (nem como alternativa, 13/12/2026)
     s = ai._system("geral")
     cta = s.split("CHAMADA À AÇÃO PRINCIPAL")[1].split("\n")[0]
-    assert "WhatsApp 211 45 46 46" in cta and "Alternativa (só como segunda opção): Ver o preço e marcar" in s
+    assert "WhatsApp 211 45 46 46" in cta and "Alternativa (só como segunda opção)" not in s
+    never = s.split("NUNCA publicar")[1].split("\n\n")[0]
+    assert "auron.carretos.pt/schedule" in never                            # está na lista do que nunca se publica
     assert "CHAMADA À AÇÃO PRINCIPAL (usa esta quando houver chamada à ação): Ver o preço e marcar: auron.carretos.pt/schedule" \
         in ai._system("auron")
     # pergunta frequente
@@ -3201,75 +3204,18 @@ def test_youtube_unlisted_request(monkeypatch, tmp_path):
     assert meta["status"]["privacyStatus"] == "unlisted"
 
 
-def test_editor_poc(client, monkeypatch, tmp_path):
-    import io
-    from carretos_social import editor
-    import carretos_social.config as cfg
-    from carretos_social.db import add_media, add_post, connect, get_post
-    from carretos_social.web import users
-    _setup_admin(client)
-    _login(client, "david", "segredo123")
-    video = tmp_path / "v.mp4"; video.write_bytes(b"x")
-    with connect() as conn:
-        mid = add_media(conn, "video", str(video))
-        pid = add_post(conn, account_id="ig_carretosgroup", format="reel", caption="c", media_ids=[mid], status="approved")
-    page = client.get(f"/post/{pid}").text
-    assert f"/editor/{mid}?post={pid}" in page                              # botão «✂ Editar»
-    ed = client.get(f"/editor/{mid}?post={pid}").text
-    assert "Guardar como nova versão" in ed and "/static/editor/imgly.js" in ed and "Modo de avaliação" in ed
-    assert "confirm(" not in ed and "IMGLY_LICENSE" in ed
-    monkeypatch.setenv("IMGLY_LICENSE", "lic-teste")
-    assert editor.client_config()["license"] == "lic-teste" and not editor.client_config()["evaluation"]
-    # guardar: nova versão, original intacto no histórico, volta a «Para aprovar»
-    r = client.post(f"/editor/{mid}/guardar", data={"post": str(pid)},
-                    files={"ficheiro": ("editado.mp4", io.BytesIO(b"novo"), "video/mp4")})
-    j = r.json()
-    assert j["ok"] and j["post"] == pid and not j["nova_publicacao"]
-    with connect() as conn:
-        p = get_post(conn, pid)
-        assert p["status"] == "draft" and p["media_ids"] == f"[{j['media']}]" and video.exists()
-        hist = conn.execute("SELECT field, old FROM post_history WHERE post_id=? AND field='media_ids'", (pid,)).fetchall()
-        assert any(str(mid) in (h["old"] or "") for h in hist)
-        conn.execute("UPDATE posts SET status='published' WHERE id=?", (pid,))
-    r = client.post(f"/editor/{j['media']}/guardar", data={"post": str(pid)},
-                    files={"ficheiro": ("editado.mp4", io.BytesIO(b"novo2"), "video/mp4")}).json()
-    assert r["nova_publicacao"] and r["post"] != pid                          # já publicada: cria outra para aprovar
-    # só administradores na fase de teste; desligado = ninguém
-    uid = users.create("ana", "Ana", "senha-ana-1")
-    users.set_account_perms(uid, {"ig_carretosgroup": {"ver", "criar", "aprovar"}})
-    _login(client, "ana", "senha-ana-1")
-    assert client.get(f"/editor/{mid}?post={pid}").status_code == 403
-    monkeypatch.setenv("EDITOR_ATIVO", "todos")
-    assert client.get(f"/editor/{j['media']}?post={pid}").status_code in (200, 403)
-    monkeypatch.setenv("EDITOR_ATIVO", "nao")
-    assert client.get(f"/editor/{mid}?post={pid}").status_code == 403
-    # locução: sem a chave da ElevenLabs no servidor, avisa (a chave nunca vai para o navegador)
-    monkeypatch.setenv("EDITOR_ATIVO", "admin")
-    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
-    _login(client, "david", "segredo123")
-    r = client.post("/editor/voz", data={"texto": "Olá", "conta": "ig_carretosgroup", "voz": "david_elevenlabs"})
-    assert r.status_code == 400 and "chave da ElevenLabs" in r.json()["erro"]
-    # a voz do David é uma das opções: há outras (ElevenLabs extra e a genérica)
-    from carretos_social.media import voice as _v
-    monkeypatch.setenv("ELEVENLABS_VOZES_EXTRA", "Locutora = AbCdEfGhIjKlMnOpQrSt")
-    ids = [c["id"] for c in _v.choices()]
-    assert ids[0] == "david_elevenlabs" and "el_locutora" in ids and "generica" in ids
-
-
-def test_editor_test_posts_and_absolute_urls(client):
-    import json as _json
+def test_imgly_editor_removed(client):
+    """Fase 5 (13/12/2026): o editor IMG.LY saiu (rotas, botões, chaves ⚙, ficheiros). O editor de vídeo do Studio fica."""
     from pathlib import Path
-    js = Path("carretos_social/web/static/editor/imgly.js").read_text()
-    assert "new URL(url, location.origin).href" in js and "createFromVideo(abs(opts.url))" in js
     _setup_admin(client)
     _login(client, "david", "segredo123")
-    assert "Criar publicações de teste para o editor" in client.get("/configurar").text
-    r = client.post("/configurar/post-teste-editor", follow_redirects=False)
-    assert r.status_code == 303
-    from carretos_social.db import connect
-    with connect() as conn:
-        job = conn.execute("SELECT kind, args FROM jobs ORDER BY id DESC LIMIT 1").fetchone()
-    assert job["kind"] == "editor-teste" and "ig_carretosgroup" in _json.loads(job["args"])
+    assert client.get("/editor/1?post=1").status_code == 404
+    cfg = client.get("/configurar").text
+    assert "IMGLY" not in cfg and "EDITOR_MOTOR" not in cfg and "post-teste-editor" not in cfg
+    assert not Path("carretos_social/editor").exists() and not Path("carretos_social/web/static/editor").exists()
+    assert not Path("docs/editor").exists() and not Path("carretos_social/web/templates/editor.html").exists()
+    from carretos_social.media import video_editor                        # o editor de vídeo próprio continua
+    assert callable(video_editor.auto_edit)
 
 
 def test_voices_need_approval(client, monkeypatch):

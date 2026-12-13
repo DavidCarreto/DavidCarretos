@@ -12,7 +12,8 @@ class ApiError(RuntimeError):
 
 def request(method: str, url: str, *, retries: int = 3, timeout: int = 120, **kwargs) -> requests.Response:
     last_exc: Exception | None = None
-    for attempt in range(retries):
+    retries = max(1, retries)            # retries=0 = «sem repetir», mas o pedido sai sempre UMA vez (antes não saía:
+    for attempt in range(retries):       # «… falhou: None» no levantamento do Messenger, 13/12/2026)
         try:
             resp = requests.request(method, url, timeout=timeout, **kwargs)
         except requests.RequestException as exc:  # rede

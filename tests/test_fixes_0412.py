@@ -72,7 +72,8 @@ def test_env_refresh_between_processes(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     env.write_text("OUTRA=1\n")
     monkeypatch.delenv("FAL_KEY", raising=False)
-    assert envfile.refresh_if_changed(tmp_path) is False          # 1.º pedido: já lido ao arrancar
+    assert envfile.refresh_if_changed(tmp_path) is True           # 1.º pedido: relê sempre (13/12/2026)
+    assert envfile.refresh_if_changed(tmp_path) is False          # depois: só quando o .env muda
     # outro processo guarda a chave no .env
     time.sleep(0.01)
     env.write_text("OUTRA=1\nFAL_KEY=abcd1234-ef56:0123456789abcdef0123\n")

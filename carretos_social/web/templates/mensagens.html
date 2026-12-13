@@ -23,7 +23,7 @@ spam não é respondido; reclamações e urgências chegam também ao Telegram.<
 <div class="card" style="margin-bottom:12px;border-color:var(--gold);font-size:13px">ℹ <b>Direct do Instagram</b>: com a app da Meta em Standard Access (sem revisão),
 a Meta <b>não envia</b> ao Studio os Directs de clientes (testado a 29/11/2026; só chegam os de quem tem função na app). Os comentários do Facebook e do
 Instagram e o Messenger chegam normalmente. Para os Directs: responder na app do Instagram ou no Meta Business Suite (Caixa de entrada), e ligar lá a
-<b>resposta instantânea</b> com o link do assistente do WhatsApp. Para chegarem ao Studio seria preciso a revisão da Meta (Fornecedor de Tecnologia).</div>
+<b>resposta instantânea</b> com o link do WhatsApp. Para chegarem ao Studio seria preciso a revisão da Meta (Fornecedor de Tecnologia).</div>
 
 {% if li_pending %}<div class="card" style="margin-bottom:12px;border-color:var(--gold)"><b>💬 LinkedIn · mensagens por responder ({{ li_pending|length }})</b>
  <p class="muted" style="font-size:12px;margin:4px 0">O LinkedIn não deixa responder pelo Studio: responda no LinkedIn e marque aqui. Sem marcar, lembra no Telegram a cada 24 h (até 3 vezes).</p>
@@ -43,6 +43,7 @@ Instagram e o Messenger chegam normalmente. Para os Directs: responder na app do
   Pedidos ao LinkedIn hoje (o LinkedIn conta o dia de 00:00 a 24:00 UTC): <b>{{ li_calls.total }}/{{ li_calls.limit }}</b> no total · comentários {{ li_calls.comments }}/{{ li_calls.budget }} · sobram <b>{{ li_calls.publish }}</b> para publicar e para as métricas.
   Posts: o mais recente e os com comentários nos últimos 2 dias são vistos de hora a hora; os outros dos últimos 30 dias de 3 em 3 horas.
   {% if li_last.at %}<br>Última leitura{{ ' (botão "Trazer…")' if li_last.manual }}: {{ li_last.at[:16].replace('T',' ') }} · viu {{ li_last.seen }} de {{ li_last.total }} posts{% if li_last.left %} (<b>{{ li_last.left }} por ver</b> nesta leitura, ficam para as seguintes){% endif %} · {{ li_last.new }} comentário(s) novo(s).{% endif %}{% if s.enabled_at %} Só comentários depois de {{ s.enabled_at[:16].replace('T',' ') }}.{% endif %}</span>
+  {% elif a.platform in ('tiktok', 'youtube') %}<span class="muted" style="font-size:12px"> · {{ net_st.get(a.id, '') }}</span>
   {% elif s.subscribed_at %}<span class="muted" style="font-size:12px"> · Meta a enviar eventos desde {{ s.subscribed_at[:16].replace('T',' ') }}</span>{% else %}<span class="muted" style="font-size:12px"> · ainda não ativado na Meta</span>{% endif %}</div>
  <form method="post" action="/mensagens/conta/{{ a.id }}" class="acc-actions">
   <label style="font-size:13px"><input type="checkbox" name="enabled" value="1" {{ 'checked' if s.enabled }} style="width:auto"> Ligado (avisa no Telegram)</label>
@@ -51,7 +52,8 @@ Instagram e o Messenger chegam normalmente. Para os Directs: responder na app do
   <button class="btn">Guardar</button>
   {% if a.platform == 'linkedin_org' %}<button class="btn" formaction="/mensagens/linkedin/existentes" data-confirm="Trazer os comentários já existentes (últimos 30 dias) para aprovar? Nada é enviado sem a sua aprovação.">Trazer os comentários já existentes para aprovar</button>
   {% elif a.platform == 'youtube' %}<button class="btn" formaction="/contas/{{ a.id }}/youtube-comentarios">💬 Ler os comentários do YouTube agora</button>
-  {% elif me.is_admin %}<button class="btn" formaction="/mensagens/subscrever/{{ a.id }}">Ativar na Meta</button>{% endif %}
+  {% elif a.platform == 'tiktok' %}{% if me.is_admin %}<a class="btn" href="/contas">Ligação em Contas</a>{% endif %}
+  {% elif me.is_admin and a.platform in ('facebook_page', 'instagram') %}<button class="btn" formaction="/mensagens/subscrever/{{ a.id }}">Ativar na Meta</button>{% endif %}
  </form></div>{% else %}<p class="muted">Nenhuma conta do Instagram, Página de Facebook ou página LinkedIn ligada.</p>{% endfor %}
 <p class="muted" style="font-size:12px;border-top:1px solid var(--line);padding-top:8px;margin-top:8px">in <b>LinkedIn pessoal (David Carreto)</b>: fica de fora. O LinkedIn só dá a leitura de comentários de perfis pessoais (r_member_social) a parceiros aprovados.
 As <b>mensagens privadas</b> do LinkedIn também não se leem pela API (só parceiros): o Carretos Studio avisa pelo Telegram a partir dos emails de aviso do LinkedIn
@@ -70,7 +72,7 @@ que o Hotmail redireciona para o servidor ({{ 'ligado' if li_mail else 'desligad
 
 {% if me.is_admin %}<div class="card" style="margin-bottom:12px">
  <b>Poucos canais</b> · {% if pc_state.on %}<span class="pill st-approved">ligada</span>{% else %}<span class="pill st-draft">desligada</span>{% endif %}
- <span class="muted" style="font-size:13px">1.ª mensagem privada → resposta fixa com o WhatsApp 24 h (Carretos Group, AURON, Carreto Clips); depois só aviso.</span>
+ <span class="muted" style="font-size:13px">1.ª mensagem privada → resposta fixa com o WhatsApp 211 45 46 46 (Carretos Group, AURON, Carreto Clips); depois só aviso.</span>
  <a class="btn" href="/mensagens/poucos-canais" style="margin-left:6px">Levantamento e interruptor</a>
  <p class="muted" style="font-size:12px;margin:6px 0 0">TikTok: as mensagens privadas não estão disponíveis pela API na UE (responder na app; a mensagem automática liga-se na app).</p>
 </div>{% endif %}

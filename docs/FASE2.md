@@ -47,7 +47,9 @@ As 6 secções e de onde vem o estado:
   o benefício» e «links do AURON» nas instruções da IA.
 - **Caminho único WhatsApp:** «todos os caminhos vão para o WhatsApp 211 45 46 46» e a proibição de inventar preços.
 - **Sem «assistente» nem «24h»:** a verificação dos comentários públicos e das legendas, mais a regra nas
-  instruções da IA.
+  instruções da IA. Desde 13/12/2026 também: «agente», «bot», «24 horas», «a qualquer hora», «resposta na hora» e o
+  91 030 34 08 (`poucos_canais.PUBLIC_FORBIDDEN`), nos textos de omissão, nos textos do ⚙ (repostos no arranque),
+  nas fichas do Conhecimento (correções em `config/conhecimento.yaml`) e nas respostas da IA (nunca saem sozinhas).
 - **Peças:** «peças Mercedes e peças de qualidade equivalente à original» nas regras fixas e nas das legendas.
 - **Marcas:** «Mercedes-Benz, AMG e Smart» nas regras fixas.
 
@@ -124,6 +126,19 @@ as últimas linhas do registo).
 O script foi testado localmente, numa simulação do servidor (utilizador `carretos`, clone em /opt/carretos e
 serviços simulados). Correu ativar, estado, voltar e ativar outra vez: tudo OK, com a cópia de segurança feita antes
 de cada mudança. Não foi testado no servidor verdadeiro.
+
+## Atualização de 13/12/2026 («fechar tudo o que falta» e Fase 5, arrumação)
+- **Poucos canais / Mensagens:** a pré-visualização e o envio da 1.ª mensagem usam sempre o texto do ⚙ (havia
+  processos do servidor que ficavam com o texto antigo em memória). Introdução: «encaminha para o WhatsApp
+  211 45 46 46». Saudação do Messenger proposta: «Olá {{user_first_name}}! Para tratarmos do seu pedido, fale
+  connosco no WhatsApp 211 45 46 46.»
+- **Erro «messenger_profile falhou: None»:** o pedido à Meta nunca chegava a sair (0 tentativas). Corrigido, e os
+  erros da Meta passam a vir explicados (token expirado, falta de permissão, limites).
+- **TikTok e YouTube:** estado real dos comentários em Contas, Mensagens e Poucos canais (ver
+  `docs/TIKTOK_COMENTARIOS.md`).
+- **Telegram:** o registo de avisos diz o chat (últimos 4 dígitos); comandos `telegram-destino` e `aviso-teste`
+  (ver `docs/NOTIFICACOES.md`).
+- **Fase 5:** saiu o editor IMG.LY (ver `docs/DECISOES.md`). O editor de vídeo próprio do Studio fica.
 
 ## O que não ficou feito (e porquê)
 - **Revisão contra a maquete «Definições»:** a tela «Carretos Studio — espaço da equipa» não está acessível a

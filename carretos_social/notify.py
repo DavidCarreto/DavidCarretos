@@ -20,6 +20,28 @@ def enabled() -> bool:
     return bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
 
 
+def chat_tail() -> str:
+    """Últimos 4 dígitos do chat do Telegram do David (para registos; nunca o número todo)."""
+    cid = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    return ("…" + cid[-4:]) if cid else "(sem chat)"
+
+
+def chat_info() -> dict:
+    """Nome e tipo do chat de TELEGRAM_CHAT_ID (getChat: só lê, não envia nada)."""
+    from .http import request
+    if not enabled():
+        return {"ok": False, "erro": "Telegram não configurado (falta o token do bot ou o chat)"}
+    try:
+        r = request("POST", _api("getChat"), retries=1, data={"chat_id": os.environ["TELEGRAM_CHAT_ID"]}).json()
+    except Exception as exc:  # noqa: BLE001
+        from .redact import redact
+        return {"ok": False, "erro": redact(str(exc))[:300], "tail": chat_tail()}
+    c = r.get("result") or {}
+    name = c.get("title") or " ".join(x for x in (c.get("first_name"), c.get("last_name")) if x) or ""
+    return {"ok": True, "tail": chat_tail(), "nome": name, "tipo": c.get("type", ""),
+            "username": c.get("username", "")}
+
+
 def _api(method: str) -> str:
     return f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/{method}"
 

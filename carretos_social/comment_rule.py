@@ -40,7 +40,8 @@ SENSITIVE_CATS = {"reclamacao", "garantia_legal"}
 COMMENT_PLATFORMS = ("facebook_page", "instagram", "linkedin_org", "youtube", "tiktok")
 
 # o que nunca pode aparecer numa resposta pública (ponto 1)
-FORBIDDEN = re.compile(r"assistente|\bagentes?\b|\bbots?\b|autom[áa]tic|24\s*horas|\b24\s*h\b|24/7|a qualquer hora", re.I)
+FORBIDDEN = re.compile(r"assistente|\bagentes?\b|\bbots?\b|autom[áa]tic|24\s*horas|\b24\s*h\b|24/7|a qualquer hora|"
+                       r"resposta na hora|91\s*030\s*34\s*08|910303408", re.I)
 _LINK = re.compile(r"https?://\S+|\bwa\.me/\S+|\bm\.me/\S+|\bwww\.\S+", re.I)
 _PHONE = re.compile(r"\+?\d[\d\s]{7,}\d")
 
@@ -65,7 +66,7 @@ COMPETITOR = re.compile(r"\bmahle\b|\bbosch\b|\blaunch\b|\bautel\b|\btexa\b|\bde
 _SMART = re.compile(r"\bsmart\b|\bfortwo\b|\bforfour\b|\broadster\b(?=.*smart)", re.I)
 INFO_AFTER_NUMBER = ("Obrigado, {nome}! Para confirmarmos, fale connosco no WhatsApp " + NUMBER + ".",)
 SECOND_HEADS = ("Olá {nome}!", "{nome}, sobre esta pergunta:", "De novo olá, {nome}!")
-SECOND_WA = ("WhatsApp {numero}, resposta na hora 👉 {link}", "Fale connosco no WhatsApp {numero} 👉 {link}")
+SECOND_WA = ("WhatsApp {numero} 👉 {link}", "Fale connosco no WhatsApp {numero} 👉 {link}")
 
 _OTHER_BRANDS = ("bmw", "audi", "volkswagen", "vw", "renault", "peugeot", "citroën", "citroen", "seat", "toyota",
                  "opel", "ford", "fiat", "nissan", "kia", "hyundai", "volvo", "porsche", "skoda", "škoda", "tesla", "mini",

@@ -60,8 +60,7 @@ IG_COMMENT_NUMBER = "211 45 46 46 (diga que vem do Instagram)"
 # comentários públicos: nunca link, «assistente» nem «24 horas» (decisão do David, 02/12/2026; ver comment_rule)
 DEFAULT_COMMENT = "{nome}, obrigado pelo comentário! Para preço e marcações, fale connosco no WhatsApp 211 45 46 46."
 # saudação do Messenger (máx. 160 caracteres; {{user_first_name}} é trocado pela Meta pelo nome de quem abre a conversa)
-DEFAULT_GREETING = ("Olá {{user_first_name}}! Para preço, orçamentos e marcações, o nosso assistente no WhatsApp "
-                    "responde 24 horas: é o canal mais rápido.")
+DEFAULT_GREETING = "Olá {{user_first_name}}! Para tratarmos do seu pedido, fale connosco no WhatsApp 211 45 46 46."
 DEFAULT_REPEAT_HOURS = 24   # a resposta fixa repete-se a quem volta a escrever 24 h (⚙) depois da última mensagem
 
 
@@ -146,7 +145,13 @@ MULTILINE = ("POUCOS_CANAIS_TEXTO", "POUCOS_CANAIS_COMENTARIO", "POUCOS_CANAIS_I
 
 
 def _template(env: str, default: str) -> str:
-    """Texto do ⚙ (as quebras de linha ficam guardadas no .env como «\\n» e voltam a ser quebras aqui)."""
+    """Texto do ⚙ (as quebras de linha ficam guardadas no .env como «\\n» e voltam a ser quebras aqui).
+    Relê o .env se mudou noutro processo: o texto enviado é sempre o que está no ⚙."""
+    try:
+        from .envfile import refresh_if_changed
+        refresh_if_changed()
+    except Exception:  # noqa: BLE001
+        pass
     return (os.environ.get(env, "") or "").strip().replace("\\n", "\n") or default
 
 
@@ -261,7 +266,6 @@ def _read_profile(acc: Account) -> str:
     """O que a Meta diz que está configurado (Messenger Profile / ice breakers do Instagram). Só leitura."""
     from .http import request
     from .meta_connect import graph
-    from .redact import redact
     token = acc.secret("access_token_env")
     if not token:
         return "conta por ligar no Studio (sem token): não deu para ler"
@@ -273,8 +277,7 @@ def _read_profile(acc: Account) -> str:
     try:
         data = (request("GET", f"{graph()}/me/messenger_profile", params=params, retries=0).json() or {}).get("data") or []
     except Exception as exc:  # noqa: BLE001
-        body = getattr(getattr(exc, "response", None), "text", "") or str(exc)
-        return "não deu para ler: " + redact(body)[:200]
+        return "não deu para ler: " + meta_error_text(exc)
     d = data[0] if data else {}
     parts = []
     for g in d.get("greeting") or []:
@@ -285,6 +288,32 @@ def _read_profile(acc: Account) -> str:
         qs = ib.get("call_to_actions") or ([ib] if ib.get("question") else [])
         parts.append("perguntas rápidas: " + "; ".join(f"«{q.get('question', '')}»" for q in qs))
     return " · ".join(parts) or "nada configurado (sem saudação, sem botão «Começar», sem perguntas rápidas)"
+
+
+def meta_error_text(exc) -> str:
+    """Erro da Meta numa frase que se perceba (sem tokens): o motivo, o código e o que fazer."""
+    import json as _json
+    from .redact import redact
+    raw = getattr(getattr(exc, "response", None), "text", "") or str(exc)
+    m = re.search(r"\{.*\}", raw, re.S)
+    err = {}
+    if m:
+        try:
+            err = (_json.loads(m.group(0)) or {}).get("error") or {}
+        except ValueError:
+            err = {}
+    if not err:
+        if re.search(r"timed? ?out|Max retries|Connection|NameResolution", raw, re.I):
+            return "a Meta não respondeu (rede ou tempo esgotado); tente outra vez daqui a pouco"
+        return redact(raw)[:200] or "erro desconhecido"
+    code, msg = err.get("code"), redact(str(err.get("message") or ""))[:160]
+    hint = {190: "o acesso da Página expirou: volte a ligá-la em Contas",
+            10: "falta a permissão de mensagens da Página (pages_messaging): volte a ligar a Página em Contas",
+            200: "falta uma permissão da Página: volte a ligá-la em Contas",
+            100: "pedido recusado pela Meta (campo ou Página inválidos)",
+            4: "limite de pedidos da Meta: tente mais tarde", 17: "limite de pedidos da Meta: tente mais tarde",
+            32: "limite de pedidos da Página: tente mais tarde"}.get(code, "")
+    return (hint + " · " if hint else "") + f"a Meta respondeu: «{msg}» (código {code})"
 
 
 def survey(read_api: bool = True) -> list[dict]:
@@ -331,8 +360,11 @@ def survey(read_api: bool = True) -> list[dict]:
                          "Mensagem automática só na app do TikTok (o David liga à mão). API de mensagens indisponível na UE.",
                          "fica": "Mensagem automática na app com o texto aprovado (rede TikTok); sem leitura no Studio.",
                          "texto": first_message_text(acc)})
-            rows.append({"acc": acc, "canal": "Comentários", "existe": "Ainda não lidos pelo Studio.",
-                         "fica": comments_next + " (quando a app TikTok for Business estiver ligada)"})
+            from . import tiktok_business as _ttb
+            _st = _ttb.status(acc)
+            rows.append({"acc": acc, "canal": "Comentários",
+                         "existe": f"TikTok for Business: {_st['text']}" + (f" Studio: {mode}." if _st["linked"] else ""),
+                         "fica": comments_next if _st["linked"] else comments_next + " (depois de ligar a conta)"})
         elif acc.platform == "youtube":
             rows.append({"acc": acc, "canal": "Comentários", "existe": f"Studio: {mode}.", "fica": comments_next})
     return rows
@@ -366,6 +398,27 @@ def migrate_old_text(root=None) -> bool:
     from . import envfile
     envfile.set_env({"POUCOS_CANAIS_TEXTO": DEFAULT_TEXT.replace("\n", "\\n")}, root=root)
     return True
+
+
+# Regras de marca (13/12/2026): nunca em textos públicos. O 91 030 34 08 nunca; só o WhatsApp 211 45 46 46.
+PUBLIC_FORBIDDEN = re.compile(r"assistente|\bagentes?\b|\bbots?\b|\bchatbot|24\s*/\s*7|\b24\s*h\b|24\s*horas|"
+                              r"a qualquer hora|resposta na hora|91\s*030\s*34\s*08|910303408", re.I)
+_PUBLIC_TEXTS = {"POUCOS_CANAIS_TEXTO": lambda: DEFAULT_TEXT, "POUCOS_CANAIS_SAUDACAO": lambda: DEFAULT_GREETING,
+                 "POUCOS_CANAIS_LEMBRETE": lambda: DEFAULT_REMINDER, "POUCOS_CANAIS_COMENTARIO": lambda: DEFAULT_COMMENT}
+
+
+def migrate_forbidden_texts(root=None) -> list[str]:
+    """Textos públicos guardados no ⚙ com palavras proibidas («assistente», «24 horas», «a qualquer hora», «resposta na
+    hora», …) passam ao texto aprovado. Devolve as chaves trocadas (ficam no registo)."""
+    changed = {}
+    for key, default in _PUBLIC_TEXTS.items():
+        cur = (os.environ.get(key, "") or "").strip()
+        if cur and PUBLIC_FORBIDDEN.search(cur.replace("\\n", "\n")):
+            changed[key] = default().replace("\n", "\\n")
+    if changed:
+        from . import envfile
+        envfile.set_env(changed, root=root)
+    return sorted(changed)
 
 
 OLD_PARTS_LINE = "Peças: diz sempre «peças de qualidade original», nunca «peças originais»."
@@ -430,8 +483,7 @@ DEFAULT_AI_INSTRUCTIONS = (
     "«calculamos o valor exato», «sem surpresas». A rapidez só é referida pelo Studio, na frase seguinte.\n"
     "Não uses a palavra «quilometragem»: diz «com os dados do carro».\n"
     "Não dês a entender que há um bot, agente ou sistema automático. Sem emojis.")
-DEFAULT_REMINDER = ("Para lhe respondermos mais depressa, fale connosco no WhatsApp 👉 {link} — é lá que temos resposta na "
-                    "hora, a qualquer hora ⚡ {marca}")
+DEFAULT_REMINDER = "Para tratarmos do seu pedido, fale connosco no WhatsApp 211 45 46 46 👉 {link} {marca}"
 _TRIVIAL = re.compile(r"^\s*(obrigad[oa]s?|muito obrigad[oa]|ok+|okay|okey|certo|está bem|ta bem|tá bem|"
                       r"combinado|perfeito|top|fixe|👍|🙏|❤️?)\s*[!.👍🙏😊🙂❤️]*\s*$", re.I)
 
@@ -559,8 +611,8 @@ def notify_ai_key_problem(err: str) -> bool:
 
 # ------------------------------------------------------------------ mensagem em 3 partes (decisão do David, 02/12/2026)
 # 1) saudação com o nome (+ boas-vindas no 1.º contacto ou passados 6 meses) + frase da IA sobre o pedido;
-# 2) «Fale connosco no WhatsApp 211 45 46 46, tem resposta na hora 👉 <link curto>»; 3) «Equipa <Marca>».
-WA_LINE = "Fale connosco no WhatsApp 211 45 46 46, tem resposta na hora 👉 {link}"
+# 2) «Fale connosco no WhatsApp 211 45 46 46 👉 <link curto>» (sem «resposta na hora» desde 13/12/2026); 3) «Equipa <Marca>».
+WA_LINE = "Fale connosco no WhatsApp 211 45 46 46 👉 {link}"
 DEFAULT_WELCOME_MONTHS = 6
 _BUSINESS_WORDS = ("lda", "unipessoal", " s.a", "auto", "center", "centre", "peças", "pieces", "pièces", "group", "grupo",
                    "shop", "loja", "oficina", "garage", "garagem", "distribution", "motor", "cars", "rent", "stand",

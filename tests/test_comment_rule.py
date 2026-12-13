@@ -90,7 +90,7 @@ def test_facebook_question_public_short_and_private_with_link(env):
     priv = private[-1][1]
     assert priv.startswith("Olá João, bem-vindo à Carretos Group")
     assert "O intervalo depende do modelo e da caixa" in priv
-    assert "Fale connosco no WhatsApp 211 45 46 46, tem resposta na hora 👉 https://wa.me/message/DZWX5EZATYSWF1" in priv
+    assert "Fale connosco no WhatsApp 211 45 46 46 👉 https://wa.me/message/DZWX5EZATYSWF1" in priv and "na hora" not in priv
     assert priv.endswith("Equipa Carretos Group")
     assert r["private_reply"] == priv and "mensagem privada enviada" in r["note"]
     assert any("Mensagem privada enviada" in t for t in tg)          # aviso no Telegram com o texto
