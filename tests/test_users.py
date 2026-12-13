@@ -48,20 +48,24 @@ def test_levels_groups_and_permissions(client):
     _setup_admin(client)
     uid = users.create("ana", "Ana", "senha-ana-1", email="ana@exemplo.pt")
     assert users.load(uid).visible_accounts == []                         # por defeito: sem acesso a nada
-    users.set_levels(uid, {"ig_carretoclips": "criar", "tt_carretoclips": "aprovar", "li_carretosgroup": "ver"})
+    users.set_levels(uid, {"ig_carretosgroup": "criar", "tt_carretosgroup": "aprovar", "li_carretosgroup": "ver"})
     with connect() as conn:
         pessoal = add_post(conn, account_id="ig_davidcarreto", format="reel", caption="x", status="draft",
                            scheduled_at="2030-01-01T10:00:00+00:00")
-        clips_ig = add_post(conn, account_id="ig_carretoclips", format="reel", caption="y", status="draft",
+        clips_ig = add_post(conn, account_id="ig_carretosgroup", format="reel", caption="y", status="draft",
                             scheduled_at="2030-01-01T11:00:00+00:00")
-        clips_tt = add_post(conn, account_id="tt_carretoclips", format="video", caption="z", status="draft",
+        clips_tt = add_post(conn, account_id="tt_carretosgroup", format="video", caption="z", status="draft",
                             scheduled_at="2030-01-01T12:00:00+00:00")
         empresa = add_post(conn, account_id="li_carretosgroup", format="image", caption="w", status="draft",
                            scheduled_at="2030-01-01T13:00:00+00:00")
     assert _login(client, "ana", "senha-ana-1").status_code == 303
     page = client.get("/aprovar").text
     assert f'action="/post/{clips_ig}"' in page and f'action="/post/{pessoal}"' not in page
-    assert "David Carreto" in page and "Carretos Group" in page                 # cabeçalhos dos grupos
+    assert "Carretos Group" in page                                             # cabeçalho do grupo
+    # Fase 1: quem não é o dono nunca vê as contas pessoais do David nem a Carreto Clips (mesmo com nível dado)
+    users.set_levels(uid, {"ig_carretosgroup": "criar", "tt_carretosgroup": "aprovar", "li_carretosgroup": "ver",
+                           "ig_carretoclips": "aprovar"})
+    assert users.load(uid).level("ig_carretoclips") == "nenhum"
     assert client.get(f"/post/{pessoal}").status_code == 403                    # sem acesso
     assert client.post(f"/post/{clips_ig}", data={"action": "aprovar"}).status_code == 403   # só criar
     assert client.post(f"/post/{clips_ig}", data={"action": "guardar", "quando": "2031-05-05T10:00"}
@@ -112,7 +116,8 @@ def test_user_limit_and_temporary_password(client):
     assert client.get("/", follow_redirects=False).headers["location"].startswith("/conta")
     client.post("/conta", data={"atual": temp, "nova": "minha-nova-1", "confirmar": "minha-nova-1"},
                 follow_redirects=False)
-    assert client.get("/", follow_redirects=False).status_code == 200
+    assert client.get("/", follow_redirects=False).headers["location"] == "/publicar"   # espaço da equipa
+    assert client.get("/publicar").status_code == 200
     _ = r_temp
 
 
@@ -2808,7 +2813,8 @@ def test_manage_team_permission(client):
     # só dá o que tem: Carreto Clips sim; a permissão que o João já tinha na Carretos Group fica intacta
     client.post(f"/equipa/{other}/acessos", data={"p_ig_carretoclips_criar": "1", "p_ig_carretosgroup_aprovar": "1"})
     j = users.load(other)
-    assert j.level("ig_carretoclips") == "criar" and j.level("ig_carretosgroup") == "nenhum" and j.can_reply("fb_carretosgroup")
+    # Fase 1: a Marta não é a dona, por isso já não «tem» a Carreto Clips (fora do espaço da equipa): não a pode dar
+    assert j.levels.get("ig_carretoclips") is None and j.level("ig_carretosgroup") == "nenhum" and j.can_reply("fb_carretosgroup")
     # não dá acesso total nem «Gerir a equipa», e não mexe em quem tem acesso total
     assert client.post(f"/equipa/{other}", data={"action": "total_on"}).status_code == 403
     assert client.post(f"/equipa/{other}", data={"action": "equipa_on"}).status_code == 403

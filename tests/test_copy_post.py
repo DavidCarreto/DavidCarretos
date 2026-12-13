@@ -10,14 +10,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 from test_users import _login, _setup_admin, client  # noqa: F401,E402
 
 
-def _video(tmp_path):
+def _video(tmp_path, acc="ig_davidcarreto"):
     from carretos_social.db import add_media, add_post, connect
     p = tmp_path / "v.mp4"
     p.write_bytes(b"x")
     when = (datetime.now() + timedelta(days=3)).replace(hour=19, minute=30, second=0, microsecond=0)
     with connect() as conn:
         mid = add_media(conn, "video", str(p))
-        pid = add_post(conn, account_id="ig_davidcarreto", format="reel", title="Teste cópia",
+        pid = add_post(conn, account_id=acc, format="reel", title="Teste cópia",
                        caption="Legenda original do Instagram.", media_ids=[mid], status="draft",
                        scheduled_at=when.astimezone().isoformat())
     return pid, mid, when
@@ -82,12 +82,12 @@ def test_copy_only_accounts_with_create(client, tmp_path):  # noqa: F811
     from carretos_social.web import users
     _setup_admin(client)
     uid = users.create("ana", "Ana", "senha-ana-1", email="ana@exemplo.pt")
-    users.set_levels(uid, {"ig_davidcarreto": "ver", "fb_davidcarreto": "criar", "fb_davidpagina": "ver"})
-    pid, _, _ = _video(tmp_path)
+    users.set_levels(uid, {"ig_carretosgroup": "ver", "fb_carretosgroup": "criar", "li_carretosgroup": "ver"})
+    pid, _, _ = _video(tmp_path, "ig_carretosgroup")
     _login(client, "ana", "senha-ana-1")
     page = client.get(f"/post/{pid}/copiar").text
-    assert 'value="fb_davidcarreto"' in page and 'value="fb_davidpagina"' not in page
-    r = client.post(f"/post/{pid}/copiar", data={"contas": ["fb_davidpagina"]}, follow_redirects=False)
+    assert 'value="fb_carretosgroup"' in page and 'value="li_carretosgroup"' not in page
+    r = client.post(f"/post/{pid}/copiar", data={"contas": ["li_carretosgroup"]}, follow_redirects=False)
     assert "falha=" in r.headers["location"]                                # sem «Criar» nessa conta: nada criado
 
 
