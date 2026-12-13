@@ -454,7 +454,7 @@ def test_friendly_error_hint_and_menu(client, monkeypatch):
     assert app_mod._fix_hint("sem data/hora; legenda por preencher ([PREENCHER…])").startswith(
         'Escolha a <a href="#quando" class="gold">data e hora</a> e complete a legenda')
     page = client.get("/").text
-    assert 'class="topmenu"' in page and "📋 Conhecimento" in page
+    assert 'class="topmenu"' in page and 'href="/definicoes"' in page   # Fase 2: configuração em «Definições»
 
 
 def test_update_button_reboot_notice_and_facts_check(client, monkeypatch, tmp_path):

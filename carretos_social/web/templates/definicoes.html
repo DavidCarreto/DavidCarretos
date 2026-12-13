@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% block title %}Definições · Carretos Studio{% endblock %}{% block body %}
+<style>
+.df-head h1{margin:0 0 4px}.df-head p{margin:0 0 14px}
+.df-sec{margin-bottom:14px}
+.df-sec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.df-sec-h h2{margin:0;font-size:17px}
+.df-grp{font-size:12.5px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.03em;margin:10px 0 2px}
+.df-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.df-row:first-of-type{border-top:0}
+.df-name{flex:1 1 auto;min-width:0}.df-name small{display:block;color:var(--text-muted);font-size:12.5px;margin-top:2px}
+.df-st{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:3px 9px;max-width:46%;text-align:right}
+.df-st::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.df-st.ok{background:var(--success-soft);color:var(--success-text)}
+.df-st.aviso{background:var(--warning-soft);color:var(--warning-text)}
+.df-st.off{background:#F2F4F7;color:#475467}
+.df-row .btn{flex:0 0 auto;min-height:32px;padding:0 12px;font-size:13px}
+.df-tec summary{cursor:pointer;font-weight:600;padding:8px 0}
+@media(max-width:640px){
+ .df-row{flex-wrap:wrap;gap:6px 10px}
+ .df-name{flex:1 1 100%}
+ .df-st{max-width:none;text-align:left}
+ .df-row .btn{margin-left:auto}
+}
+</style>
+<div class="df-head"><h1>Definições</h1>
+<p class="muted">Tudo o que se decide uma vez. Nada disto aparece à equipa no dia a dia.</p></div>
+
+{% macro linha(r) %}<div class="df-row"><div class="df-name">{{ r.nome }}{% if r.detalhe %}<small>{{ r.detalhe }}</small>{% endif %}</div>
+ <span class="df-st {{ r.cor }}">{{ r.estado }}</span>{% if r.href %}<a class="btn" href="{{ r.href }}">{{ r.botao }}</a>{% endif %}</div>{% endmacro %}
+
+{% for s in secoes %}
+<section class="card df-sec" id="{{ s.id }}">
+ <div class="df-sec-h"><h2>{{ loop.index }}. {{ s.titulo }}</h2>
+  <span>{% for lbl, href in s.alterar %}<a class="btn" href="{{ href }}"{% if not loop.first %} style="margin-left:6px"{% endif %}>{{ lbl }}</a>{% endfor %}</span></div>
+ {% if s.grupos %}{% for g in s.grupos %}{% if g.titulo %}<div class="df-grp">{{ g.titulo }}</div>{% for r in g.linhas %}{{ linha(r) }}{% endfor %}{% else %}{{ linha(g) }}{% endif %}{% endfor %}{% endif %}
+ {% for r in s.linhas or [] %}{{ linha(r) }}{% endfor %}
+ {% if s.tecnico %}<details class="df-tec"><summary>Técnico</summary>
+  {% for r in s.tecnico %}{{ linha(r) }}{% endfor %}</details>{% endif %}
+</section>
+{% endfor %}
+<p class="muted" style="font-size:12.5px">Verde: a funcionar · Âmbar: precisa de atenção ou funciona com limites · Cinzento: desligado ou por configurar. Esta página só mostra o estado: as mudanças fazem-se no ecrã de cada linha («Alterar»).</p>
+{% endblock %}

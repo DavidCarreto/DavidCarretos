@@ -22,7 +22,7 @@ Palavra-passe <b>temporária</b>: <b class="gold" style="font-size:18px">{{ senh
 <span class="muted">Envia-a à pessoa por um canal privado. No 1.º login é obrigada a definir a sua. Não volta a ser mostrada.
 {% if not email_ok %}(Configura o envio de email no ⚙ para os convites e reposições irem automaticamente por email.){% endif %}</span></div>{% endif %}
 
-<form method="post" action="/equipa/novo" class="card" style="margin:12px 0" autocomplete="off"><b>Convidar utilizador</b>
+<form method="post" action="/equipa/novo" class="card" id="convidar" style="margin:12px 0" autocomplete="off"><b>Convidar utilizador</b>
 <p class="muted" style="font-size:13px;margin:4px 0">Fica <b>sem acesso</b> a todas as contas até lhe dar permissões na ficha da pessoa (carregue no nome, em «Pessoas»).</p>
 <div class="row"><div style="flex:1;min-width:140px"><label>Nome</label><input name="name" required placeholder="Ex.: Ana Silva" autocomplete="off"></div>
 <div style="flex:1;min-width:120px"><label>Utilizador</label><input name="username" required autocapitalize="none" placeholder="ana" autocomplete="off"></div>

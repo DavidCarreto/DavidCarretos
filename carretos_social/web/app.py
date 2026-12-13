@@ -169,6 +169,17 @@ tpl.env.globals["yt_reconnect"] = _yt_reconnect
 # todas as publicações referidas no registo de uma tarefa (ex.: o teste do editor cria duas)
 tpl.env.globals["post_ids_in"] = lambda log: list(dict.fromkeys(int(n) for n in _re_posts.findall(log or "")))
 
+# Fase 2: ecrãs de configuração (arrumados em «Definições»); no topo ganham a ligação «‹ Definições» (só o dono)
+CONFIG_PREFIXES = ("/contas", "/equipa", "/mensagens", "/conhecimento", "/rosto", "/vozes", "/configurar", "/tarefas",
+                   "/verificacao")
+
+
+def is_config_path(path: str) -> bool:
+    return any(path == p or path.startswith(p + "/") for p in CONFIG_PREFIXES)
+
+
+tpl.env.globals["is_config_path"] = is_config_path
+
 
 # ------------------------------------------------------------------ sessão
 def _secret() -> str:
@@ -4176,3 +4187,4 @@ def _leader_duties() -> None:
 
 
 from . import equipa_routes as _equipa_routes  # noqa: E402,F401  (espaço da equipa: /publicar, /semana, /resultados)
+from . import definicoes as _definicoes  # noqa: E402,F401  (Fase 2: /definicoes, só o dono)
