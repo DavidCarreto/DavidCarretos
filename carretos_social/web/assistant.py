@@ -306,7 +306,7 @@ def rosto_quote(conta: str, tipo: str, tema: str = "", segundos: int = 20, slide
     if tipo == "video":
         from ..media import voice
         acc = accounts()[conta]
-        if voice.narrator(acc.narrator).get("engine") != "elevenlabs":
+        if conta not in rosto.PERSONAL and voice.narrator(acc.narrator).get("engine") != "elevenlabs":
             raise RostoRecusa(f"A conta {acc.name} não tem a voz do David (ElevenLabs) definida em Contas: escolhe "
                               f"a voz dele nessa conta antes de criar vídeos com o rosto.")
         if modo == "falar":
