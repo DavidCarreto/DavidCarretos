@@ -29,7 +29,12 @@ check() {
   code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/login || true)
   pub=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/definicoes || true)
   echo "Ramo: $(run 'git rev-parse --abbrev-ref HEAD') · versão $(run 'git rev-parse --short HEAD')"
-  echo "Login: $code · /definicoes: $pub (303 = pede login, está certo)"
+  if [ "${1:-}" = "anterior" ]; then           # a versão anterior ainda não tem /definicoes (404 é normal)
+    echo "Login: $code · /definicoes: $pub (na versão anterior 404 é normal)"
+    pub=303
+  else
+    echo "Login: $code · /definicoes: $pub (303 = pede login, está certo)"
+  fi
   if [ "$code" = "200" ] && [ "$pub" = "303" ]; then
     echo "RESULTADO: OK, o Studio arrancou"
   else
@@ -78,7 +83,7 @@ case "${1:-estado}" in
     run "git worktree remove -f /tmp/f2 2>/dev/null; git worktree prune" || true
     echo "==> 3/3 Reiniciar e confirmar"
     restart
-    check
+    check anterior
     ;;
   estado)
     check
