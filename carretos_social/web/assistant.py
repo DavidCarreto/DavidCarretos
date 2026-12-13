@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -27,6 +28,34 @@ from ..db import connect, get_post, update_post
 from . import jobs
 
 _USER: ContextVar = ContextVar("user", default=None)
+_NOTAS: ContextVar = ContextVar("notas", default=None)   # frases que a resposta TEM de levar tal e qual
+
+VOZ_DEFEITO = "voz do David (ElevenLabs), por defeito nesta conta"
+
+STYLE_RULES = """
+Escrita das respostas:
+- Nunca escrevas ids internos das contas (ex.: ig_davidcarreto, li_carretosgroup): usa sempre o nome que aparece
+  no Studio (ex.: «David Carreto (Instagram pessoal)», «Carretos Group (LinkedIn empresa)»). Os ids só servem
+  para chamar as ferramentas.
+- Tabelas: só quando ajudam, no máximo 3 colunas, células curtas (sem frases longas); a conversa é estreita
+  (cerca de 360 px no telemóvel). Explicações vão fora da tabela."""
+
+
+def _note(text: str) -> None:
+    """Junta uma frase que tem de aparecer na resposta final (ex.: a voz usada por defeito no orçamento)."""
+    notes = _NOTAS.get()
+    if notes is not None and text not in notes:
+        notes.append(text)
+
+
+def humanize(text: str) -> str:
+    """Troca os ids internos das contas pelo nome que aparece no Studio (o modelo às vezes escreve-os)."""
+    accs = accounts()
+    ids = sorted(accs, key=len, reverse=True)
+    if not ids:
+        return text
+    pat = re.compile(r"(?<![\w/.-])`?(" + "|".join(map(re.escape, ids)) + r")`?(?![\w/-])")
+    return pat.sub(lambda m: accs[m.group(1)].name, text)
 
 
 def _me():
@@ -329,7 +358,7 @@ def rosto_quote(conta: str, tipo: str, tema: str = "", segundos: int = 20, slide
             desc = f"vídeo de ~{segundos} s com narração ({est['clipes']} clipe(s) Kling sem som + voz ElevenLabs)"
         usd = est["usd_total"]
         if rosto.team_default_voice(accounts()[conta]):
-            desc += "; voz do David (ElevenLabs), por defeito nesta conta"
+            desc += f"; {VOZ_DEFEITO}"
     elif tipo in ("imagem", "carrossel"):
         n = 1 if tipo == "imagem" else max(5, min(7, int(slides or 6)))
         usd, desc = rosto.image_estimate(n), (f"{n} imagem(ns) com o rosto")
@@ -365,6 +394,8 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, sli
         q = rosto_quote(conta, tipo, tema, segundos, slides, modo, frase, outra_conta_pedida, enquadramento, movimento)
     except RostoRecusa as exc:
         return str(exc)
+    if VOZ_DEFEITO in q["desc"]:
+        _note(f"Voz: {VOZ_DEFEITO}.")
     if not confirmado:
         return (f"Custo estimado: {q['usd']:.2f} USD ({q['desc']}). Gasto do fal.ai este mês: {q['spent']:.2f} de "
                 f"{q['cap']:.2f} USD. Mostra o custo e pergunta se confirma; só com «sim» chama outra vez com "
@@ -734,6 +765,8 @@ def reply(message: str, user, contexto: str = "", lote_id: int | None = None) ->
     """Responde e grava a conversa. contexto='equipa': agente do «Publicar» (só contas da equipa, sobre o conteúdo
     aberto `lote_id`), com a sua própria conversa: nunca mistura com a do espaço do David."""
     _USER.set(user)
+    notes: list[str] = []
+    _NOTAS.set(notes)
     key = os.environ.get("SOCIAL_ANTHROPIC_API_KEY")
     if not key:
         return "Falta configurar a chave da IA (SOCIAL_ANTHROPIC_API_KEY)."
@@ -743,6 +776,7 @@ def reply(message: str, user, contexto: str = "", lote_id: int | None = None) ->
         system, tools = team.system(user, lote_id), team.TEAM_TOOLS
     else:
         system, tools = _system(user), TOOLS
+    system = system + STYLE_RULES
     with connect() as conn:
         conn.execute("INSERT INTO chat(role, content, created_at, user_id, contexto) VALUES ('user', ?, ?, ?, ?)",
                      (message, datetime.now().isoformat(timespec="seconds"), user.id, contexto))
@@ -764,6 +798,10 @@ def reply(message: str, user, contexto: str = "", lote_id: int | None = None) ->
         text = "Não consegui responder a isso. Podes reformular?"
     else:
         text = "\n".join(b.text for b in final.content if b.type == "text").strip() or "Feito."
+        missing = [n for n in notes if n.rstrip(".") not in text]
+        if missing:
+            text += "\n\n" + "\n".join(missing)
+    text = humanize(text)
     with connect() as conn:
         conn.execute("INSERT INTO chat(role, content, created_at, user_id, contexto) VALUES ('assistant', ?, ?, ?, ?)",
                      (text, datetime.now().isoformat(timespec="seconds"), user.id, contexto))

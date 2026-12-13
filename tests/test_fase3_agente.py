@@ -398,8 +398,41 @@ def test_agent_renders_markdown_tables():
     assert "<table>" in js and "isSep" in js and "render" in js
     css = (Path(__file__).parents[1] / "carretos_social/web/static/style.css").read_text(encoding="utf-8")
     assert ".ag-tbl" in css and "overflow-wrap:break-word" in css
+    assert "stack" in js and ".ag-tbl.stack" in css and "data-h" in js   # não cabe: fichas empilhadas
 
 
 def test_phone_agent_box_fits_above_bottom_bar(client):
     page = client.get("/criar").text
     assert "function fit()" in page and "nav.tabs" in page
+
+
+def test_agent_never_shows_internal_account_ids_and_keeps_default_voice_note(client, monkeypatch):
+    from types import SimpleNamespace
+    from carretos_social.web import assistant, users
+    monkeypatch.setenv("SOCIAL_ANTHROPIC_API_KEY", "teste")
+    seen = {}
+
+    class FakeRunner:
+        def __init__(self, **kw):
+            seen.update(kw)
+
+        def __iter__(self):
+            assistant._note(f"Voz: {assistant.VOZ_DEFEITO}.")     # como faz criar_com_rosto numa conta da equipa
+            yield SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(
+                type="text", text="| Conta | Hora |\n|---|---|\n| ig_davidcarreto | 19:30 |\n| `li_carretosgroup` | 12:15 |")])
+
+    fake = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(tool_runner=lambda **kw: FakeRunner(**kw))))
+    monkeypatch.setattr(assistant.anthropic, "Anthropic", lambda api_key: fake)
+    me = users.load(1)
+    out = assistant.reply("melhores horas?", me)
+    assert "ig_davidcarreto" not in out and "li_carretosgroup" not in out
+    assert "David Carreto (Instagram pessoal)" in out and "Carretos Group (LinkedIn empresa)" in out
+    assert out.rstrip().endswith("Voz: voz do David (ElevenLabs), por defeito nesta conta.")
+    assert "Nunca escrevas ids internos" in seen["system"] and "no máximo 3 colunas" in seen["system"]
+    assert "ig_davidcarreto" not in assistant.history(me)[-1]["content"]
+
+
+def test_phone_agent_help_text_is_short():
+    from pathlib import Path
+    page = (Path(__file__).parents[1] / "carretos_social/web/templates/create.html").read_text(encoding="utf-8")
+    assert 'placeholder="Escreve ou fala…"' in page and "toca no 🎤 para falar" not in page

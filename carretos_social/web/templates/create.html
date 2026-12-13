@@ -56,7 +56,7 @@
   <div class="ag-head"><span>✦ Agente</span><span class="muted" style="font-weight:400;font-size:12px">cria, planeia e analisa · nunca aprova sozinho</span></div>
   <div class="ag-msgs">{% if not msgs %}<div class="msg assistant">Olá {{ me.name.split()[0] }}! Diz-me o que queres criar (ex.: «um vídeo de 30 s sobre disciplina para o Instagram»), ou peço-te para planear a semana ou analisar uma conta.</div>{% endif %}
   {% for m in msgs %}<div class="msg {{ m.role }}" data-md>{{ m.content }}</div>{% endfor %}</div>
-  <form class="ag-form"><textarea name="mensagem" placeholder="Escreve ou toca no 🎤 para falar…" required data-mic data-mic-inline></textarea><button class="btn gold" aria-label="Enviar">➤</button></form>
+  <form class="ag-form"><textarea name="mensagem" placeholder="Escreve ou fala…" required data-mic data-mic-inline></textarea><button class="btn gold" aria-label="Enviar">➤</button></form>
  </div>
 </div>
 </div>

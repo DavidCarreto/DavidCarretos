@@ -13,7 +13,8 @@ window.Agente = (function () {
     body = body.filter(r => !isSep(r));
     let h = '<div class="ag-tbl"><table>';
     if (head) h += "<thead><tr>" + head.map(c => "<th>" + c + "</th>").join("") + "</tr></thead>";
-    h += "<tbody>" + body.map(r => "<tr>" + cells(r).map(c => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</tbody>";
+    const lab = i => head && head[i] ? ' data-h="' + head[i].replace(/<[^>]+>/g, "").replace(/"/g, "&quot;") + '"' : "";
+    h += "<tbody>" + body.map(r => "<tr>" + cells(r).map((c, i) => "<td" + lab(i) + ">" + c + "</td>").join("") + "</tr>").join("") + "</tbody>";
     return h + "</table></div>";
   }
   function render(text) {
@@ -28,11 +29,22 @@ window.Agente = (function () {
     // as tabelas são blocos: sem «\n» à volta (a mensagem tem white-space:pre-wrap)
     return out.map((o, k) => o.t + (k < out.length - 1 && !o.tbl && !out[k + 1].tbl ? "\n" : "")).join("");
   }
-  function md(el) { el.innerHTML = render(el.textContent); }
+  // a tabela tem de caber na largura da conversa: se nem com quebra de linha (palavras inteiras) couber,
+  // passa a fichas empilhadas (uma por linha, «coluna: valor»)
+  function fit(root) {
+    (root || document).querySelectorAll(".ag-tbl").forEach(w => {
+      if (!w.clientWidth) return;                       // separador escondido: mede-se quando aparecer
+      w.classList.remove("stack");
+      const t = w.querySelector("table");
+      if (t.scrollWidth > w.clientWidth + 1) w.classList.add("stack");
+    });
+  }
+  function md(el) { el.innerHTML = render(el.textContent); fit(el); }
+  addEventListener("resize", () => fit());
   function init(box, opt) {
     const list = box.querySelector(".ag-msgs"), f = box.querySelector("form"), ta = f.querySelector("textarea");
     list.querySelectorAll("[data-md]").forEach(md);
-    const end = () => { list.scrollTop = list.scrollHeight; };
+    const end = () => { fit(list); list.scrollTop = list.scrollHeight; };
     function add(r, t) { const d = document.createElement("div"); d.className = "msg " + r; d.textContent = t; md(d); list.appendChild(d); end(); return d; }
     f.addEventListener("submit", async e => {
       e.preventDefault(); const t = ta.value.trim(); if (!t) return;
@@ -49,5 +61,5 @@ window.Agente = (function () {
     end();
     return { scroll: end };
   }
-  return { init, render };
+  return { init, render, fit };
 })();
