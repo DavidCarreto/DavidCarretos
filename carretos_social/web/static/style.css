@@ -190,3 +190,41 @@ textarea.need-fix{border-color:var(--danger)}
 .net-tiktok{font-family:NetTikTok,sans-serif;color:#000;text-shadow:-1px -.5px 0 #25F4EE,1px .5px 0 #FE2C55}
 .net-linkedin{font-family:NetLinkedIn,sans-serif;color:#0A66C2;font-size:1.05em}
 .net-youtube{font-family:NetYouTube,sans-serif;color:#FF0000;letter-spacing:-.03em;font-size:1.05em}
+
+/* ---------------- Fase 3: «Criar com IA» (formulário + agente) e cartões de progresso */
+.ci-tabs{display:flex;gap:0;margin:0 0 12px;border:1px solid var(--border)}
+.ci-tabs button{flex:1;min-height:42px;border:0;background:var(--surface);font:inherit;font-size:15px;color:var(--text-muted);cursor:pointer}
+.ci-tabs button.on{background:var(--primary-gradient);color:#fff}
+.ci-grid{display:block}.ci-grid>*{min-width:0}
+.ci-grid[data-tab="criar"] .ci-agent{display:none}.ci-grid[data-tab="agente"] .ci-form{display:none}
+@media(min-width:900px){.ci-tabs{display:none}.ci-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);gap:16px;align-items:start}
+ .ci-grid .ci-agent,.ci-grid .ci-form{display:block!important}.ci-agent{position:sticky;top:12px}}
+.ag-box{display:flex;flex-direction:column;border:1px solid var(--border);background:var(--surface);height:calc(100vh - 230px);min-height:380px}
+@media(min-width:900px){.ag-box{height:calc(100vh - 150px)}}
+.ag-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);font-weight:600}
+.ag-msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:12px}
+.ag-msgs .msg{max-width:92%;font-size:14px;overflow-wrap:anywhere}
+.ag-form{display:flex;gap:6px;padding:8px;border-top:1px solid var(--border);position:relative}
+.ag-form textarea{flex:1;min-width:0;min-height:44px;height:44px;resize:none;font:inherit;font-size:14px}
+.ag-form .btn{min-width:48px}
+.pg-list{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}.pg-list:empty{display:none}
+.pg-card{border:1px solid var(--border);background:var(--surface);padding:12px;min-width:0}
+.pg-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.pg-top b{font-size:14px;overflow-wrap:anywhere;min-width:0}
+.pg-x{border:0;background:none;color:var(--text-muted);cursor:pointer;font-size:16px;padding:0 4px}
+.pg-steps{display:flex;gap:4px;margin:10px 0 4px}
+.pg-step{flex:1;min-width:0;text-align:center;font-size:11px;color:var(--text-muted)}
+.pg-step i{display:block;height:6px;background:var(--secondary-bg);margin-bottom:4px}
+.pg-step.done i{background:var(--success-text)}.pg-step.now i{background:var(--primary-solid);animation:pgpulse 1.2s ease-in-out infinite}
+.pg-step.now{color:var(--text);font-weight:600}.pg-step.bad i{background:var(--danger-text)}.pg-step.bad{color:var(--danger-text);font-weight:600}
+@keyframes pgpulse{50%{opacity:.45}}
+.pg-time{font-size:13px;color:var(--text-muted)}.pg-bad{font-size:14px;color:var(--danger-text);margin-top:6px}
+.pg-pre{margin-top:8px}.pg-pre img,.pg-pre video{max-width:100%;max-height:260px;display:block;background:#000}
+.pg-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.pg-btns .btn,.pg-btns form{margin:0}
+.pg-btns .btn{min-height:36px;font-size:13px;padding:0 12px}
+/* agente no «Publicar» (equipa): painel lateral; no telemóvel ecrã inteiro com «Fechar» */
+.pa-toggle{float:right;min-height:36px;font-size:14px}
+.pa-panel{display:none;position:fixed;z-index:30;background:var(--surface);inset:0;flex-direction:column}
+.pa-panel.open{display:flex}.pa-panel .ag-box{height:auto;flex:1;border:0}
+@media(min-width:900px){.pa-panel{inset:auto 0 0 auto;top:0;width:400px;border-left:1px solid var(--border);box-shadow:-6px 0 18px rgba(16,24,40,.08)}
+ body.pa-open .wrap{margin-right:400px}}

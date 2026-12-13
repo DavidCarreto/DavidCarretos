@@ -242,6 +242,8 @@ MIGRATIONS = [  # colunas acrescentadas depois (ALTER TABLE é ignorado se já e
     "ALTER TABLE jobs ADD COLUMN created_by INTEGER",
     "ALTER TABLE jobs ADD COLUMN reason TEXT",
     "ALTER TABLE chat ADD COLUMN user_id INTEGER",
+    "ALTER TABLE jobs ADD COLUMN stage TEXT",            # etapa atual (guiao, voz, rosto, montagem, pronto)
+    "ALTER TABLE chat ADD COLUMN contexto TEXT",         # '' = espaço do David; 'equipa' = agente do Publicar
     "ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE user_accounts ADD COLUMN level TEXT",
     "ALTER TABLE users ADD COLUMN email TEXT",

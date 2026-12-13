@@ -912,6 +912,8 @@ def _create_for(conn, acc, *, topic: str = "", post_id: int | None = None, story
                 use_ai: bool = True) -> dict:
     from .media import image_gen
     from .media.creator import create_video, storyboard_from_post
+    from .progress import stage
+    stage("guiao")
     post = extra = None
     if post_id:
         row, extra = _post_meta(conn, post_id)
@@ -1402,6 +1404,8 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
                      framing: str = "", movimento: str = "misto") -> dict:
     """Cria um rascunho em «Para aprovar» com o rosto do David: imagem, carrossel ou vídeo (narração/lip-sync)."""
     from .media import fal_video, image_gen, rosto
+    from .progress import stage
+    stage("guiao")
     if not rosto.allowed_account(acc.id, explicit):
         raise SystemExit(f"A conta {acc.name} não é uma conta pessoal do David: só gero com o rosto dele se o David "
                          f"pedir explicitamente (--explicit).")
@@ -1489,6 +1493,8 @@ def cmd_carrossel_tema(a):
     """Carrossel de texto (5–7 slides) com a identidade visual da conta, sem fal.ai (custo só da IA de texto)."""
     from .content.ai import face_post_plan
     from .media import image_gen
+    from .progress import stage
+    stage("guiao")
     acc = account(a.account)
     plan = face_post_plan(acc, a.topic, "carrossel", a.slides)
     texts = [sl["texto"] for sl in plan["slides"]]
@@ -1571,9 +1577,33 @@ def cmd_rosto_base_analisar(a):
 def cmd_rosto_criar(a):
     acc = account(a.account)
     with connect() as conn:
-        create_face_post(conn, acc, a.kind, a.topic or "", seconds=a.seconds, slides=a.slides, phrase=a.phrase or "",
-                         schedule=a.schedule, explicit=a.explicit, mode=a.mode or "", framing=a.framing or "",
-                         movimento=getattr(a, "movimento", "misto") or "misto")
+        res = create_face_post(conn, acc, a.kind, a.topic or "", seconds=a.seconds, slides=a.slides,
+                               phrase=a.phrase or "", schedule=None if a.para_equipa else a.schedule,
+                               explicit=a.explicit, mode=a.mode or "", framing=a.framing or "",
+                               movimento=getattr(a, "movimento", "misto") or "misto")
+    if a.para_equipa:
+        _to_team_publish(res["post_id"], a.topic or a.phrase or "")
+
+
+def _to_team_publish(post_id: int, brief: str) -> None:
+    """Criado pelo agente do «Publicar» (equipa): o conteúdo vai para o bloco 1 do «Publicar» de quem pediu e o
+    rascunho fica com o estado «equipa» (não aparece em «Para aprovar» nem é publicado por esta via)."""
+    import os
+    from . import equipa
+    from .web import users
+    user = users.load(int(os.environ.get("CARRETOS_USER_ID") or 0))
+    if not user:
+        raise SystemExit("Não sei quem pediu esta criação (falta o utilizador da tarefa).")
+    with connect() as conn:
+        row = conn.execute("SELECT media_ids FROM posts WHERE id=?", (post_id,)).fetchone()
+        ids = json.loads(row["media_ids"] or "[]") if row else []
+        files = [r["path"] for i in ids for r in conn.execute("SELECT path FROM media WHERE id=?", (i,))]
+        if not files:
+            raise SystemExit("A criação não deixou ficheiros para o Publicar.")
+        lid = equipa.lote_from_files(conn, user, files, brief,
+                                     config.DATA_DIR / "uploads" / "equipa" / f"agente_{post_id}" / "capas")
+        conn.execute("UPDATE posts SET status='equipa' WHERE id=?", (post_id,))
+    print(f"Pronto no Publicar: conteúdo #{lid} (publicação #{post_id} guardada como rascunho da equipa)")
 
 
 # ------------------------------------------------------------------ parser
@@ -1726,6 +1756,8 @@ def build_parser() -> argparse.ArgumentParser:
     s2.add_argument("--models", nargs="*")
     s.add_argument("--schedule")
     s.add_argument("--explicit", action="store_true", help="contas que não são pessoais do David (só se ele pedir)")
+    s.add_argument("--para-equipa", action="store_true",
+                   help="pedido pelo agente do «Publicar»: o resultado vai para o Publicar de quem pediu")
     s.add_argument("--framing", choices=["rosto", "meio", "americano", "corpo"], default="",
                    help="enquadramento (corpo inteiro por omissão; plano americano no lip-sync)")
     s = add("produce", cmd_produce, "piloto automático: cria vídeos/imagens para as publicações planeadas")

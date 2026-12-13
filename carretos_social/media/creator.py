@@ -412,6 +412,8 @@ def create_video(storyboard: dict, out_dir: str | Path, *, size: tuple[int, int]
         duration = max(speech + 0.35, float(scene.get("seconds", 0) or 0), 1.6 if speech else voice.duration(wav))
         voiced.append((wav, speech, duration))
     durations = pad_durations([d for _, _, d in voiced], target_seconds)
+    from ..progress import stage
+    stage("montagem")                      # cartão de progresso: a voz acabou, começam as cenas
     for i, scene in enumerate(storyboard["scenes"]):
         wav, speech, duration = voiced[i][0], voiced[i][1], durations[i]
 

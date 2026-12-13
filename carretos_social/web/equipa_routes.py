@@ -87,8 +87,10 @@ def publicar_home(request: Request, msg: str = ""):
         lote = equipa.open_lote(conn, me.id)
     if lote:
         return RedirectResponse(f"/publicar/{lote['id']}", 303)
+    from .assistant import history
     return _render(request, "publicar.html", {"page": "publicar", "lote": None, "rows": [], "msg": msg,
-                                              "sem_contas": not equipa.accounts_for(me)})
+                                              "sem_contas": not equipa.accounts_for(me),
+                                              "agente_msgs": history(me, "equipa")})
 
 
 @app.post("/publicar/carregar")
@@ -139,16 +141,7 @@ async def publicar_carregar(request: Request, ficheiros: list[UploadFile] = File
         if lote["tipo"] == "video":
             lote["capas"] = equipa.cover_candidates(lote["ficheiros"][0], folder / "capas")
             lote["capa"] = lote["capas"][0] if lote["capas"] else ""
-        ok = [a for a in mine if equipa.platform_ok(accounts()[a].platform, lote["tipo"])]
-        sug = equipa.suggest_times(conn, ok)
-        for a in mine:
-            if a in ok:
-                lote["contas"][a] = {"marcada": True, "legenda": "", "quando": "",
-                                     "sugerida": sug.get(a, {}).get("quando", ""),
-                                     "porque": sug.get(a, {}).get("porque", "")}
-            else:
-                lote["contas"][a] = {"marcada": False, "indisponivel": "esta rede só aceita vídeo"
-                                     if accounts()[a].platform == "youtube" else "esta rede não aceita este tipo"}
+        equipa.fill_accounts(conn, lote, mine)
         equipa.save_lote(conn, lote)
     return RedirectResponse(f"/publicar/{lid}", 303)
 
@@ -162,9 +155,10 @@ def publicar_lote(request: Request, lote_id: int, erro: str = ""):
         return _forbidden("Este conteúdo não existe ou não é seu.")
     if lote["status"] != "aberto":
         return RedirectResponse("/semana", 303)
+    from .assistant import history
     rows = _view(lote, me)
     return _render(request, "publicar.html", {"page": "publicar", "lote": lote, "rows": rows,
-                                              "marcas": _brands(lote, rows),
+                                              "marcas": _brands(lote, rows), "agente_msgs": history(me, "equipa"),
                                               "erros": [e for e in erro.split("\n") if e]})
 
 

@@ -11,8 +11,7 @@
  <a href="/" class="{{ 'on' if page=='home' }}"><span>◉</span>Visão</a>
  <a href="/calendario" class="{{ 'on' if page=='cal' }}"><span>▦</span>Agenda</a>
  <a href="/aprovar" class="{{ 'on' if page=='approve' }}"><span>✓</span>Aprovar</a>
- <a href="/criar" class="{{ 'on' if page=='create' }}"><span>＋</span>Criar</a>
- <a href="/assistente" class="{{ 'on' if page=='chat' }}"><span>✦</span>Assistente</a>
+ <a href="/criar" class="{{ 'on' if page in ('create','chat') }}"><span>✦</span>Criar com IA</a>
 </nav>{% endif %}
 <main class="wrap">{% if me and me.is_owner and request and is_config_path(request.url.path) %}<p class="df-back" style="margin:0 0 10px"><a class="gold" href="/definicoes">‹ Definições</a></p>{% endif %}{% if reboot %}<div class="card alert" style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between"><div>⚠ <b>O servidor reiniciou às {{ reboot.at[11:16] }} ({{ reboot.at[8:10] }}/{{ reboot.at[5:7] }}).</b><br><span style="font-size:13px">Causa provável: {{ reboot.cause }}.</span>{% if reboot.tail %}<details style="font-size:12px;margin-top:4px"><summary>registo antes do reinício</summary><pre class="log">{{ reboot.tail }}</pre></details>{% endif %}</div><form method="post" action="/configurar/reinicio-visto"><button class="btn" style="padding:4px 10px;font-size:12px">Visto</button></form></div>{% endif %}{% if health_bad %}<div class="card alert" style="margin-bottom:12px">⚠ <b>Ligações com problemas</b> (verificação automática):
 {% for h in health_bad %}<br>{{ h.name }}: <span style="word-break:break-word">{{ h.text }}</span>{% endfor %}

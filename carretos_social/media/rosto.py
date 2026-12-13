@@ -273,6 +273,8 @@ def generate(scenes: list[str], out_dir: Path, *, width: int = 1080, height: int
              ref: str = "", session=None, download=None, framing: str | None = None,
              scale: float | None = None) -> tuple[list[Path], list[str], float]:
     """Gera uma imagem por cena com o rosto do David. Devolve (ficheiros, URLs do fal.ai, custo)."""
+    from ..progress import stage
+    stage("rosto")
     st = state()
     if not st.get("lora_url"):
         raise RostoError("O rosto ainda não está treinado: abre «🧑 O meu rosto», carrega as fotos e treina.")

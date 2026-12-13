@@ -412,6 +412,9 @@ def speak(text: str, out: str | Path, speed: float = 1.0, narrator_name: str | N
     """Gera a narração em WAV e devolve a duração (s). Resultados em cache (texto+voz+velocidade).
     test=True: só a página 🎙 Vozes (deixa usar uma voz ainda por aprovar)."""
     out = Path(out)
+    if text and not test:
+        from ..progress import stage
+        stage("voz")                          # cartão de progresso (só dentro de uma tarefa da fila)
     cfg = narrator(narrator_name, test=test)
     speed = speed * float(cfg.get("speed", 1.0) or 1.0) if cfg.get("engine") == "elevenlabs" else speed
     key = hashlib.sha1(f"{sorted(cfg.items())}|{speed}|{text}".encode()).hexdigest()[:16]

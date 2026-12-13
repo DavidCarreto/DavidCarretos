@@ -15,7 +15,7 @@
  <div><div class="meta">{{ p.when|quando if p.when else 'sem data' }} · {{ net_icon(p.account.platform) }} {{ p.account.handle or p.account.name }}</div>
  <b>{{ p.title or tema(p.pillar) }}</b> <span class="kind {{ p.kind[0] }}">{{ p.kind[1] }}</span><br><span class="pill st-{{ p.status }}">{{ STATUS[p.status][0] }}</span></div></a>
 {% endfor %}</div>{% endfor %}
-{% else %}<p class="muted">Nada agendado. Pede ao assistente: "planeia a próxima semana".</p>{% endif %}
+{% else %}<p class="muted">Nada agendado. Pede ao agente em <a class="gold" href="/criar#agente">Criar com IA</a>: "planeia a próxima semana".</p>{% endif %}
 <h2 id="metricas">Comparação entre redes (30 dias)</h2>
 {% if request.query_params.get('metricas') %}<p class="fmt-line ok">{{ request.query_params.get('metricas') }}</p>{% endif %}
 <div class="card" style="overflow-x:auto;margin-bottom:14px">

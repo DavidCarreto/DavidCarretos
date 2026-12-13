@@ -1,7 +1,12 @@
-"""Assistente do dashboard: conversa em português e age sobre o sistema através de ferramentas.
+"""Agente do dashboard: conversa em português e age sobre o sistema através de ferramentas.
 
-Usa a chave própria das redes sociais (SOCIAL_ANTHROPIC_API_KEY). Pode consultar e alterar a agenda,
-aprovar, editar legendas, pedir relatórios e pôr vídeos/planos a criar na fila de tarefas.
+Usa a chave própria das redes sociais (SOCIAL_ANTHROPIC_API_KEY). Pode consultar e alterar a agenda, editar
+legendas, pedir relatórios e pôr vídeos/planos a criar na fila de tarefas. NUNCA aprova nem publica sozinho
+(Fase 3, 13/12/2026): a ferramenta `aprovar` continua no código mas não está na lista do agente; aprovar é um clique
+do David em «Para aprovar» (ou no cartão de progresso).
+Dois contextos, cada um com a sua conversa (tabela chat, coluna contexto):
+- «Criar com IA» (espaço do David): TOOLS, a mesma conversa do antigo «Assistente».
+- «Publicar» (equipa): TEAM_TOOLS (agente_equipa.py), só as contas do Carretos Group e do AURON.
 Não altera o código do sistema nem toca no sistema de avaliações Google.
 """
 from __future__ import annotations
@@ -274,35 +279,41 @@ def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = Fa
     return f"Tarefa #{job} criada: o carrossel de {slides} slides aparece em 'Para aprovar' dentro de 1–2 minutos."
 
 
-def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, slides: int = 6,
-                  modo: str = "", frase: str = "", confirmado: bool = False,
-                  outra_conta_pedida: bool = False, enquadramento: str = "", movimento: str = "misto") -> str:
-    """Lógica de criar_com_rosto (também usada por criar_carrossel)."""
+class RostoRecusa(Exception):
+    """Pedido com o rosto que não pode seguir (mensagem pronta a mostrar)."""
+
+
+def rosto_quote(conta: str, tipo: str, tema: str = "", segundos: int = 20, slides: int = 6, modo: str = "",
+                frase: str = "", explicit: bool = False, enquadramento: str = "", movimento: str = "misto") -> dict:
+    """Custo estimado e argumentos da tarefa «rosto-criar» (agente e formulário de «Criar com IA»).
+    Devolve {"usd", "desc", "args", "label"}; levanta RostoRecusa com a explicação."""
     from ..media import fal, fal_video, rosto
-    if conta not in accounts():
-        return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
-    if (err := _deny(conta, "criar")):
-        return err
-    if not rosto.allowed_account(conta, outra_conta_pedida):
-        return (f"{conta} não é uma conta pessoal do David: só gero com o rosto dele lá se ele pedir explicitamente "
-                f"(nesse caso repete com outra_conta_pedida=true).")
+    if not rosto.allowed_account(conta, explicit):
+        raise RostoRecusa(f"{conta} não é uma conta pessoal do David: só gero com o rosto dele lá se ele pedir "
+                          f"explicitamente (nesse caso repete com outra_conta_pedida=true).")
     if not fal.configured():
-        return "O fal.ai ainda não está ligado (falta a chave em ⚙ Configurar)."
+        raise RostoRecusa("O fal.ai ainda não está ligado (falta a chave em ⚙ Definições).")
     if not rosto.ready():
-        return "O rosto do David ainda não está treinado: abre «🧑 O meu rosto», carrega 15–25 fotos e treina."
+        raise RostoRecusa("O rosto do David ainda não está treinado: abre ⚙ Definições → Voz e rosto, carrega "
+                          "15–25 fotos e treina.")
     try:
         rosto.check_request(f"{tema} {frase}")
     except rosto.RostoError as exc:
-        return str(exc)
+        raise RostoRecusa(str(exc)) from exc
     from ..cli import default_face_mode
     modo = default_face_mode(conta, modo)
     movimento = movimento if movimento in ("misto", "parado", "a caminhar") else "misto"
     if tipo == "video":
+        from ..media import voice
+        acc = accounts()[conta]
+        if voice.narrator(acc.narrator).get("engine") != "elevenlabs":
+            raise RostoRecusa(f"A conta {acc.name} não tem a voz do David (ElevenLabs) definida em Contas: escolhe "
+                              f"a voz dele nessa conta antes de criar vídeos com o rosto.")
         if modo == "falar":
             from ..media import base_videos
             if not base_videos.approved():
-                return fal_video.no_base_message(segundos) + (" Pergunta ao David qual prefere (modo=narracao ou "
-                                                              "modo=falar_foto) e mostra o custo antes.")
+                raise RostoRecusa(fal_video.no_base_message(segundos) + (" Pergunta qual prefere (modo=narracao ou "
+                                                                         "modo=falar_foto) e mostra o custo antes."))
             est = fal_video.estimate_base(segundos)
             desc = (f"«Eu a falar» de ~{est['segundos']} s sobre os vídeos base reais do David (lip-sync "
                     f"vídeo-para-vídeo com a voz ElevenLabs da conta, {est['planos']} plano(s))")
@@ -321,25 +332,47 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, sli
         n = 1 if tipo == "imagem" else max(5, min(7, int(slides or 6)))
         usd, desc = rosto.image_estimate(n), (f"{n} imagem(ns) com o rosto")
     else:
-        return "tipo tem de ser imagem, carrossel ou video"
+        raise RostoRecusa("tipo tem de ser imagem, carrossel ou video")
     try:
         fal.check_budget(usd)
     except fal.FalError as exc:
-        return str(exc)
-    if not confirmado:
-        st = fal.status()
-        return (f"Custo estimado: {usd:.2f} USD ({desc}). Gasto do fal.ai este mês: {st['spent']:.2f} de "
-                f"{st['cap']:.2f} USD. Pergunta ao David se confirma; se sim, chama outra vez com confirmado=true.")
+        raise RostoRecusa(str(exc)) from exc
     if tipo == "video" and modo == "lipsync" and not frase:
-        return "Falta a frase que o David diz para a câmara."
+        raise RostoRecusa("Falta a frase que o David diz para a câmara.")
     args = ["--account", conta, "--kind", tipo, "--topic", tema, "--seconds", str(segundos), "--slides", str(slides),
             "--mode", modo, "--movimento", movimento]
-    args += (["--phrase", frase] if frase else []) + (["--explicit"] if outra_conta_pedida else [])
+    args += (["--phrase", frase] if frase else []) + (["--explicit"] if explicit else [])
     if enquadramento in rosto.FRAMING:
         args += ["--framing", "americano" if (modo in ("lipsync", "falar") and enquadramento == "corpo")
                  else enquadramento]
-    job = jobs.enqueue("rosto-criar", args, f"{tipo.capitalize()} com o rosto: {(tema or frase)[:50]}", user_id=_me().id)
-    return f"Tarefa #{job} criada (custo estimado {usd:.2f} USD): aparece em 'Para aprovar' com o custo real."
+    st = fal.status()
+    return {"usd": usd, "desc": desc, "args": args, "spent": st["spent"], "cap": st["cap"],
+            "label": f"{tipo.capitalize()} com o rosto: {(tema or frase)[:50]}"}
+
+
+def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, slides: int = 6,
+                  modo: str = "", frase: str = "", confirmado: bool = False,
+                  outra_conta_pedida: bool = False, enquadramento: str = "", movimento: str = "misto",
+                  para_equipa: bool = False) -> str:
+    """Lógica de criar_com_rosto (também usada por criar_carrossel e pelo agente da equipa)."""
+    if conta not in accounts():
+        return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
+    if (err := _deny(conta, "criar")):
+        return err
+    try:
+        q = rosto_quote(conta, tipo, tema, segundos, slides, modo, frase, outra_conta_pedida, enquadramento, movimento)
+    except RostoRecusa as exc:
+        return str(exc)
+    if not confirmado:
+        return (f"Custo estimado: {q['usd']:.2f} USD ({q['desc']}). Gasto do fal.ai este mês: {q['spent']:.2f} de "
+                f"{q['cap']:.2f} USD. Mostra o custo e pergunta se confirma; só com «sim» chama outra vez com "
+                f"confirmado=true.")
+    job = jobs.enqueue("rosto-criar", q["args"] + (["--para-equipa"] if para_equipa else []), q["label"],
+                       user_id=_me().id)
+    where = ("fica no bloco 1 do «Publicar» de quem pediu quando acabar" if para_equipa else
+             "aparece em «Para aprovar» com o custo real")
+    return (f"Tarefa #{job} criada (custo estimado {q['usd']:.2f} USD): {where}. O cartão de progresso mostra as "
+            f"etapas e o tempo que falta.")
 
 
 
@@ -580,7 +613,8 @@ def trocar_musica_plano(plano: int, faixa: str = "") -> str:
     return "Plano recalculado para a nova batida:\n" + sc.plan_table(new)
 
 
-TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, aprovar, rejeitar, criar_video,
+# `aprovar` fica de fora: o agente nunca aprova nem publica sozinho (aprovar é um clique do David)
+TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, rejeitar, criar_video,
          planear_semana, relatorio, estado_tarefas, analisar_conta, criar_carrossel, criar_com_rosto,
          listar_videos_gravados, editar_video_gravado, montar_clips, planear_cortes, ver_plano_cortes,
          criar_video_do_plano, trocar_musica_plano]
@@ -673,8 +707,12 @@ definida em Contas para os vídeos (o sistema TEM a voz clonada do David na Elev
 Nunca fales de contas fora desta lista.
 
 Usa as ferramentas para consultar e agir. Regras:
-- Só aprovas, rejeitas ou alteras quando o David pede claramente. Na dúvida, mostra e pergunta.
-- Para criar vídeos ou planear, usa as ferramentas (ficam na fila e aparecem em "Para aprovar").
+- NUNCA aprovas nem publicas: não tens essa ferramenta. Quando algo estiver pronto, diz ao David para o aprovar
+  em «Para aprovar» (ou no botão «Aprovar» do cartão de progresso).
+- Só rejeitas ou alteras quando o David pede claramente. Na dúvida, mostra e pergunta.
+- Para criar vídeos ou planear, usa as ferramentas (ficam na fila e aparecem em "Para aprovar"). Cada criação
+  mostra um cartão de progresso com as etapas e o tempo que falta: não precisas de repetir isso.
+- O que custa dinheiro (fal.ai) mostra sempre o custo e espera por «sim».
 - «Analisa a conta»: usa analisar_conta e mostra o top por visualizações E o top por envolvimento; as ideias que
   propões partem dos dois.
 - Nunca inventes factos sobre o David ou a empresa; nunca respondas a avaliações Google (outro sistema).
@@ -682,20 +720,39 @@ Usa as ferramentas para consultar e agir. Regras:
 - Indica sempre o número (#id) das publicações de que falas."""
 
 
-def reply(message: str, user) -> str:
+def history(user, contexto: str = "", limit: int = 40) -> list[dict]:
+    """Conversa desta pessoa neste contexto ('' = «Criar com IA»/antigo «Assistente»; 'equipa' = «Publicar»)."""
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM chat WHERE user_id=? AND COALESCE(contexto,'')=? ORDER BY id DESC LIMIT ?",
+                            (user.id, contexto, limit))
+        return [dict(r) for r in rows][::-1]
+
+
+def reply(message: str, user, contexto: str = "", lote_id: int | None = None) -> str:
+    """Responde e grava a conversa. contexto='equipa': agente do «Publicar» (só contas da equipa, sobre o conteúdo
+    aberto `lote_id`), com a sua própria conversa: nunca mistura com a do espaço do David."""
     _USER.set(user)
     key = os.environ.get("SOCIAL_ANTHROPIC_API_KEY")
     if not key:
         return "Falta configurar a chave da IA (SOCIAL_ANTHROPIC_API_KEY)."
+    if contexto == "equipa":
+        from . import agente_equipa as team
+        team.LOTE.set(lote_id)
+        system, tools = team.system(user, lote_id), team.TEAM_TOOLS
+    else:
+        system, tools = _system(user), TOOLS
     with connect() as conn:
-        conn.execute("INSERT INTO chat(role, content, created_at, user_id) VALUES ('user', ?, ?, ?)",
-                     (message, datetime.now().isoformat(timespec="seconds"), user.id))
-        history = [dict(r) for r in conn.execute("SELECT role, content FROM chat WHERE user_id=? ORDER BY id DESC "
-                                                 "LIMIT 20", (user.id,))][::-1]
-    messages = [{"role": h["role"], "content": h["content"]} for h in history]
+        conn.execute("INSERT INTO chat(role, content, created_at, user_id, contexto) VALUES ('user', ?, ?, ?, ?)",
+                     (message, datetime.now().isoformat(timespec="seconds"), user.id, contexto))
+        history_rows = [dict(r) for r in conn.execute(
+            "SELECT role, content FROM chat WHERE user_id=? AND COALESCE(contexto,'')=? ORDER BY id DESC LIMIT 20",
+            (user.id, contexto))][::-1]
+    messages = [{"role": h["role"], "content": h["content"]} for h in history_rows]
+    while messages and messages[0]["role"] != "user":       # a API pede que a conversa comece pela pessoa
+        messages.pop(0)
     client = anthropic.Anthropic(api_key=key)
     runner = client.beta.messages.tool_runner(
-        model=MODEL, max_tokens=8000, system=_system(user), tools=TOOLS, messages=messages,
+        model=MODEL, max_tokens=8000, system=system, tools=tools, messages=messages,
         thinking={"type": "adaptive"}, output_config={"effort": "medium"},
     )
     final = None
@@ -706,6 +763,6 @@ def reply(message: str, user) -> str:
     else:
         text = "\n".join(b.text for b in final.content if b.type == "text").strip() or "Feito."
     with connect() as conn:
-        conn.execute("INSERT INTO chat(role, content, created_at, user_id) VALUES ('assistant', ?, ?, ?)",
-                     (text, datetime.now().isoformat(timespec="seconds"), user.id))
+        conn.execute("INSERT INTO chat(role, content, created_at, user_id, contexto) VALUES ('assistant', ?, ?, ?, ?)",
+                     (text, datetime.now().isoformat(timespec="seconds"), user.id, contexto))
     return text

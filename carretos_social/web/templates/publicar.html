@@ -34,7 +34,8 @@
 </style>
 <div class="pb">
 {% if not lote %}
- <h1>Publicar</h1>
+ <h1>Publicar{% if not sem_contas %} <button type="button" class="btn pa-toggle" data-pa>✦ Agente</button>{% endif %}</h1>
+ <div id="progresso" class="pg-list"></div>
  {% if sem_contas %}<div class="card alert">Ainda não tem contas onde publicar. Peça ao David para lhe dar acesso (Equipa → permissões «criar»).</div>
  {% else %}
  {% if msg %}<div class="card alert">{{ msg }}</div>{% endif %}
@@ -55,7 +56,8 @@
  </script>
  {% endif %}
 {% else %}
- <h1>Publicar</h1>
+ <h1>Publicar <button type="button" class="btn pa-toggle" data-pa>✦ Agente</button></h1>
+ <div id="progresso" class="pg-list"></div>
  {% if erros %}<div class="card alert" id="erros"><b>Falta resolver antes de publicar:</b>{% for e in erros %}<br>• {{ e }}{% endfor %}</div>{% endif %}
  <div class="card">
   <h2><b>1</b> Conteúdo <span class="muted" style="font-weight:400;font-size:13px">({{ 'vídeo' if lote.tipo == 'video' else ('carrossel de ' ~ lote.ficheiros|length ~ ' imagens' if lote.tipo == 'carousel' else 'imagem') }})</span></h2>
@@ -227,8 +229,39 @@
  } else verify(true);
  form.addEventListener('submit',e=>{if(go.disabled){e.preventDefault();return;}go.disabled=true;go.textContent='A enviar…'});
  update();
+ // agente do «Publicar»: manda o que está no ecrã e aplica o que ele mudou (legendas e horas); nunca publica
+ window.PB={form:()=>{const fd=new FormData(form);checks.forEach(c=>fd.set('marcar_'+c.dataset.acc,c.checked?'1':'0'));
+   document.querySelectorAll('.brand-ta').forEach(t=>fd.set(t.name,t.value));return fd;},
+  apply:m=>{if(!m)return;
+   Object.entries(m.marcas||{}).forEach(([g,t])=>{const ta=document.querySelector('.brand-ta[data-marca="'+g+'"]');if(ta)ta.value=t;});
+   Object.entries(m.legendas||{}).forEach(([a,t])=>{const n=net(a);if(!n)return;n.querySelector('textarea').value=t;
+    const own=!!(m.propria||{})[a];n.querySelector('input[name^="propria_"]').value=own?'1':'';n.querySelector('.own').style.display=own?'':'none';});
+   Object.entries(m.quando||{}).forEach(([a,v])=>{const row=document.querySelector('.pb-when[data-acc="'+a+'"]');if(row)setWhen(row,v,v===row.dataset.sug);});
+   Object.assign(avisos,m.avisos||{});update();}};
 })();
 </script>
 {% endif %}
 </div>
+{% if not sem_contas %}
+<div class="pa-panel" id="pa" aria-label="Agente">
+ <div class="ag-box" id="pabox">
+  <div class="ag-head"><span>✦ Agente</span><button type="button" class="btn" data-pa style="min-height:32px;font-size:13px">Fechar</button></div>
+  <div class="ag-msgs">{% if not agente_msgs %}<div class="msg assistant">Olá! Posso reescrever a legenda de uma marca ou de uma rede, dizer as melhores horas de cada rede (e preencher o «Quando» se disser «agenda assim») ou criar com a voz e o rosto do David (mostro o custo antes). Publicar é sempre consigo: eu nunca carrego em «Publicar em todas».</div>{% endif %}
+  {% for m in agente_msgs %}<div class="msg {{ m.role }}" data-md>{{ m.content }}</div>{% endfor %}</div>
+  <form class="ag-form"><textarea name="mensagem" placeholder="Pedir ao agente…" required data-mic data-mic-inline></textarea><button class="btn primary" aria-label="Enviar">➤</button></form>
+ </div>
+</div>
+<script src="/static/progresso.js?v={{ asset_v }}"></script><script src="/static/agente.js?v={{ asset_v }}"></script>
+<script>
+(function(){
+ const pa=document.getElementById('pa'),pg=Progresso.init(document.getElementById('progresso'),'publicar');
+ const ag=Agente.init(document.getElementById('pabox'),{url:'/publicar/{{ lote.id if lote else 0 }}/agente',
+  extra:()=>window.PB?window.PB.form():new FormData(),onReply:r=>{if(window.PB)window.PB.apply(r.mudancas);pg.refresh();}});
+ function toggle(open){pa.classList.toggle('open',open);document.body.classList.toggle('pa-open',open);
+  try{sessionStorage.setItem('pa-open',open?'1':'');}catch(e){}if(open){ag.scroll();pa.querySelector('textarea').focus({preventScroll:true});}}
+ document.querySelectorAll('[data-pa]').forEach(b=>b.addEventListener('click',()=>toggle(!pa.classList.contains('open'))));
+ try{if(sessionStorage.getItem('pa-open')&&matchMedia('(min-width:900px)').matches)toggle(true);}catch(e){}
+})();
+</script><script src="/static/mic.js?v={{ asset_v }}"></script>
+{% endif %}
 {% endblock %}
