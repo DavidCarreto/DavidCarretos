@@ -38,7 +38,7 @@ As 6 secções e de onde vem o estado:
 | 3. Respostas a comentários e mensagens | O interruptor do Facebook/Instagram. Por grupo: quantas contas respondem e em que modo (propõe e o David aprova, responde sozinho, respostas simples). A regra da mensagem privada (Poucos canais: ligada ou desligada, encaminha para o WhatsApp 211 45 46 46). A ligação para os Testes. | /mensagens, /mensagens/poucos-canais, /mensagens/testes |
 | 4. Voz e rosto | A voz do David na ElevenLabs: pronta e aprovada, por aprovar ou o que falta. As outras vozes (N de M prontas). O rosto na fal.ai: **por treinar** (com quantas fotos há), **a treinar**, **treinado** (com a data) ou **com erro** (com o erro), ou «por configurar» se faltar a chave. | /vozes, /rosto |
 | 5. Regras de marca | As 6 regras pedidas, cada uma «ativa» só se o sistema a aplicar de facto (ver abaixo). Inclui a Base de conhecimento: número de fichas, publicáveis e que não se publicam, por marca. | /conhecimento |
-| 6. Avisos e técnico | O Telegram do David (ligado, com resumo semanal à segunda às 09:00, ou por configurar). As falhas para quem publicou: quantas pessoas da equipa têm o Telegram ligado e se as outras recebem por email. O bloco **Técnico**, recolhido por defeito: Configurar (N de M chaves preenchidas), Tarefas (a correr e falhadas nas últimas 24 h), Registos (falhas de publicação), Atualização (versão) e Verificação. | /configurar, /equipa, /tarefas, /configurar/registos, /configurar/atualizacao, /verificacao |
+| 6. Avisos e técnico | O Telegram do David (ligado, com resumo semanal à segunda às 09:00, ou por configurar). As falhas para quem publicou: quantas pessoas da equipa têm o Telegram ligado e se as outras recebem por email. Fica **âmbar** sempre que nem todas têm o Telegram ligado e verde só quando todas têm (correção de 13/12/2026). O bloco **Técnico**, recolhido por defeito: Configurar (N de M chaves preenchidas), Tarefas (a correr e falhadas nas últimas 24 h), Registos (falhas de publicação), Atualização (versão) e Verificação. | /configurar, /equipa, /tarefas, /configurar/registos, /configurar/atualizacao, /verificacao |
 
 **Como se confirma cada regra de marca** (estado «ativa» só se o texto estiver mesmo no sítio onde é aplicado):
 - **Estrela e logótipos:** a proibição da estrela da Mercedes-Benz nas imagens geradas e a deteção de logótipos nas
@@ -70,6 +70,8 @@ As 6 secções e de onde vem o estado:
 ### 5. Visual
 - **Aspeto:** usa as mesmas letras, cores e cartões do resto do Studio.
 - **Telemóvel:** em ecrãs pequenos, cada linha passa a ter o nome em cima e, por baixo, o estado e o botão.
+  As etiquetas de estado quebram linha e nunca passam a largura do ecrã (correção de 13/12/2026, verificada a 390 px
+  com 4 pessoas sem Telegram).
 - **Verificado no Playwright** (iPhone 13 e computador): sem deslocamento horizontal e sem erros de JavaScript.
 
 ### 6. Testes automáticos (`tests/test_fase2_definicoes.py`, 12 testes)

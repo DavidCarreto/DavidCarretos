@@ -255,8 +255,7 @@ def sec_avisos() -> list[dict]:
         estado = f"{linked} de {len(team)} pessoas com o Telegram ligado"
         if resto:
             estado += " · as outras recebem por email" if mailer.configured() else " · as outras ficam sem aviso"
-        out.append(_row("Falhas para quem publicou", estado, "ok" if not resto or mailer.configured() else "aviso",
-                        "/equipa"))
+        out.append(_row("Falhas para quem publicou", estado, "aviso" if resto else "ok", "/equipa"))  # verde só se todas
     return out
 
 

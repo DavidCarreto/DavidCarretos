@@ -191,3 +191,26 @@ def test_account_states_tiktok_draft_and_linkedin_waiting():
         ("com problemas: token inválido", "aviso")
     assert account_state(ok, {}, {"ig": {"until": "2026-12-20", "days": 7}}) == ("renovar até 2026-12-20", "aviso")
     assert account_state(NS(**{**vars(ok), "status": "por_ligar"}), {}, {}) == ("por ligar", "off")
+
+
+def test_team_failures_amber_unless_everyone_has_telegram(client, monkeypatch):
+    from carretos_social.db import connect
+    from carretos_social.web import definicoes
+    from carretos_social.web import mailer
+    monkeypatch.setattr(mailer, "configured", lambda: True)          # mesmo com email configurado
+    uid = _filipe()
+    row = lambda: next(r for r in definicoes.sec_avisos() if r["nome"] == "Falhas para quem publicou")  # noqa: E731
+    r = row()
+    assert r["cor"] == "aviso" and r["estado"].startswith("0 de 1 pessoas com o Telegram ligado")
+    with connect() as conn:
+        conn.execute("UPDATE users SET telegram_chat_id='12345' WHERE id=?", (uid,))
+    assert row()["cor"] == "ok"
+
+
+def test_status_labels_wrap_on_phone():
+    from pathlib import Path
+    css = Path(__file__).parents[1].joinpath("carretos_social/web/templates/definicoes.html").read_text()
+    st = css.split(".df-st{", 1)[1].split("}", 1)[0]
+    assert "white-space:normal" in st and "overflow-wrap:anywhere" in st and "min-width:0" in st
+    phone = css.split("@media(max-width:640px){", 1)[1]
+    assert ".df-st{max-width:100%" in phone

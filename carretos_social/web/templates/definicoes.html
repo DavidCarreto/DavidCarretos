@@ -7,8 +7,8 @@
 .df-grp{font-size:12.5px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.03em;margin:10px 0 2px}
 .df-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
 .df-row:first-of-type{border-top:0}
-.df-name{flex:1 1 auto;min-width:0}.df-name small{display:block;color:var(--text-muted);font-size:12.5px;margin-top:2px}
-.df-st{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:3px 9px;max-width:46%;text-align:right}
+.df-name{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}.df-name small{display:block;color:var(--text-muted);font-size:12.5px;margin-top:2px}
+.df-st{flex:0 1 auto;min-width:0;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:3px 9px;max-width:46%;text-align:right;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
 .df-st::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:0 0 auto}
 .df-st.ok{background:var(--success-soft);color:var(--success-text)}
 .df-st.aviso{background:var(--warning-soft);color:var(--warning-text)}
@@ -18,7 +18,7 @@
 @media(max-width:640px){
  .df-row{flex-wrap:wrap;gap:6px 10px}
  .df-name{flex:1 1 100%}
- .df-st{max-width:none;text-align:left}
+ .df-st{max-width:100%;text-align:left}
  .df-row .btn{margin-left:auto}
 }
 </style>
