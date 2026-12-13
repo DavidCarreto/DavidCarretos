@@ -1,7 +1,7 @@
 """Regra «POUCOS CANAIS» da Carretos (decisão do David, 01/12/2026).
 
 Contas da Carretos Group, AURON e Carreto Clips:
-- 1.ª mensagem privada de cada conversa → resposta FIXA que encaminha para o assistente do WhatsApp (24 h), sem IA e
+- 1.ª mensagem privada de cada conversa → resposta FIXA que encaminha para o WhatsApp 211 45 46 46, sem IA e
   sem aprovação. No Messenger envia o Studio; no Instagram já responde a Meta (regra automática do Business Suite), por
   isso o Studio não envia nada (não duplicar). Tudo o que chega DEPOIS da 1.ª mensagem → só aviso no Telegram.
 - Comentários públicos → ver comment_rule (02/12/2026): pública sem link (+ mensagem privada no Facebook) ou com o
@@ -23,15 +23,21 @@ from . import config as _cfg
 from .config import Account
 
 WHATSAPP_NUMBER = "351211454646"
-# texto aprovado pelo David a 01/12/2026: muda só a rede e a conta no link
-# texto aprovado pelo David a 01/12/2026 ({link} = link do WhatsApp da conta e canal; {marca} = CARRETOS GROUP, AURON
+# texto aprovado pelo David (01/12/2026; frase do meio mudada a 13/12/2026: sem «na hora, a qualquer hora») ({link} = link do WhatsApp da conta e canal; {marca} = CARRETOS GROUP, AURON
 # ou CARRETO CLIPS, para a AURON nunca assinar como Carretos Group)
 DEFAULT_TEXT = ("Olá! Obrigado pela mensagem 🙂\n\n"
-                "Para saber o preço da revisão, pedir orçamento ou marcar, fale connosco no WhatsApp 211 45 46 46. "
-                "Tem resposta na hora, a qualquer hora ⚡\n\n"
-                "👉 {link}\n\n"
-                "É por lá que tratamos e acompanhamos o seu pedido.\n"
+                "Para tratarmos do seu pedido, fale connosco no WhatsApp 211 45 46 46 👉 {link}\n\n"
+                "É por lá que acompanhamos tudo.\n"
                 "{marca}")
+# versões anteriores do texto aprovado (se o ⚙ tiver guardado uma delas tal e qual, passa ao texto atual)
+PREVIOUS_TEXTS = (
+    ("Olá! Obrigado pela mensagem 🙂\n\n"
+     "Para saber o preço da revisão, pedir orçamento ou marcar, fale connosco no WhatsApp 211 45 46 46. "
+     "Tem resposta na hora, a qualquer hora ⚡\n\n"
+     "👉 {link}\n\n"
+     "É por lá que tratamos e acompanhamos o seu pedido.\n"
+     "{marca}"),
+)
 # Links curtos oficiais do WhatsApp Business (wa.me/message/…), um por conta e canal, criados no WhatsApp Manager com a
 # mensagem pré-escrita «Olá! Venho do <Rede> da <Conta>»: o cliente vê um link limpo e o WhatsApp sabe de onde vem.
 # Enquanto não estiverem no ⚙, usa-se o link wa.me com a mensagem pré-escrita no próprio endereço.
@@ -353,7 +359,9 @@ def migrate_old_text(root=None) -> bool:
     """O ⚙ tinha guardado um texto antigo da 1.ª mensagem (um bloco só): passa ao texto aprovado (01/12/2026).
     Só mexe se o texto guardado for uma das versões antigas (sem quebras de linha e com uma das frases antigas)."""
     cur = (os.environ.get("POUCOS_CANAIS_TEXTO", "") or "").strip()
-    if not cur or "\\n" in cur or "\n" in cur or not any(m in cur for m in OLD_TEXT_MARKERS):
+    if cur and cur.replace("\\n", "\n") in PREVIOUS_TEXTS:       # o texto aprovado anterior, guardado tal e qual
+        pass
+    elif not cur or "\\n" in cur or "\n" in cur or not any(m in cur for m in OLD_TEXT_MARKERS):
         return False
     from . import envfile
     envfile.set_env({"POUCOS_CANAIS_TEXTO": DEFAULT_TEXT.replace("\n", "\\n")}, root=root)

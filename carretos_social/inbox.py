@@ -952,10 +952,12 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
         if not acc or (not account_settings(acc.id)["enabled"] and not force_propose):
             conn.execute("UPDATE inbox SET status='desligado', note=? WHERE id=?",
                          ("respostas automáticas desligadas nesta conta", item_id))
+            _notify_team_ignored(acc, row, item_id, "respostas automáticas desligadas nesta conta (sem proposta)")
             return "desligado"
         if (row["note"] or "").startswith("comentário de outra conta") and account_settings(acc.id).get("mode") == "auto":
             conn.execute("UPDATE inbox SET status='ignorado', note=? WHERE id=?",
                          ("conta nossa (em «Responder sozinho» não se responde a contas ligadas)", item_id))
+            _notify_team_ignored(acc, row, item_id, "é de uma conta nossa (não se responde a contas ligadas)")
             return "ignorado"
         from . import poucos_canais as pc
         if pc.enabled() and pc.in_rule(acc):
@@ -965,6 +967,7 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
         elif row["kind"] == "comment" and pc.enabled() and pc.in_rule(acc) and pc.is_empty_spam(row["author"], row["text"]):
             conn.execute("UPDATE inbox SET status='ignorado', category='spam', note=? WHERE id=?",
                          ("spam: comentário vazio/só autocolante de uma conta de spam (sem proposta)", item_id))
+            _notify_team_ignored(acc, row, item_id, "spam: comentário vazio/só autocolante de uma conta de spam")
             return "ignorado"
         elif row["kind"] == "message" and _recent_auto_dm(conn, acc.id, row["author_id"]):
             conn.execute("UPDATE inbox SET status='ignorado', note=? WHERE id=?",
@@ -1347,6 +1350,8 @@ def _notify(acc: Account, row, res: dict, status: str, note, contacts: bool, ite
         icon = "⚠️" if intent == "reclamacao" or res.get("alert") else "✋"
         if status == "erro":
             icon, title = "⚠️", "FALHOU · tente outra vez"
+    elif status == "ignorado":
+        icon, title = "🙈", "Ignorado"
     else:
         icon, title = "ℹ️", "Comentário recebido"
     lines = [_head(icon, title, acc, row), *_body(row), f"🏷 {_h(cat)}"]
@@ -1360,6 +1365,8 @@ def _notify(acc: Account, row, res: dict, status: str, note, contacts: bool, ite
             lines.append(f"✉️ <b>Mensagem privada (sai antes, ao aprovar):</b>\n{_h(res['private_reply'])}")
     if status == "erro":
         lines.append(f"Erro: {_h(note)}")
+    elif status == "ignorado":
+        lines.append(f"<i>Porquê: {_h(note or 'sem resposta proposta')}</i>")
     elif waiting and note and catkey:
         lines.append(f"<i>Porquê aprovação: {_h(note)}</i>")
     buttons = ([("✓ Aprovar", item_url + "?acao=aprovar"), ("✎ Editar", item_url + "?acao=editar"),
@@ -1469,6 +1476,29 @@ def _notify_dm_rule(acc: Account, row, item_id: int, cat: str) -> None:
     _log_aviso(item_id, acc.name, rede, {"primeira_mensagem_ig": "1.ª mensagem Instagram (só aviso)",
                                          "depois_primeira": "mensagem depois da 1.ª (resposta humana)"}.get(cat, "mensagem (só aviso)"),
                ok, err)
+
+
+TEAM_COMMENT_GROUPS = ("carretos", "auron")   # Carretos Group (IG, FB, TikTok, LinkedIn, YouTube) e AURON (IG, FB)
+
+
+def all_team_comments(acc) -> bool:
+    """Decisão do David (13/12/2026): o Telegram dele recebe TODOS os comentários das contas da equipa, incluindo os
+    que o Studio ignora logo à entrada (cada um com o que aconteceu e porquê). Os avisos à equipa não mudam."""
+    return bool(acc) and getattr(acc, "group", "") in TEAM_COMMENT_GROUPS
+
+
+def _notify_team_ignored(acc, row, item_id: int, reason: str) -> None:
+    """Comentário de uma conta da equipa que o Studio ignora sem passar pela IA: aviso curto, sem som, ao David."""
+    if not all_team_comments(acc) or row["kind"] != "comment":
+        return
+    rede = NETWORK_NAME.get(row["network"] or "", row["network"] or "")
+    ok, err = True, ""
+    try:
+        _tg("\n".join([_head("🙈", "Ignorado", acc, row), *_body(row), f"<i>Porquê: {_h(reason)}</i>"]),
+            buttons=[("🔗 Ver", _view_link(row, item_id))], silent=True)
+    except Exception as exc:  # noqa: BLE001
+        ok, err = False, str(exc)
+    _log_aviso(item_id, acc.name, rede, f"ignorado ({reason})", ok, err)
 
 
 def _notify_auto(acc: Account, row, res: dict, item_id: int, deletable: bool) -> None:

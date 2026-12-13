@@ -244,6 +244,11 @@ def sec_avisos() -> list[dict]:
     on = notify.enabled()
     out.append(_row("Telegram do David", "ligado · resumo semanal ao domingo às 09:00" if on else "por configurar",
                     "ok" if on else "off", "/configurar"))
+    out.append(_row("Comentários das contas da equipa (Telegram do David)",
+                    "todos: Carretos Group (Instagram, Facebook, TikTok, LinkedIn, YouTube) e AURON (Instagram, "
+                    "Facebook) · conta, quem comentou, o texto e o que aconteceu (respondido sozinho com a resposta, "
+                    "à espera de aprovação, ou ignorado e porquê)" if on else "por configurar (falta o Telegram do David)",
+                    "ok" if on else "off", "/mensagens"))
     with connect() as conn:
         ids = [r["id"] for r in conn.execute("SELECT id FROM users WHERE active=1") if r["id"] != owner]
     team = [u for u in (users.load(i) for i in ids) if u]

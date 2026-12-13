@@ -37,9 +37,9 @@ def test_first_message_text_per_account():
     from carretos_social import poucos_canais as pc
     from carretos_social.config import accounts
     t = pc.first_message_text(accounts()["fb_carretoclips"])
-    assert t.startswith("Olá! Obrigado pela mensagem 🙂\n\nPara saber o preço da revisão")
+    assert t.startswith("Olá! Obrigado pela mensagem 🙂\n\nPara tratarmos do seu pedido")
     assert "👉 https://wa.me/message/SIWCQMV2LKOAN1\n\n" in t and "?text=" not in t
-    assert "Se for outro assunto" not in t and t.endswith("acompanhamos o seu pedido.\nCARRETO CLIPS")
+    assert "Se for outro assunto" not in t and t.endswith("É por lá que acompanhamos tudo.\nCARRETO CLIPS")
     assert "https://wa.me/message/UBJQHBPV3Y4IC1" in pc.first_message_text(accounts()["ig_auron"])
     assert "https://wa.me/message/ZCWJ3PUVU2PAN1" in pc.first_message_text(accounts()["tt_carretosgroup"])
     assert not pc.in_rule(accounts()["ig_davidcarreto"]) and not pc.in_rule(accounts()["fb_davidpagina"])
@@ -97,10 +97,12 @@ def test_switch_replaces_pending_dm_proposals():
 def test_comments_group_spam_and_cycles(rule, monkeypatch):
     sent, tg = rule
     from carretos_social import inbox
-    # spam vazio de «autodistribution»: ignorado sem proposta nem aviso
+    # spam vazio de «autodistribution»: ignorado sem proposta; desde 13/12/2026 o David recebe na mesma um aviso
+    # curto (todos os comentários das contas da equipa chegam ao Telegram dele, com o porquê)
     n_tg = len(tg)
     a = _item("fb_carretosgroup", "facebook", "comment", "", author="Autodistribution Portugal", context="PAGE_1")
-    assert _row(a)["status"] == "ignorado" and len(tg) == n_tg
+    assert _row(a)["status"] == "ignorado" and len(tg) == n_tg + 1
+    assert "Ignorado" in tg[-1] and "Porquê: spam" in tg[-1]
     # grupo do Facebook (publicação que não é da Página): só aviso
     monkeypatch.setattr(inbox, "in_fb_group", lambda acc, row: True)
     b = _item("fb_carretosgroup", "facebook", "comment", "Alguém conhece?", author="Rui", context="GROUP_9")
@@ -221,9 +223,9 @@ def test_new_default_text_and_multiline_config(client_admin=None):
     from carretos_social import poucos_canais as pc
     from carretos_social.config import accounts
     t = pc.first_message_text(accounts()["fb_carretosgroup"])
-    assert t.startswith("Olá! Obrigado pela mensagem 🙂\n\nPara saber o preço da revisão, pedir orçamento ou marcar, "
-                        "fale connosco no WhatsApp 211 45 46 46. Tem resposta na hora, a qualquer hora ⚡\n\n👉 https://wa.me/")
-    assert t.endswith("\n\nÉ por lá que tratamos e acompanhamos o seu pedido.\nCARRETOS GROUP")
+    assert t == ("Olá! Obrigado pela mensagem 🙂\n\nPara tratarmos do seu pedido, fale connosco no WhatsApp "
+                 "211 45 46 46 👉 https://wa.me/message/DZWX5EZATYSWF1\n\nÉ por lá que acompanhamos tudo.\nCARRETOS GROUP")
+    assert "na hora" not in t and "qualquer hora" not in t and "24" not in t.replace("211 45 46 46", "")
     assert pc.first_message_text(accounts()["fb_auron"]).endswith("\nAURON")          # a AURON nunca assina Carretos Group
 
 
@@ -449,3 +451,14 @@ def test_story_reply_is_labelled_and_still_only_a_warning(rule):
     a = _item("ig_davidcarreto", "instagram", "message", items[0]["text"], author_id="p7")
     assert _row(a)["status"] == "aviso" and not sent
     assert tg and "Responderam à tua story" in tg[-1] and "As melhoras" in tg[-1]
+
+
+def test_previous_approved_text_saved_in_config_moves_to_new(monkeypatch, tmp_path):
+    from carretos_social import poucos_canais as pc
+    prev = pc.PREVIOUS_TEXTS[0].replace("\n", "\\n")
+    monkeypatch.setenv("POUCOS_CANAIS_TEXTO", prev)
+    (tmp_path / ".env").write_text(f"POUCOS_CANAIS_TEXTO={prev}\n", encoding="utf-8")
+    assert pc.migrate_old_text(root=tmp_path)
+    assert "Para tratarmos do seu pedido" in (tmp_path / ".env").read_text(encoding="utf-8")
+    monkeypatch.setenv("POUCOS_CANAIS_TEXTO", "Texto próprio do David {link}\\n{marca}")   # outro texto: não mexe
+    assert not pc.migrate_old_text(root=tmp_path)

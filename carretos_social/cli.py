@@ -824,6 +824,33 @@ def cmd_apagar_publicacoes(a):
     print(summary(delete_posts(ids)))
 
 
+def cmd_ver_aviso(a):
+    """Diagnóstico: comentários/mensagens com este texto e o que aconteceu ao aviso de cada um (só lê)."""
+    import json as _json
+    from . import config as _c, notify
+    from .db import connect
+    txt = " ".join(a.texto).strip()
+    print(f"Telegram do David: {'configurado' if notify.enabled() else 'NÃO configurado'}")
+    with connect() as conn:
+        rows = conn.execute("SELECT id, account_id, network, kind, author, text, status, note, intent, category, "
+                            "created_at FROM inbox WHERE text LIKE ? ORDER BY id DESC LIMIT 10", (f"%{txt}%",)).fetchall()
+    if not rows:
+        print(f"Nenhum comentário/mensagem com «{txt}».")
+        return
+    path = _c.DATA_DIR / "avisos_comentarios.jsonl"
+    log = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    for r in rows:
+        print(f"\n#{r['id']} · {r['created_at']} · {r['account_id']} · {r['network']} · {r['kind']} · {r['author']}")
+        print(f"  texto: {(r['text'] or '')[:200]}")
+        print(f"  estado: {r['status']} · intenção: {r['intent']} · categoria: {r['category']} · nota: {r['note']}")
+        hits = [_json.loads(x) for x in log if f"#{r['id']} (" in x]
+        if hits:
+            for h in hits:
+                print(f"  aviso {h.get('at')}: {h.get('linha')}")
+        else:
+            print("  aviso: nenhum registado (não chegou a ser enviado; ver journalctl à hora do comentário)")
+
+
 def cmd_reject(a):
     with connect() as conn:
         for pid in a.ids:
@@ -1729,6 +1756,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--estado", choices=["idea", "draft", "approved"], help="por defeito: 'draft' (Para aprovar)")
     s = add("backup", cmd_backup, "cópia de segurança da base de dados (data/backups/)")
     s.add_argument("motivo", nargs="?", default="manual")
+    s = add("ver-aviso", cmd_ver_aviso, "diagnóstico: o que aconteceu ao aviso de um comentário (procura pelo texto)")
+    s.add_argument("texto", nargs="+")
     s = add("apagar-publicacoes", cmd_apagar_publicacoes,
             "apaga DE VEZ publicações nunca publicadas (ex.: 89,90,91,97-120; cópia de segurança antes)")
     s.add_argument("ids", nargs="+", help="números separados por vírgulas e/ou intervalos com traço")
