@@ -124,17 +124,24 @@ def apply_tone_updates(conn) -> None:
 
 def apply_fact_fixes(conn) -> None:
     """Correções pedidas pelo David a fichas que já estão no dashboard (config/conhecimento.yaml → correcoes),
-    aplicadas uma só vez. A ficha é encontrada pela chave de origem ou pelo texto antigo exato."""
+    aplicadas uma só vez. A ficha é encontrada pela chave de origem ou pelo texto antigo exato; «estado» (opcional)
+    muda também o estado da ficha."""
     done = set(_setting(conn, "fact_fixes_done", []))
     pending = [c for c in (_seed().get("correcoes") or []) if c.get("chave") and c["chave"] not in done]
     for c in pending:
         old, new = (c.get("de") or "").strip(), (c.get("para") or "").strip()
-        rows = conn.execute("SELECT id, brand, text FROM knowledge WHERE (base_key=? OR text=?)",
+        status = (c.get("estado") or "").strip()
+        rows = conn.execute("SELECT id, brand, text, status FROM knowledge WHERE (base_key=? OR text=?)",
                             (c.get("ficha") or "", old)).fetchall()
         for r in rows:
-            if new and r["text"] != new and (r["text"] == old or not old):
+            if r["text"] != old and old:      # mudada à mão no dashboard: não se toca
+                continue
+            if new and r["text"] != new:
                 conn.execute("UPDATE knowledge SET text=?, updated_at=? WHERE id=?", (new, now(), r["id"]))
                 _log(conn, r["id"], r["brand"], None, "editada", r["text"], new)
+            if status in STATUS and r["status"] != status:
+                conn.execute("UPDATE knowledge SET status=?, updated_at=? WHERE id=?", (status, now(), r["id"]))
+                _log(conn, r["id"], r["brand"], None, "estado", r["status"], status)
         done.add(c["chave"])
     if pending:
         _set_setting(conn, "fact_fixes_done", sorted(done))

@@ -113,8 +113,9 @@ fichas:
      texto: "Margens e diferenças de preço entre sistemas não se publicam."}
   - {chave: t-care, marca: todas, secao: servicos, estado: desenvolvimento, palavras: ["Carretos Care", "Contratos de Serviço"],
      texto: "Contratos de Serviço / Carretos Care+ (ainda em desenvolvimento)."}
-  - {chave: t-pecas, marca: todas, secao: servicos, estado: desenvolvimento, palavras: ["peças equivalentes"],
-     texto: "Escolha entre peças equivalentes e originais (ainda em desenvolvimento)."}
+  # decisão do David a 13/12/2026: a escolha das peças já existe (ver g-pecas-orcamento); esta ficha passa a interna
+  - {chave: t-pecas, marca: todas, secao: servicos, estado: interno, palavras: ["peças equivalentes"],
+     texto: "A expressão «peças equivalentes» (nome antigo e incompleto das peças aftermarket)."}
 
 # Correções a fichas que já estão no dashboard (aplicadas UMA vez; a ficha é encontrada pela chave ou pelo texto antigo)
 correcoes:
@@ -154,3 +155,8 @@ correcoes:
   - {chave: wa-cta-sem-assistente-2026-12-13, ficha: g-whatsapp,
      de: "WhatsApp 211 45 46 46: preço da revisão, orçamento, serviços, marcação e dúvidas (assistente 24 horas).",
      para: "WhatsApp 211 45 46 46: preço da revisão, orçamento, serviços, marcação e dúvidas."}
+  # decisão do David a 13/12/2026: a escolha entre os dois tipos de peças já existe (g-pecas-orcamento); a ficha
+  # «t-pecas» deixa de estar em desenvolvimento e passa a interna (continua a bloquear o nome antigo)
+  - {chave: t-pecas-interno-2026-12-13, ficha: t-pecas, estado: interno,
+     de: "Escolha entre peças equivalentes e originais (ainda em desenvolvimento).",
+     para: "A expressão «peças equivalentes» (nome antigo e incompleto das peças aftermarket)."}

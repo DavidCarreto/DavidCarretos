@@ -481,3 +481,38 @@ def test_carretos_tone_speaks_as_the_company():
         knowledge._set_setting(conn, "tom:geral", "Tom escrito à mão pelo David.")
         knowledge.apply_tone_updates(conn)                                 # só uma vez: não volta a mexer
         assert knowledge._setting(conn, "tom:geral", "") == "Tom escrito à mão pelo David."
+
+
+def test_old_parts_ficha_becomes_internal_and_keeps_blocking():
+    """Ficha «t-pecas» (13/12/2026): passa de «em desenvolvimento» a «interno», no seed e no dashboard; continua a
+    bloquear «peças equivalentes», mas não o nome novo «peças de qualidade equivalente à original»."""
+    import yaml
+    from carretos_social import knowledge
+    from carretos_social.config import ROOT
+    from carretos_social.content.guard import found_terms
+    from carretos_social.db import connect
+    fichas = {f["chave"]: f for f in yaml.safe_load((ROOT / "config" / "conhecimento.yaml").read_text())["fichas"]}
+    assert fichas["t-pecas"]["estado"] == "interno" and fichas["t-pecas"]["palavras"] == ["peças equivalentes"]
+    old = "Escolha entre peças equivalentes e originais (ainda em desenvolvimento)."
+    with connect() as conn:
+        knowledge.ensure_seeded(conn)
+        if not conn.execute("SELECT 1 FROM knowledge WHERE base_key='t-pecas'").fetchone():
+            knowledge._insert(conn, {"brand": "todas", "section": "servicos", "text": old, "base_key": "t-pecas",
+                                     "status": "desenvolvimento", "keywords": '["peças equivalentes"]'})
+        conn.execute("UPDATE knowledge SET text=?, status='desenvolvimento' WHERE base_key='t-pecas'", (old,))
+        knowledge._set_setting(conn, "fact_fixes_done", [])
+        knowledge.apply_fact_fixes(conn)
+        r = conn.execute("SELECT text, status FROM knowledge WHERE base_key='t-pecas'").fetchone()
+    assert r["status"] == "interno" and "peças equivalentes" in r["text"] and "desenvolvimento" not in r["text"]
+    assert [t for t, _ in found_terms("ig_carretosgroup", "Temos peças equivalentes.")] == ["peças equivalentes"]
+    assert found_terms("ig_carretosgroup", "Temos peças Mercedes e peças de qualidade equivalente à original.") == []
+
+
+def test_public_comment_prompts_speak_as_the_company():
+    """Respostas a comentários públicos (13/12/2026): nunca «assistente»; as mensagens privadas ficam como estavam."""
+    import inspect
+    from carretos_social.content import ai
+    src = inspect.getsource(ai.inbox_reply)
+    assert "fale com o assistente" not in src and "o assistente do WhatsApp" not in src
+    assert 'fala só como a empresa ("fale connosco pelo WhatsApp")' in src
+    assert "Mensagem privada (DM): agradece e encaminha para o WhatsApp" in src

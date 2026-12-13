@@ -208,8 +208,12 @@ dizer só «peças de qualidade original».
   - um texto que diga só um dos tipos passa a dizer os dois.
 
   Aplica-se às legendas do ecrã Publicar (aviso ✓, não bloqueia) e às respostas. «Peças equivalentes» (sem
-  «de qualidade … à original») continua a ser a palavra bloqueada da ficha em desenvolvimento «t-pecas» e não é
-  trocada.
+  «de qualidade … à original») continua bloqueada e não é trocada.
+- **Ficha «t-pecas»** («Escolha entre peças equivalentes e originais», em desenvolvimento): a escolha entre os dois
+  tipos já existe (ficha «g-pecas-orcamento»). Por isso a ficha passa a **interna**, uma vez, se o texto ainda
+  estiver tal e qual, e o texto passa a «A expressão «peças equivalentes» (nome antigo e incompleto das peças
+  aftermarket).». Nada se apaga. Continua a bloquear «peças equivalentes», agora com o aviso «Informação interna
+  que não se publica». O nome novo «peças de qualidade equivalente à original» não fica bloqueado.
 - **Instruções guardadas no ⚙:** se o texto das respostas guardado no ⚙ ainda tiver a frase antiga das peças, essa
   frase é trocada sozinha pela nova ao arrancar. O resto do texto fica como está.
 
@@ -222,7 +226,11 @@ Carretos Group dizia «assistente disponível 24 horas que dá o preço da revis
 Passou a «fale connosco pelo WhatsApp: dizemos-lhe o preço da revisão, explicamos o orçamento e os serviços e
 tratamos da marcação». No tom que já está no dashboard, essa frase é trocada uma vez (ajuste
 «geral-sem-assistente-2026-12-13»), só se ainda lá estiver tal e qual. As fichas «g-assistente-wa» e «g-whatsapp»
-também deixam de falar de «assistente 24 horas». A apresentação do agente do WhatsApp («És o Carreto, assistente
+também deixam de falar de «assistente 24 horas». Nas respostas a **comentários públicos** das contas sem a regra
+dos comentários, as instruções da IA diziam «fale com o assistente no WhatsApp» (dúvidas técnicas e perguntas sobre
+que carros aceitamos). Passaram a «fale connosco pelo WhatsApp» e a IA tem a regra de, em comentários públicos, nunca
+escrever «assistente», «agente», «bot», «24 horas», «24h» nem «24/7». As **mensagens privadas** e a saudação do
+Messenger ficam como estavam (decisão do David). A apresentação do agente do WhatsApp («És o Carreto, assistente
 24h/7 da Carretos Group») é do próprio agente e não foi mexida.
 
 **Marcas.** A Carretos Group é especialista em Mercedes-Benz, AMG e Smart. Isto está nas regras fixas da IA, nas
