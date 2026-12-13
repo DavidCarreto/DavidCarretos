@@ -172,8 +172,8 @@ def test_smart_question_like_mercedes(env):
     pub, priv = sent[-1][1], private[-1][1]
     _public_clean(pub)
     # decisão de 13/12/2026: as peças dizem-se sempre os dois tipos
-    assert "privada" in pub and ("Sim, também trabalhamos em Smart, com peças originais Mercedes-Benz e peças de "
-                                 "qualidade original.") in priv
+    assert "privada" in pub and ("Sim, também trabalhamos em Smart, com peças Mercedes e peças de "
+                                 "qualidade equivalente à original.") in priv
     assert "https://wa.me/message/DZWX5EZATYSWF1" in priv and "especialistas em Mercedes-Benz, AMG e Smart!" in priv
     assert "confirmamos consigo" not in priv
 
@@ -385,7 +385,7 @@ def test_knowledge_smart_policy_updated():
     assert "Smart" in facts and "só trabalha em Mercedes" not in facts
     from carretos_social import poucos_canais as pc
     assert "Smart" in pc.DEFAULT_AI_INSTRUCTIONS and "concorrência" in pc.DEFAULT_AI_INSTRUCTIONS
-    assert "OU mais de 400.000 km" in pc.DEFAULT_AI_INSTRUCTIONS and "peças originais Mercedes-Benz e peças de qualidade" in pc.DEFAULT_AI_INSTRUCTIONS
+    assert "OU mais de 400.000 km" in pc.DEFAULT_AI_INSTRUCTIONS and "peças Mercedes e peças de qualidade equivalente à original" in pc.DEFAULT_AI_INSTRUCTIONS
 
 
 def test_knowledge_limits_or_and_parts():
@@ -404,11 +404,11 @@ def test_knowledge_limits_or_and_parts():
         pec = conn.execute("SELECT text FROM knowledge WHERE base_key='g-pecas-originais'").fetchone()[0]
     assert lim == ("A Carretos Group não aceita viaturas (Mercedes-Benz, AMG e Smart) com mais de 15 anos ou mais de "
                    "400.000 km (basta uma das condições).")
-    assert pec == ("As oficinas trabalham com peças originais Mercedes-Benz e peças de qualidade original "
-                   "(aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz).")
+    assert pec == ("As oficinas trabalham com peças Mercedes (as peças da marca) e peças de qualidade equivalente à "
+                   "original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz).")
     from carretos_social import poucos_canais as pc
     assert pc.fix_wording("peças originais; mais de 15 anos e mais de 400.000 km") == \
-        "peças originais Mercedes-Benz e peças de qualidade original; mais de 15 anos ou mais de 400.000 km"
+        "peças Mercedes e peças de qualidade equivalente à original; mais de 15 anos ou mais de 400.000 km"
 
 
 def test_fixed_safe_replies_go_alone_even_if_ai_unsure(env, monkeypatch):

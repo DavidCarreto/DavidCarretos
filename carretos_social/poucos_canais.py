@@ -361,9 +361,9 @@ def migrate_old_text(root=None) -> bool:
 
 
 OLD_PARTS_LINE = "Peças: diz sempre «peças de qualidade original», nunca «peças originais»."
-NEW_PARTS_LINE = ("Peças: trabalhamos com DOIS tipos, diz sempre os dois: «peças originais Mercedes-Benz e peças de "
-                  "qualidade original» (nunca só um deles). No preço/orçamento da revisão, a 1.ª escolha são peças de "
-                  "qualidade original e o cliente pode pedir o orçamento com peças originais Mercedes-Benz.")
+NEW_PARTS_LINE = ("Peças: trabalhamos com DOIS tipos, diz sempre os dois: «peças Mercedes e peças de qualidade "
+                  "equivalente à original» (nunca só um deles). No preço/orçamento da revisão, a 1.ª escolha são peças "
+                  "de qualidade equivalente à original e o cliente pode pedir o orçamento com peças Mercedes.")
 
 
 def migrate_parts_rule(root=None) -> bool:
@@ -409,9 +409,9 @@ DEFAULT_AI_INSTRUCTIONS = (
     "Só podes afirmar factos da lista de FACTOS CONFIRMADOS (ex.: onde são as oficinas).\n"
     "Trabalhamos em Mercedes-Benz, AMG e Smart (aceitamos viaturas até 15 anos e até 400.000 km; não aceitamos se tiver "
     "mais de 15 anos OU mais de 400.000 km: basta uma das condições); só fales de Smart se o cliente falar de Smart.\n"
-    "Peças: trabalhamos com DOIS tipos, diz sempre os dois: «peças originais Mercedes-Benz e peças de qualidade "
-    "original» (nunca só um deles). No preço/orçamento da revisão, a 1.ª escolha são peças de qualidade original e "
-    "o cliente pode pedir o orçamento com peças originais Mercedes-Benz.\n"
+    "Peças: trabalhamos com DOIS tipos, diz sempre os dois: «peças Mercedes e peças de qualidade equivalente à "
+    "original» (nunca só um deles). No preço/orçamento da revisão, a 1.ª escolha são peças de qualidade equivalente "
+    "à original e o cliente pode pedir o orçamento com peças Mercedes.\n"
     "Nunca elogies nem comentes a qualidade de marcas, produtos ou oficinas da concorrência.\n"
     "Reclamação ou urgência: só lamenta a situação e encaminha para o WhatsApp (ex.: «Lamentamos a situação e, para "
     "vermos o seu caso, fale connosco pelo WhatsApp.»), sem comprometer prazos nem ações: nada de «pessoalmente», "

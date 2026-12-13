@@ -359,6 +359,9 @@ def test_ai_instructions_carry_the_new_rules():
     "Só peças de qualidade original.",
     "Peças de origem, sempre.",
     "Peças genuínas e mão de obra especializada.",
+    "Só peças de qualidade equivalente à original.",
+    "Usamos peças Mercedes em todas as revisões.",
+    "Trabalhamos com peças aftermarket.",
 ])
 def test_parts_always_both_types(text):
     from carretos_social import equipa, poucos_canais
@@ -372,8 +375,14 @@ def test_parts_always_both_types(text):
 
 def test_parts_already_both_unchanged():
     from carretos_social.content.guard import fix_parts
-    ok = "Trabalhamos com peças originais Mercedes-Benz e peças de qualidade original."
+    ok = "Trabalhamos com peças Mercedes e peças de qualidade equivalente à original."
     assert fix_parts(ok) == ok
+    # nomes antigos dos dois tipos → nomes novos (13/12/2026)
+    assert fix_parts("Peças originais Mercedes-Benz e peças de qualidade original.") == \
+        "Peças Mercedes e peças de qualidade equivalente à original."
+    # «peças de qualidade equivalente» não é a palavra bloqueada «peças equivalentes» (ficha em desenvolvimento)
+    from carretos_social.content.guard import found_terms
+    assert not [t for t, _ in found_terms("ig_carretosgroup", ok) if t.lower() == "peças equivalentes"]
     assert fix_parts("Sem falar de peças.") == "Sem falar de peças."
 
 
@@ -381,9 +390,9 @@ def test_ai_instructions_parts_and_brands():
     from carretos_social.content import ai
     from carretos_social import poucos_canais as pc
     for rules in (ai.FIXED_RULES, ai.TEAM_RULES):                             # agente e legendas
-        assert "peças originais Mercedes-Benz e peças de qualidade original" in rules
+        assert "peças Mercedes e peças de qualidade equivalente à original" in rules
         assert "Mercedes-Benz, AMG e Smart" in rules
-    assert "peças originais Mercedes-Benz e peças de qualidade" in pc.DEFAULT_AI_INSTRUCTIONS   # respostas
+    assert "peças Mercedes e peças de qualidade equivalente à original" in pc.DEFAULT_AI_INSTRUCTIONS   # respostas
 
 
 def test_knowledge_parts_and_brands_fixed_in_dashboard():
@@ -401,14 +410,14 @@ def test_knowledge_parts_and_brands_fixed_in_dashboard():
         knowledge.apply_fact_fixes(conn)
         pec = conn.execute("SELECT text FROM knowledge WHERE base_key='g-pecas-originais'").fetchone()[0]
         mer = conn.execute("SELECT text FROM knowledge WHERE base_key='g-mercedes'").fetchone()[0]
-    assert "peças originais Mercedes-Benz e peças de qualidade original" in pec
+    assert "peças Mercedes (as peças da marca) e peças de qualidade equivalente à original" in pec
     assert mer.endswith("Mercedes-Benz, AMG e Smart.")
     import yaml
     from carretos_social.config import ROOT
     seed = " ".join(f["texto"] for f in yaml.safe_load((ROOT / "config" / "conhecimento.yaml").read_text())["fichas"]
                     if f.get("marca") == "geral")
-    assert "peças originais Mercedes-Benz e peças de qualidade original" in seed
-    assert "peças de qualidade original." not in seed.replace("Mercedes-Benz e peças de qualidade original", "")
+    assert "peças Mercedes (as peças da marca) e peças de qualidade equivalente à original" in seed
+    assert "peças originais" not in seed and "qualidade original" not in seed
 
 
 def test_assistant_warning_speaks_as_each_brand():
@@ -436,10 +445,39 @@ def test_revision_quote_parts_rule():
     from carretos_social import poucos_canais as pc
     from carretos_social.content.guard import fix_parts
     for rules in (ai.FIXED_RULES, ai.TEAM_RULES, pc.DEFAULT_AI_INSTRUCTIONS, pc.NEW_PARTS_LINE):
-        assert "1.ª escolha são peças de qualidade original" in rules.replace("\\\n", "").replace("\n", " ")
+        assert "1.ª escolha são peças de qualidade equivalente à original" in rules.replace("\\\n", "").replace("\n", " ")
     import yaml
     from carretos_social.config import ROOT
     fichas = {f["chave"]: f for f in yaml.safe_load((ROOT / "config" / "conhecimento.yaml").read_text())["fichas"]}
     f = fichas["g-pecas-orcamento"]
-    assert f["auto"] and "primeira escolha são peças de qualidade original" in f["texto"]
+    assert f["auto"] and "primeira escolha são peças de qualidade equivalente à original" in f["texto"]
+    assert "orçamento de revisão com peças Mercedes" in f["texto"]
     assert fix_parts(f["texto"]) == f["texto"]                           # já fala dos dois tipos: não muda
+
+
+def test_carretos_tone_speaks_as_the_company():
+    """O tom da Carretos Group (seed e o que já está no dashboard) deixa de falar de «assistente 24 horas»."""
+    import yaml
+    from carretos_social import knowledge
+    from carretos_social.config import ROOT
+    from carretos_social.db import connect
+    seed = yaml.safe_load((ROOT / "config" / "conhecimento.yaml").read_text())
+    assert "assistente" not in seed["marcas"]["geral"]["tom"] and "24 horas" not in seed["marcas"]["geral"]["tom"]
+    for f in seed["fichas"]:
+        if f.get("marca") == "geral" and f.get("estado", "publicavel") == "publicavel":
+            assert "assistente" not in f["texto"] and "24 horas" not in f["texto"], f["chave"]
+    old = ("Quando falar de revisões, destacar o benefício. A chamada à ação principal é o WhatsApp 211 45 46 46 "
+           "(assistente disponível 24 horas que dá o preço\n da revisão, explica o orçamento e os serviços e faz a "
+           "marcação); o link de marcação online é a alternativa.")
+    with connect() as conn:
+        knowledge.ensure_seeded(conn)
+        knowledge._set_setting(conn, "tom:geral", old)
+        knowledge._set_setting(conn, "tone_updates_done", ["geral-voce"])
+        knowledge.apply_tone_updates(conn)
+        tom = knowledge._setting(conn, "tom:geral", "")
+        assert "assistente" not in tom and "24 horas" not in tom
+        assert "fale connosco pelo WhatsApp: dizemos-lhe o preço da revisão" in tom
+        assert tom.startswith("Quando falar de revisões") and tom.endswith("o link de marcação online é a alternativa.")
+        knowledge._set_setting(conn, "tom:geral", "Tom escrito à mão pelo David.")
+        knowledge.apply_tone_updates(conn)                                 # só uma vez: não volta a mexer
+        assert knowledge._setting(conn, "tom:geral", "") == "Tom escrito à mão pelo David."

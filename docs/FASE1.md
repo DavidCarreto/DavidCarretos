@@ -192,30 +192,46 @@ esperar por ela.
 
 ## Fecho da Fase 1 (13/12/2026): peças e marcas
 
-**Peças.** A Carretos Group trabalha com dois tipos de peças: peças originais (vendidas pela Mercedes-Benz) e
-peças de qualidade original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz). Diz-se
-sempre as duas, por exemplo «trabalhamos com peças originais Mercedes-Benz e peças de qualidade original».
-Esta regra substitui a de 02/12/2026, que mandava dizer só «peças de qualidade original».
+**Peças.** A Carretos Group trabalha com dois tipos de peças: as **peças Mercedes** (as peças da marca) e as
+**peças de qualidade equivalente à original** (aftermarket, feitas pelos mesmos fabricantes que fornecem a
+Mercedes-Benz). São os mesmos nomes que o agente do WhatsApp usa. Diz-se sempre as duas, por exemplo «trabalhamos
+com peças Mercedes e peças de qualidade equivalente à original». Esta regra substitui a de 02/12/2026, que mandava
+dizer só «peças de qualidade original».
 - **Instruções da IA:**
   - as regras fixas valem para todos os pedidos à IA (legendas, agente e assistente);
   - as legendas da equipa;
   - as respostas a comentários e mensagens.
-- **Correção automática** de tudo o que sai: um texto que diga só um dos tipos («peças originais», «peças de
-  qualidade original», «peças de origem», «peças genuínas») passa a dizer os dois. Aplica-se às legendas do ecrã
-  Publicar (aviso ✓, não bloqueia) e às respostas.
+- **Correção automática** de tudo o que sai:
+  - os nomes antigos passam aos novos: «peças originais [Mercedes-Benz]», «peças Mercedes-Benz», «peças de origem»
+    e «peças genuínas» → «peças Mercedes»; «peças de qualidade original» e «peças aftermarket» → «peças de
+    qualidade equivalente à original»;
+  - um texto que diga só um dos tipos passa a dizer os dois.
+
+  Aplica-se às legendas do ecrã Publicar (aviso ✓, não bloqueia) e às respostas. «Peças equivalentes» (sem
+  «de qualidade … à original») continua a ser a palavra bloqueada da ficha em desenvolvimento «t-pecas» e não é
+  trocada.
 - **Instruções guardadas no ⚙:** se o texto das respostas guardado no ⚙ ainda tiver a frase antiga das peças, essa
   frase é trocada sozinha pela nova ao arrancar. O resto do texto fica como está.
 
-**Preço da revisão.** Nos preços de revisão, a 1.ª escolha são peças de qualidade original; o cliente pode
-escolher e pedir o orçamento da revisão com peças originais Mercedes-Benz. Está nas instruções da IA (legendas,
-agente e respostas) e numa ficha nova da base de conhecimento («g-pecas-orcamento», que entra sozinha uma vez).
+**Preço da revisão.** Nos preços de revisão, a 1.ª escolha são peças de qualidade equivalente à original; o cliente
+pode escolher e pedir o orçamento da revisão com peças Mercedes. Está nas instruções da IA (legendas, agente e
+respostas) e numa ficha nova da base de conhecimento («g-pecas-orcamento», que entra sozinha uma vez).
+
+**Sem «assistente» nem «24 horas».** Nos textos públicos (legendas e respostas) fala só a empresa. O tom da
+Carretos Group dizia «assistente disponível 24 horas que dá o preço da revisão…» e empurrava a IA para o erro.
+Passou a «fale connosco pelo WhatsApp: dizemos-lhe o preço da revisão, explicamos o orçamento e os serviços e
+tratamos da marcação». No tom que já está no dashboard, essa frase é trocada uma vez (ajuste
+«geral-sem-assistente-2026-12-13»), só se ainda lá estiver tal e qual. As fichas «g-assistente-wa» e «g-whatsapp»
+também deixam de falar de «assistente 24 horas». A apresentação do agente do WhatsApp («És o Carreto, assistente
+24h/7 da Carretos Group») é do próprio agente e não foi mexida.
 
 **Marcas.** A Carretos Group é especialista em Mercedes-Benz, AMG e Smart. Isto está nas regras fixas da IA, nas
 legendas da equipa e na base de conhecimento.
 
 **Base de conhecimento.** O que vale é o dashboard; as correções são aplicadas uma vez:
-- ficha «g-pecas-originais»: «As oficinas trabalham com peças originais Mercedes-Benz e peças de qualidade
-  original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz).»;
+- ficha «g-pecas-originais»: «As oficinas trabalham com peças Mercedes (as peças da marca) e peças de qualidade
+  equivalente à original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz).»;
+- fichas «g-assistente-wa» e «g-whatsapp»: sem «assistente 24 horas»;
 - ficha «g-mercedes»: «As oficinas são especializadas em reparação e manutenção de Mercedes-Benz, AMG e Smart.».
 
 Se alguém já tiver mudado à mão o texto destas fichas no dashboard, a correção não lhe toca, para não apagar o que

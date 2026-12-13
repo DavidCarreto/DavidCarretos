@@ -37,18 +37,30 @@ def sanitize(account_id: str, text: str) -> str:
 
 
 # ------------------------------------------------------------------ peças (decisão do David, 13/12/2026)
-# A Carretos Group trabalha com DOIS tipos de peças: originais (vendidas pela Mercedes-Benz) e de qualidade original
-# (aftermarket, dos mesmos fabricantes que fornecem a Mercedes-Benz). Nunca se escreve só uma delas.
-PARTS_BOTH = "peças originais Mercedes-Benz e peças de qualidade original"
-_PARTS = re.compile(r"peças\s+(?:originais(?:\s+(?:da\s+|de\s+)?Mercedes(?:[-\s]Benz)?)?|de\s+qualidade\s+original"
-                    r"|de\s+origem|genuínas)", re.I)
-_HAS_ORIG = re.compile(r"peças\s+originais", re.I)
-_HAS_QUAL = re.compile(r"qualidade\s+original", re.I)
+# A Carretos Group trabalha com DOIS tipos de peças: «peças Mercedes» (as peças da marca) e «peças de qualidade
+# equivalente à original» (aftermarket, dos mesmos fabricantes que fornecem a Mercedes-Benz). Nunca se escreve só
+# uma delas. Os nomes antigos («peças originais [Mercedes-Benz]», «peças de qualidade original», …) passam aos novos.
+PARTS_MERC = "peças Mercedes"
+PARTS_QUAL = "peças de qualidade equivalente à original"
+PARTS_BOTH = f"{PARTS_MERC} e {PARTS_QUAL}"
+_PARTS = re.compile(
+    r"(?P<both>peças\s+Mercedes\s+e\s+peças\s+de\s+qualidade\s+equivalente\s+[àáa]\s+original)"
+    r"|(?P<qual>peças\s+(?:de\s+qualidade\s+(?:equivalente\s+[àáa]\s+)?original|aftermarket))"
+    r"|(?P<merc>peças\s+(?:originais(?:\s+(?:da\s+|de\s+)?Mercedes(?:[-\s]Benz)?)?|Mercedes(?:[-\s]Benz)?"
+    r"|de\s+origem|genuínas))(?!\w)", re.I)
+_CANON = {"both": PARTS_BOTH, "merc": PARTS_MERC, "qual": PARTS_QUAL}
 
 
 def fix_parts(text: str) -> str:
-    """Quem fala só de «peças originais» ou só de «peças de qualidade original» passa a dizer as duas."""
-    if not text or not _PARTS.search(text) or (_HAS_ORIG.search(text) and _HAS_QUAL.search(text)):
-        return text or ""
-    return _PARTS.sub(lambda m: PARTS_BOTH[0].upper() + PARTS_BOTH[1:] if m.group(0)[0].isupper() else PARTS_BOTH,
-                      text)
+    """Nomes antigos das peças → nomes novos; quem fala só de um tipo de peças passa a dizer os dois."""
+    if not text:
+        return ""
+    kinds = {m.lastgroup for m in _PARTS.finditer(text)}
+    if not kinds:
+        return text
+    both = "both" in kinds or {"merc", "qual"} <= kinds
+
+    def repl(m):
+        out = _CANON[m.lastgroup] if both else PARTS_BOTH
+        return out[0].upper() + out[1:] if m.group(0)[0].isupper() else out
+    return _PARTS.sub(repl, text)

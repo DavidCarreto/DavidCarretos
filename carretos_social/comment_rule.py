@@ -278,7 +278,7 @@ def _safe_line(line: str) -> str:
 
 # ------------------------------------------------------------------ plano
 def plan(acc: Account, res: dict, **kw) -> dict:
-    """O que sai para um comentário (ver _plan), com as palavras certas (as peças: originais e de qualidade original; «ou»)."""
+    """O que sai para um comentário (ver _plan), com as palavras certas (as peças: Mercedes e de qualidade equivalente à original; «ou»)."""
     from .poucos_canais import fix_wording
     out = _plan(acc, res, **kw)
     for k in ("public", "private", "fallback"):

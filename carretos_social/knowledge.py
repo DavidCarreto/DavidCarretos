@@ -11,6 +11,7 @@ As fichas de partida vêm de config/conhecimento.yaml (só da 1.ª vez; as novas
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime
 
 from .config import CONFIG_DIR
@@ -102,6 +103,14 @@ def apply_tone_updates(conn) -> None:
     for a in pending:
         brand_id, extra = a.get("marca", "geral"), (a.get("acrescentar") or "").strip()
         current = str(_setting(conn, f"tom:{brand_id}", "") or "").strip()
+        old, repl = " ".join((a.get("de") or "").split()), " ".join((a.get("para") or "").split())
+        if old:  # trocar um pedaço do tom (só se ainda lá estiver tal e qual; espaços/linhas não contam)
+            pat = re.compile(r"\s+".join(re.escape(w) for w in old.split()))
+            if pat.search(current):
+                new = pat.sub(lambda _m: repl, current, count=1).strip()
+                _set_setting(conn, f"tom:{brand_id}", new)
+                _log(conn, None, brand_id, None, "tom", current, new)
+                current = new
         if extra and extra not in current:
             new = f"{current} {extra}".strip()
             _set_setting(conn, f"tom:{brand_id}", new)

@@ -15,8 +15,8 @@ marcas:
   geral:
     tom: >-
       Quando falar de revisões, destacar o benefício: saber o preço na hora e marcar sem esperas.
-      A chamada à ação principal é o WhatsApp 211 45 46 46 (assistente disponível 24 horas que dá o preço
-      da revisão, explica o orçamento e os serviços e faz a marcação); o link de marcação online é a
+      A chamada à ação principal é o WhatsApp 211 45 46 46 (fale connosco pelo WhatsApp: dizemos-lhe o
+      preço da revisão, explicamos o orçamento e os serviços e tratamos da marcação); o link de marcação online é a
       alternativa para quem prefere fazer sozinho. NUNCA mencionar o nome "AURON" nas contas do David nem
       da Carretos Group. Tratar o cliente sempre por "você" (ou sem pronome), nunca por "tu".
     proibidas: ["AURON"]
@@ -34,6 +34,11 @@ marcas:
 # Ajustes ao tom aplicados UMA vez nas atualizações (acrescentados ao tom que já está no dashboard).
 ajustes_tom:
   - {chave: geral-voce, marca: geral, acrescentar: 'Tratar o cliente sempre por "você" (ou sem pronome), nunca por "tu".'}
+  # decisão do David a 13/12/2026: nos textos públicos nunca «assistente» nem «24 horas»; fala só a empresa
+  # («de»/«para» troca esse pedaço do tom que já está no dashboard, uma só vez, se ainda lá estiver tal e qual)
+  - {chave: geral-sem-assistente-2026-12-13, marca: geral,
+     de: "(assistente disponível 24 horas que dá o preço da revisão, explica o orçamento e os serviços e faz a marcação)",
+     para: "(fale connosco pelo WhatsApp: dizemos-lhe o preço da revisão, explicamos o orçamento e os serviços e tratamos da marcação)"}
 
 fichas:
   # ---------------- David Carreto + Carretos Group ----------------
@@ -49,11 +54,11 @@ fichas:
   - {chave: g-preco-plano, marca: geral, secao: servicos, texto: "O preço é calculado segundo o plano de manutenção oficial da Mercedes-Benz e aparece linha a linha, sem surpresas."}
   - {chave: g-matricula, marca: geral, secao: servicos, texto: "Basta indicar a matrícula ou o VIN e a quilometragem."}
   - {chave: g-marcar, marca: geral, secao: servicos, texto: "A revisão pode ser marcada logo online, no mesmo momento."}
-  - {chave: g-assistente-wa, marca: geral, secao: servicos, texto: "No WhatsApp 211 45 46 46 há um assistente disponível 24 horas que dá o preço da revisão na hora, explica o orçamento e os serviços e trata da marcação, sem tempo de espera."}
+  - {chave: g-assistente-wa, marca: geral, secao: servicos, texto: "No WhatsApp 211 45 46 46 damos o preço da revisão na hora, explicamos o orçamento e os serviços e tratamos da marcação, sem tempo de espera."}
   - {chave: g-desconto, marca: geral, secao: condicoes, texto: "Quem paga online no momento da marcação tem 5% de desconto."}
   - {chave: g-limites, marca: geral, secao: condicoes, texto: "A Carretos Group não aceita viaturas (Mercedes-Benz, AMG e Smart) com mais de 15 anos ou mais de 400.000 km (basta uma das condições)."}
   - {chave: g-whatsapp, marca: geral, secao: contactos, funcao: cta, valor: "https://wa.me/351211454646",
-     texto: "WhatsApp 211 45 46 46: preço da revisão, orçamento, serviços, marcação e dúvidas (assistente 24 horas)."}
+     texto: "WhatsApp 211 45 46 46: preço da revisão, orçamento, serviços, marcação e dúvidas."}
   - {chave: g-link-marcacao, marca: geral, secao: contactos, funcao: alternativa, valor: "auron.carretos.pt/schedule",
      texto: "Ver o preço e marcar a revisão online, sozinho: auron.carretos.pt/schedule"}
   # auto: true = entra sozinha no dashboard (uma vez) na próxima atualização; depois edita-se lá
@@ -65,10 +70,10 @@ fichas:
   - {chave: g-david-2014, marca: geral, secao: empresa, auto: true,
      texto: "Em 2014 o David Carreto abriu o seu próprio negócio."}
   - {chave: g-pecas-originais, marca: geral, secao: servicos, auto: true,
-     texto: "As oficinas trabalham com peças originais Mercedes-Benz e peças de qualidade original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz)."}
+     texto: "As oficinas trabalham com peças Mercedes (as peças da marca) e peças de qualidade equivalente à original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz)."}
   # decisão do David a 13/12/2026
   - {chave: g-pecas-orcamento, marca: geral, secao: servicos, auto: true,
-     texto: "Nos preços de revisão, a primeira escolha são peças de qualidade original; o cliente pode escolher e obter um orçamento de revisão com peças originais Mercedes-Benz."}
+     texto: "Nos preços de revisão, a primeira escolha são peças de qualidade equivalente à original; o cliente pode escolher e obter um orçamento de revisão com peças Mercedes."}
   - {chave: g-parcerias, marca: geral, secao: contactos, funcao: info, auto: true,
      texto: "Propostas de parceria: davidcarreto@carretos.pt."}
   # decisão do David a 29/11/2026 (política de aceitação de viaturas; só se diz quando perguntam)
@@ -133,11 +138,19 @@ correcoes:
   - {chave: pecas-2026-12-02, ficha: g-pecas-originais,
      de: "As oficinas usam peças originais Mercedes-Benz.",
      para: "As oficinas usam peças de qualidade original."}
-  # decisão do David a 13/12/2026: dois tipos de peças (originais e de qualidade original), sempre as duas;
+  # decisão do David a 13/12/2026: dois tipos de peças («peças Mercedes» = as da marca e «peças de qualidade
+  # equivalente à original» = aftermarket), sempre as duas;
   # a Carretos Group é especialista em Mercedes-Benz, AMG e Smart
   - {chave: pecas-dois-tipos-2026-12-13, ficha: g-pecas-originais,
      de: "As oficinas usam peças de qualidade original.",
-     para: "As oficinas trabalham com peças originais Mercedes-Benz e peças de qualidade original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz)."}
+     para: "As oficinas trabalham com peças Mercedes (as peças da marca) e peças de qualidade equivalente à original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz)."}
   - {chave: mercedes-amg-smart-2026-12-13, ficha: g-mercedes,
      de: "As oficinas são especializadas em reparação e manutenção de Mercedes-Benz.",
      para: "As oficinas são especializadas em reparação e manutenção de Mercedes-Benz, AMG e Smart."}
+  # decisão do David a 13/12/2026: nos textos públicos nunca «assistente» nem «24 horas» (fala só a empresa)
+  - {chave: wa-sem-assistente-2026-12-13, ficha: g-assistente-wa,
+     de: "No WhatsApp 211 45 46 46 há um assistente disponível 24 horas que dá o preço da revisão na hora, explica o orçamento e os serviços e trata da marcação, sem tempo de espera.",
+     para: "No WhatsApp 211 45 46 46 damos o preço da revisão na hora, explicamos o orçamento e os serviços e tratamos da marcação, sem tempo de espera."}
+  - {chave: wa-cta-sem-assistente-2026-12-13, ficha: g-whatsapp,
+     de: "WhatsApp 211 45 46 46: preço da revisão, orçamento, serviços, marcação e dúvidas (assistente 24 horas).",
+     para: "WhatsApp 211 45 46 46: preço da revisão, orçamento, serviços, marcação e dúvidas."}

@@ -76,7 +76,7 @@ def apply_rules(account_id: str, caption: str) -> tuple[str, list[str], list[str
     from .content.guard import fix_parts
     fixed = fix_parts(text)
     if fixed != text:
-        notes.append("peças: «peças originais Mercedes-Benz e peças de qualidade original» (os dois tipos)")
+        notes.append("peças: «peças Mercedes e peças de qualidade equivalente à original» (os dois tipos)")
         text = fixed
     if not text.strip():
         grave.append("legenda vazia")
