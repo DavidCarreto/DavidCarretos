@@ -8,6 +8,9 @@
 # VOLTAR ATRÁS (o ramo da Fase 2 já tem este ficheiro em /opt/carretos/deploy):
 #   bash /opt/carretos/deploy/fase2.sh voltar
 #   → cópia da base de dados, volta ao ramo principal (a versão anterior), reinicia e confirma
+# PRINCIPAL (depois de a Fase 2 estar junta ao ramo principal; uma linha):
+#   cd /opt/carretos; sudo -u carretos git fetch -q origin claude/social-media-management-system-goj30w; sudo -u carretos git worktree remove -f /tmp/f2; sudo -u carretos git worktree add -f /tmp/f2 origin/claude/social-media-management-system-goj30w; bash /tmp/f2/deploy/fase2.sh principal
+#   → cópia da base de dados, põe o servidor no ramo principal, reinicia e confirma (/definicoes tem de dar 303)
 # ESTADO:
 #   bash /opt/carretos/deploy/fase2.sh estado
 # (Voltar também se faz no dashboard: ⚙ → «Atualizar o Carretos Studio» repõe o ramo principal.)
@@ -85,11 +88,26 @@ case "${1:-estado}" in
     restart
     check anterior
     ;;
+  principal)
+    echo "==> 1/4 Versão atual: $(run 'git rev-parse --abbrev-ref HEAD') · $(run 'git rev-parse --short HEAD')"
+    echo "==> 2/4 Cópia de segurança da base de dados"
+    run ".venv/bin/carretos backup antes-juntar-fase2"
+    echo "==> 3/4 Ramo principal"
+    stash_local
+    run "git fetch --quiet origin $PRINCIPAL"
+    run "git checkout --quiet $PRINCIPAL"
+    run "git pull --ff-only --quiet origin $PRINCIPAL"
+    run ".venv/bin/pip install --quiet -e ."
+    run "git worktree remove -f /tmp/f2 2>/dev/null; git worktree prune" || true
+    echo "==> 4/4 Reiniciar e confirmar"
+    restart
+    check
+    ;;
   estado)
     check
     ;;
   *)
-    echo "Uso: bash deploy/fase2.sh ativar | voltar | estado"; exit 1
+    echo "Uso: bash deploy/fase2.sh ativar | voltar | principal | estado"; exit 1
     ;;
 esac
 }
