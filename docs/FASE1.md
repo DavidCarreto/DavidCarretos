@@ -84,13 +84,20 @@ publica. Não há aprovação: quem publica decide.
 - partes por preencher (`[PREENCHER: …]`);
 - o nome **AURON** numa conta Carretos Group (fora de links). Neste caso o aviso pede para destacar o benefício;
 - palavras das fichas «interno» ou «em desenvolvimento» da base de conhecimento.
+- (13/12/2026) em **todas** as contas: «assistente», «agente», «bot», «chatbot», «inteligência artificial»,
+  «24 horas», «24h» ou «24/7». Aviso: «Não mencione assistente nem atendimento 24 horas: fale como a Carretos».
+  Nenhum texto público dá a entender que há um assistente ou uma IA a responder; a Carretos fala só como empresa
+  (ex.: «Fale connosco pelo WhatsApp 211 45 46 46: dizemos-lhe o preço da revisão e tratamos da marcação.»);
+- (13/12/2026) um link do AURON (auron.carretos.pt ou outro) numa conta Carretos Group. Aviso: «Nas contas
+  Carretos Group o caminho é o WhatsApp 211 45 46 46». Nas contas AURON o link continua permitido.
 
 **Estrela da Mercedes-Benz e outros logótipos:**
 - A IA olha para a imagem ou para os fotogramas quando escreve as legendas.
 - Se vir a estrela ou outro logótipo, a publicação fica travada até corrigir o conteúdo, ou até marcar «Confirmo
   que não há estrela nem logótipos» (para o caso de a IA se enganar).
 
-As instruções da IA também levam estas regras.
+As instruções da IA (escrever, Mais curta, Mais direta, Mais comercial, Outra versão e Pedir ao agente) também
+levam estas regras.
 
 ### 6. TikTok e LinkedIn
 - **TikTok:** continua em modo rascunho. À hora escolhida, o vídeo vai para os rascunhos da app e a legenda vai

@@ -297,3 +297,56 @@ def test_brand_and_own_captions_are_saved_on_publish(client, image, monkeypatch)
         lote = equipa.get_lote(conn, lid)
     assert lote["marcas"]["carretos"]["legenda"] == "Texto da marca"
     assert lote["contas"]["fb_carretosgroup"]["propria"] and not lote["contas"]["ig_carretosgroup"]["propria"]
+
+
+@pytest.mark.parametrize("text", [
+    "Fale connosco pelo WhatsApp 211 45 46 46: o nosso assistente dá-lhe o preço da revisão.",
+    "Fale com o assistente no 211 45 46 46",
+    "Os nossos agentes respondem já",
+    "Fale com o nosso bot",
+    "O nosso chatbot ajuda",
+    "Respostas com inteligência artificial",
+    "Atendimento 24 horas",
+    "Respondemos 24h por dia",
+    "Abertos 24/7",
+])
+def test_no_assistant_nor_24h_in_any_account(text):
+    from carretos_social import equipa
+    for acc in ("ig_carretosgroup", "fb_auron"):
+        _, _, grave = equipa.apply_rules(acc, text)
+        assert equipa.MSG_ASSISTANT in grave, (acc, text)
+
+
+def test_company_voice_is_allowed():
+    from carretos_social import equipa
+    ok = "Fale connosco pelo WhatsApp 211 45 46 46: dizemos-lhe o preço da revisão e tratamos da marcação."
+    for acc in ("ig_carretosgroup", "fb_auron"):
+        assert equipa.apply_rules(acc, ok)[2] == []
+    # palavras parecidas não contam (ex.: «botão», «robot», «agenda»)
+    assert equipa.apply_rules("ig_carretosgroup", "Carregue no botão e agende já pelo WhatsApp 211 45 46 46")[2] == []
+
+
+def test_auron_link_only_in_auron_accounts():
+    from carretos_social import equipa
+    text = "Prefere fazer sozinho? auron.carretos.pt/schedule"
+    assert equipa.MSG_AURON_LINK in equipa.apply_rules("ig_carretosgroup", text)[2]
+    assert equipa.MSG_AURON_LINK in equipa.apply_rules("fb_carretosgroup", "Marque em https://auron.carretos.pt")[2]
+    assert equipa.apply_rules("ig_auron", text)[2] == []                   # nas contas AURON o link é permitido
+
+
+def test_new_rules_block_publish_button_check(client, image, monkeypatch):
+    lid = _lote_with_captions(client, image, monkeypatch)
+    r = client.post(f"/publicar/{lid}/verificar", data={
+        "legenda_ig_carretosgroup": "Fale com o assistente no 211 45 46 46",
+        "legenda_fb_carretosgroup": "Prefere fazer sozinho? auron.carretos.pt/schedule",
+        "legenda_fb_auron": "Fale com o assistente no 211 45 46 46"}).json()["avisos"]
+    from carretos_social import equipa
+    assert equipa.MSG_ASSISTANT in r["ig_carretosgroup"]["grave"]
+    assert equipa.MSG_AURON_LINK in r["fb_carretosgroup"]["grave"]
+    assert equipa.MSG_ASSISTANT in r["fb_auron"]["grave"]
+
+
+def test_ai_instructions_carry_the_new_rules():
+    from carretos_social.content import ai
+    for word in ("assistente", "24/7", "auron.carretos.pt", "dizemos-lhe o preço da revisão"):
+        assert word in ai.TEAM_RULES

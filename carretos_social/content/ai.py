@@ -879,7 +879,13 @@ def check_frames(frames: list[bytes]) -> dict:
 # ------------------------------------------------------------------ espaço da equipa (Fase 1): legendas em «Publicar»
 TEAM_RULES = """REGRAS DA MARCA (obrigatórias):
 - WhatsApp escrito exatamente assim: 211 45 46 46. Nunca escrevas o número 91 030 34 08.
-- Nas contas Carretos Group nunca escrevas o nome AURON: destaca o benefício para o cliente.
+- Nas contas Carretos Group nunca escrevas o nome AURON nem ponhas links do AURON (auron.carretos.pt ou outros):
+  destaca o benefício para o cliente e todos os caminhos vão para o WhatsApp 211 45 46 46.
+- Nas contas AURON o link do AURON é permitido.
+- Em TODAS as contas: nada dá a entender que há um assistente, agente, bot, chatbot ou inteligência artificial a
+  responder. Nunca escrevas «assistente», «agente», «bot», «chatbot», «inteligência artificial», «24 horas», «24h»
+  nem «24/7». Fala só como a empresa, sempre disponível. Exemplo certo: «Fale connosco pelo WhatsApp
+  211 45 46 46: dizemos-lhe o preço da revisão e tratamos da marcação.»
 - Não inventes factos (preços, promoções, prazos, números, locais): só os FACTOS CONFIRMADOS; o resto fica de fora.
 - Português de Portugal. Sem emojis em excesso (no máximo 2–3)."""
 

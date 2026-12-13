@@ -25,6 +25,11 @@ _WA = re.compile(r"(?:\+?\s?351[\s.\-]?)?2\s?1\s?1[\s.\-]?(?:45[\s.\-]?46[\s.\-]
 _FORBIDDEN_PHONE = re.compile(r"(?:\+?\s?351[\s.\-]?)?9\s?1[\s.\-]?0\s?3\s?0[\s.\-]?3\s?4[\s.\-]?0\s?8\b|"
                               r"(?:\+?\s?351[\s.\-]?)?910[\s.\-]?303[\s.\-]?408\b")
 _AURON = re.compile(r"(?<![\w./])auron(?![\w]|\.[a-z])", re.I)
+# nenhum texto público dá a entender que há um assistente/bot/IA a responder, nem atendimento 24 h (13/12/2026)
+_ASSISTANT = re.compile(r"(?<!\w)(?:assistentes?|agentes?|bots?|chatbots?|intelig[êe]ncia\s+artificial)(?!\w)|"
+                        r"(?<!\w)24\s*(?:horas|h)(?!\w)|(?<!\w)24\s*/\s*7(?!\w)", re.I)
+MSG_ASSISTANT = "Não mencione assistente nem atendimento 24 horas: fale como a Carretos"
+MSG_AURON_LINK = f"Nas contas Carretos Group o caminho é o WhatsApp {WHATSAPP}"
 
 
 # ------------------------------------------------------------------ contas da equipa
@@ -75,6 +80,10 @@ def apply_rules(account_id: str, caption: str) -> tuple[str, list[str], list[str
     acc = accounts().get(account_id)
     if acc and acc.group == "carretos" and _AURON.search(URL.sub(" ", text)):
         grave.append("nas contas Carretos Group não se escreve AURON: destaque o benefício")
+    if acc and acc.group == "carretos" and any("auron" in m.group(0).lower() for m in URL.finditer(text)):
+        grave.append(MSG_AURON_LINK)                 # links do AURON (auron.carretos.pt, …): só nas contas AURON
+    if _ASSISTANT.search(URL.sub(" ", text)):
+        grave.append(MSG_ASSISTANT)                  # todas as contas (Carretos Group e AURON)
     for term, warning in found_terms(account_id, text):
         if term.lower() == "auron":
             continue                          # já tratado acima (só conta nas contas Carretos Group)
