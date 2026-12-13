@@ -29,6 +29,7 @@ _AURON = re.compile(r"(?<![\w./])auron(?![\w]|\.[a-z])", re.I)
 _ASSISTANT = re.compile(r"(?<!\w)(?:assistentes?|agentes?|bots?|chatbots?|intelig[êe]ncia\s+artificial)(?!\w)|"
                         r"(?<!\w)24\s*(?:horas|h)(?!\w)|(?<!\w)24\s*/\s*7(?!\w)", re.I)
 MSG_ASSISTANT = "Não mencione assistente nem atendimento 24 horas: fale como a Carretos"
+MSG_ASSISTANT_AURON = "Não mencione assistente nem atendimento 24 horas: fale como o AURON"
 MSG_AURON_LINK = f"Nas contas Carretos Group o caminho é o WhatsApp {WHATSAPP}"
 
 
@@ -72,6 +73,11 @@ def apply_rules(account_id: str, caption: str) -> tuple[str, list[str], list[str
     if fixed != text:
         notes.append(f"o número 91 030 34 08 foi trocado pelo WhatsApp {WHATSAPP}")
         text = fixed
+    from .content.guard import fix_parts
+    fixed = fix_parts(text)
+    if fixed != text:
+        notes.append("peças: «peças originais Mercedes-Benz e peças de qualidade original» (os dois tipos)")
+        text = fixed
     if not text.strip():
         grave.append("legenda vazia")
         return text, notes, grave
@@ -83,7 +89,7 @@ def apply_rules(account_id: str, caption: str) -> tuple[str, list[str], list[str
     if acc and acc.group == "carretos" and any("auron" in m.group(0).lower() for m in URL.finditer(text)):
         grave.append(MSG_AURON_LINK)                 # links do AURON (auron.carretos.pt, …): só nas contas AURON
     if _ASSISTANT.search(URL.sub(" ", text)):
-        grave.append(MSG_ASSISTANT)                  # todas as contas (Carretos Group e AURON)
+        grave.append(MSG_ASSISTANT_AURON if acc and acc.group == "auron" else MSG_ASSISTANT)   # todas as contas
     for term, warning in found_terms(account_id, text):
         if term.lower() == "auron":
             continue                          # já tratado acima (só conta nas contas Carretos Group)

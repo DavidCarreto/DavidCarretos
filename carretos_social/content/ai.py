@@ -153,7 +153,11 @@ FIXED_RULES = """- Nunca sugerir atendimento 24/7, «a qualquer hora», «sem es
 - Factos concretos (número ou locais das oficinas, franchising, cidades, anos, números da empresa) só se estiverem \
 nos FACTOS CONFIRMADOS acima; senão escreve sem os afirmar.
 - Nunca inventar números: nenhum número no texto, no ecrã ou na legenda que não esteja nos FACTOS CONFIRMADOS \
-(exceto dados técnicos gerais, ex.: «a cada 15 000 km» ou modelos como «C 220»)."""
+(exceto dados técnicos gerais, ex.: «a cada 15 000 km» ou modelos como «C 220»).
+- A Carretos Group é especialista em Mercedes-Benz, AMG e Smart.
+- Peças da Carretos Group: há DOIS tipos, peças originais (vendidas pela Mercedes-Benz) e peças de qualidade original \
+(aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz). Quando falares de peças diz sempre as \
+duas (ex.: «trabalhamos com peças originais Mercedes-Benz e peças de qualidade original»); nunca só uma delas."""
 
 ALWAYS_OPEN = re.compile(r"24\s*/\s*7|24\s*h(oras)?\s*(por dia)?|a qualquer hora|sem esperas?\b|dia e noite|"
                          r"sempre abert[oa]s?|non[- ]?stop|qualquer dia da semana|7 dias por semana", re.I)
@@ -697,7 +701,7 @@ reply (máximo 2 frases, ~250 carateres; nunca repitas a mesma frase; varia o te
 - duvida_tecnica: SEM diagnóstico ("depende do motor e do historial") + o assistente do WhatsApp {whatsapp}, que responde já.
 - politica_pergunta: pela positiva, sem "recusamos/não aceitamos": somos especializados em Mercedes-Benz, AMG e Smart
   até 15 anos
-  (desde a 1.ª matrícula) e 400.000 km, para garantir o nível de serviço e as peças de qualidade original; se o carro estiver
+  (desde a 1.ª matrícula) e 400.000 km, para garantir o nível de serviço, com peças originais Mercedes-Benz e peças de qualidade original; se o carro estiver
   dentro disso, fale com o assistente no WhatsApp {whatsapp}. NUNCA digas se um carro concreto é aceite.
 - elogio_equipa: agradece em nome da equipa e diz que a mensagem vai ser passada (usa só o primeiro nome que o
   cliente escreveu, nunca apelidos, cargos ou outros dados), sem WhatsApp.
@@ -719,7 +723,8 @@ MARCAS: a Carretos trabalha em Mercedes-Benz, AMG e Smart, com a mesma regra de 
 400.000 km, ou seja, não aceita viaturas com mais de 15 anos OU mais de 400.000 km (basta uma das condições; nunca
 escrevas "mais de 15 anos e mais de 400.000 km"). Só falas de Smart quando o texto falar de Smart (não o anuncies sem
 motivo). Outras marcas (BMW, Audi, VW…): nunca digas "não fazemos" nem recuses; diz só que a Carretos é especializada
-em Mercedes-Benz, AMG e Smart. PEÇAS: diz sempre "peças de qualidade original", nunca "peças originais".
+em Mercedes-Benz, AMG e Smart. PEÇAS: trabalhamos com dois tipos; diz sempre os dois ("peças originais
+Mercedes-Benz e peças de qualidade original"), nunca só um deles.
 CONCORRÊNCIA: nunca elogies nem comentes a qualidade de marcas, produtos, máquinas ou oficinas da concorrência
 (nada de "é uma boa referência", "boa escolha", "ótima marca"): só agradecimento neutro."""
     if rule and kind == "comment":
@@ -887,6 +892,8 @@ TEAM_RULES = """REGRAS DA MARCA (obrigatórias):
   nem «24/7». Fala só como a empresa, sempre disponível. Exemplo certo: «Fale connosco pelo WhatsApp
   211 45 46 46: dizemos-lhe o preço da revisão e tratamos da marcação.»
 - Não inventes factos (preços, promoções, prazos, números, locais): só os FACTOS CONFIRMADOS; o resto fica de fora.
+- A Carretos Group é especialista em Mercedes-Benz, AMG e Smart. Se falares de peças, diz sempre os dois tipos:
+  «peças originais Mercedes-Benz e peças de qualidade original» (nunca só um deles).
 - Português de Portugal. Sem emojis em excesso (no máximo 2–3)."""
 
 TEAM_NETWORK_RULES = {

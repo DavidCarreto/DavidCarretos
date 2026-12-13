@@ -85,7 +85,8 @@ publica. Não há aprovação: quem publica decide.
 - o nome **AURON** numa conta Carretos Group (fora de links). Neste caso o aviso pede para destacar o benefício;
 - palavras das fichas «interno» ou «em desenvolvimento» da base de conhecimento.
 - (13/12/2026) em **todas** as contas: «assistente», «agente», «bot», «chatbot», «inteligência artificial»,
-  «24 horas», «24h» ou «24/7». Aviso: «Não mencione assistente nem atendimento 24 horas: fale como a Carretos».
+  «24 horas», «24h» ou «24/7». Aviso: «Não mencione assistente nem atendimento 24 horas: fale como a Carretos»
+  (nas contas AURON: «… fale como o AURON»).
   Nenhum texto público dá a entender que há um assistente ou uma IA a responder; a Carretos fala só como empresa
   (ex.: «Fale connosco pelo WhatsApp 211 45 46 46: dizemos-lhe o preço da revisão e tratamos da marcação.»);
 - (13/12/2026) um link do AURON (auron.carretos.pt ou outro) numa conta Carretos Group. Aviso: «Nas contas
@@ -187,3 +188,31 @@ levam estas regras.
 
 ⚠ Os passos 8 e 9 publicam a sério nas redes. Para um teste sem publicar, usar uma hora longe no futuro e não
 esperar por ela.
+
+
+## Fecho da Fase 1 (13/12/2026): peças e marcas
+
+**Peças.** A Carretos Group trabalha com dois tipos de peças: peças originais (vendidas pela Mercedes-Benz) e
+peças de qualidade original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz). Diz-se
+sempre as duas, por exemplo «trabalhamos com peças originais Mercedes-Benz e peças de qualidade original».
+Esta regra substitui a de 02/12/2026, que mandava dizer só «peças de qualidade original».
+- **Instruções da IA:**
+  - as regras fixas valem para todos os pedidos à IA (legendas, agente e assistente);
+  - as legendas da equipa;
+  - as respostas a comentários e mensagens.
+- **Correção automática** de tudo o que sai: um texto que diga só um dos tipos («peças originais», «peças de
+  qualidade original», «peças de origem», «peças genuínas») passa a dizer os dois. Aplica-se às legendas do ecrã
+  Publicar (aviso ✓, não bloqueia) e às respostas.
+- **Instruções guardadas no ⚙:** se o texto das respostas guardado no ⚙ ainda tiver a frase antiga das peças, essa
+  frase é trocada sozinha pela nova ao arrancar. O resto do texto fica como está.
+
+**Marcas.** A Carretos Group é especialista em Mercedes-Benz, AMG e Smart. Isto está nas regras fixas da IA, nas
+legendas da equipa e na base de conhecimento.
+
+**Base de conhecimento.** O que vale é o dashboard; as correções são aplicadas uma vez:
+- ficha «g-pecas-originais»: «As oficinas trabalham com peças originais Mercedes-Benz e peças de qualidade
+  original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz).»;
+- ficha «g-mercedes»: «As oficinas são especializadas em reparação e manutenção de Mercedes-Benz, AMG e Smart.».
+
+Se alguém já tiver mudado à mão o texto destas fichas no dashboard, a correção não lhe toca, para não apagar o que
+foi escrito. Nesse caso convém rever as fichas em Conhecimento.

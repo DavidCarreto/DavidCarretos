@@ -360,6 +360,22 @@ def migrate_old_text(root=None) -> bool:
     return True
 
 
+OLD_PARTS_LINE = "Peças: diz sempre «peças de qualidade original», nunca «peças originais»."
+NEW_PARTS_LINE = ("Peças: trabalhamos com DOIS tipos, diz sempre os dois: «peças originais Mercedes-Benz e peças de "
+                  "qualidade original» (nunca só um deles).")
+
+
+def migrate_parts_rule(root=None) -> bool:
+    """Instruções da IA guardadas no ⚙ com a regra antiga das peças (02/12/2026) → regra nova (13/12/2026: os dois
+    tipos). Só troca essa frase exata; o resto do texto guardado fica como está."""
+    cur = os.environ.get("POUCOS_CANAIS_IA_INSTRUCOES", "") or ""
+    if OLD_PARTS_LINE not in cur:
+        return False
+    from . import envfile
+    envfile.set_env({"POUCOS_CANAIS_IA_INSTRUCOES": cur.replace(OLD_PARTS_LINE, NEW_PARTS_LINE)}, root=root)
+    return True
+
+
 def fix_pending_links() -> int:
     """Propostas à espera de aprovação com links longos do WhatsApp → link curto da conta e rede (uma vez por arranque)."""
     from .config import accounts
@@ -392,7 +408,8 @@ DEFAULT_AI_INSTRUCTIONS = (
     "Só podes afirmar factos da lista de FACTOS CONFIRMADOS (ex.: onde são as oficinas).\n"
     "Trabalhamos em Mercedes-Benz, AMG e Smart (aceitamos viaturas até 15 anos e até 400.000 km; não aceitamos se tiver "
     "mais de 15 anos OU mais de 400.000 km: basta uma das condições); só fales de Smart se o cliente falar de Smart.\n"
-    "Peças: diz sempre «peças de qualidade original», nunca «peças originais».\n"
+    "Peças: trabalhamos com DOIS tipos, diz sempre os dois: «peças originais Mercedes-Benz e peças de qualidade "
+    "original» (nunca só um deles).\n"
     "Nunca elogies nem comentes a qualidade de marcas, produtos ou oficinas da concorrência.\n"
     "Reclamação ou urgência: só lamenta a situação e encaminha para o WhatsApp (ex.: «Lamentamos a situação e, para "
     "vermos o seu caso, fale connosco pelo WhatsApp.»), sem comprometer prazos nem ações: nada de «pessoalmente», "
@@ -672,17 +689,15 @@ def _assemble(acc: Account, head: str, line: str) -> str:
     return fix_wording(f"{first}\n{wa_line(acc)}\n{signature(acc)}")
 
 
-# palavras certas em tudo o que sai (decisão do David, 02/12/2026)
-_WORDING = ((re.compile(r"\bpeças originais\b", re.I), "peças de qualidade original"),
-            (re.compile(r"\bpeças de origem\b", re.I), "peças de qualidade original"),
-            (re.compile(r"\bpeças genuínas\b", re.I), "peças de qualidade original"),
-            (re.compile(r"(mais de 15 anos) e (mais de 400[.\s]?000 ?km)", re.I), r"\1 ou \2"))
+# palavras certas em tudo o que sai (decisões do David, 02/12/2026 e 13/12/2026: peças = os dois tipos)
+_WORDING = ((re.compile(r"(mais de 15 anos) e (mais de 400[.\s]?000 ?km)", re.I), r"\1 ou \2"),)
 
 
 def fix_wording(text: str) -> str:
+    from .content.guard import fix_parts
     for rx, new in _WORDING:
         text = rx.sub(new, text or "")
-    return text
+    return fix_parts(text)
 
 
 SPECIALIZED_DM = "A Carretos é especializada em Mercedes-Benz, AMG e Smart 🙂"

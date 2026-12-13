@@ -44,7 +44,7 @@ fichas:
   - {chave: g-mafra, marca: geral, secao: empresa, auto: true,
      texto: "A oficina de Mafra ainda NÃO está aberta: as instalações estão prontas e a abertura está prevista para março de 2027."}
   - {chave: g-sintra, marca: geral, secao: empresa, texto: "Em 2024 a oficina de Sintra mudou-se para o Cacém: a Carretos Group não tem oficina em Sintra."}
-  - {chave: g-mercedes, marca: geral, secao: empresa, texto: "As oficinas são especializadas em reparação e manutenção de Mercedes-Benz."}
+  - {chave: g-mercedes, marca: geral, secao: empresa, texto: "As oficinas são especializadas em reparação e manutenção de Mercedes-Benz, AMG e Smart."}
   - {chave: g-preco-hora, marca: geral, secao: servicos, texto: "Na Carretos Group pode saber o preço da revisão do seu Mercedes-Benz na hora, online."}
   - {chave: g-preco-plano, marca: geral, secao: servicos, texto: "O preço é calculado segundo o plano de manutenção oficial da Mercedes-Benz e aparece linha a linha, sem surpresas."}
   - {chave: g-matricula, marca: geral, secao: servicos, texto: "Basta indicar a matrícula ou o VIN e a quilometragem."}
@@ -65,7 +65,7 @@ fichas:
   - {chave: g-david-2014, marca: geral, secao: empresa, auto: true,
      texto: "Em 2014 o David Carreto abriu o seu próprio negócio."}
   - {chave: g-pecas-originais, marca: geral, secao: servicos, auto: true,
-     texto: "As oficinas usam peças de qualidade original."}
+     texto: "As oficinas trabalham com peças originais Mercedes-Benz e peças de qualidade original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz)."}
   - {chave: g-parcerias, marca: geral, secao: contactos, funcao: info, auto: true,
      texto: "Propostas de parceria: davidcarreto@carretos.pt."}
   # decisão do David a 29/11/2026 (política de aceitação de viaturas; só se diz quando perguntam)
@@ -130,3 +130,11 @@ correcoes:
   - {chave: pecas-2026-12-02, ficha: g-pecas-originais,
      de: "As oficinas usam peças originais Mercedes-Benz.",
      para: "As oficinas usam peças de qualidade original."}
+  # decisão do David a 13/12/2026: dois tipos de peças (originais e de qualidade original), sempre as duas;
+  # a Carretos Group é especialista em Mercedes-Benz, AMG e Smart
+  - {chave: pecas-dois-tipos-2026-12-13, ficha: g-pecas-originais,
+     de: "As oficinas usam peças de qualidade original.",
+     para: "As oficinas trabalham com peças originais Mercedes-Benz e peças de qualidade original (aftermarket, feitas pelos mesmos fabricantes que fornecem a Mercedes-Benz)."}
+  - {chave: mercedes-amg-smart-2026-12-13, ficha: g-mercedes,
+     de: "As oficinas são especializadas em reparação e manutenção de Mercedes-Benz.",
+     para: "As oficinas são especializadas em reparação e manutenção de Mercedes-Benz, AMG e Smart."}

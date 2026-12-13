@@ -34,3 +34,21 @@ def sanitize(account_id: str, text: str) -> str:
         pattern = re.compile(rf"(?<![\w./]){re.escape(term)}(?![\w]|\.[a-z])", re.I)
         text = pattern.sub(f"[PREENCHER: {hint} {term}]", text)
     return text
+
+
+# ------------------------------------------------------------------ peças (decisão do David, 13/12/2026)
+# A Carretos Group trabalha com DOIS tipos de peças: originais (vendidas pela Mercedes-Benz) e de qualidade original
+# (aftermarket, dos mesmos fabricantes que fornecem a Mercedes-Benz). Nunca se escreve só uma delas.
+PARTS_BOTH = "peças originais Mercedes-Benz e peças de qualidade original"
+_PARTS = re.compile(r"peças\s+(?:originais(?:\s+(?:da\s+|de\s+)?Mercedes(?:[-\s]Benz)?)?|de\s+qualidade\s+original"
+                    r"|de\s+origem|genuínas)", re.I)
+_HAS_ORIG = re.compile(r"peças\s+originais", re.I)
+_HAS_QUAL = re.compile(r"qualidade\s+original", re.I)
+
+
+def fix_parts(text: str) -> str:
+    """Quem fala só de «peças originais» ou só de «peças de qualidade original» passa a dizer as duas."""
+    if not text or not _PARTS.search(text) or (_HAS_ORIG.search(text) and _HAS_QUAL.search(text)):
+        return text or ""
+    return _PARTS.sub(lambda m: PARTS_BOTH[0].upper() + PARTS_BOTH[1:] if m.group(0)[0].isupper() else PARTS_BOTH,
+                      text)

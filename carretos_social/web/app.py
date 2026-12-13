@@ -4160,6 +4160,7 @@ def _leader_duties() -> None:
         try:                           # Poucos canais: texto antigo do ⚙ → aprovado; links longos pendentes → curtos
             from .. import poucos_canais as _pc
             _pc.migrate_old_text(root=ROOT)
+            _pc.migrate_parts_rule(root=ROOT)   # regra das peças: os dois tipos (13/12/2026)
             _pc.fix_pending_links()
         except Exception as exc:  # noqa: BLE001
             log.warning("poucos canais (arranque): %s", exc)

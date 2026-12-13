@@ -314,7 +314,7 @@ def test_no_assistant_nor_24h_in_any_account(text):
     from carretos_social import equipa
     for acc in ("ig_carretosgroup", "fb_auron"):
         _, _, grave = equipa.apply_rules(acc, text)
-        assert equipa.MSG_ASSISTANT in grave, (acc, text)
+        assert (equipa.MSG_ASSISTANT_AURON if acc == "fb_auron" else equipa.MSG_ASSISTANT) in grave, (acc, text)
 
 
 def test_company_voice_is_allowed():
@@ -343,10 +343,89 @@ def test_new_rules_block_publish_button_check(client, image, monkeypatch):
     from carretos_social import equipa
     assert equipa.MSG_ASSISTANT in r["ig_carretosgroup"]["grave"]
     assert equipa.MSG_AURON_LINK in r["fb_carretosgroup"]["grave"]
-    assert equipa.MSG_ASSISTANT in r["fb_auron"]["grave"]
+    assert equipa.MSG_ASSISTANT_AURON in r["fb_auron"]["grave"]
 
 
 def test_ai_instructions_carry_the_new_rules():
     from carretos_social.content import ai
     for word in ("assistente", "24/7", "auron.carretos.pt", "dizemos-lhe o preço da revisão"):
         assert word in ai.TEAM_RULES
+
+
+# ---------------- 13/12/2026: peças (os dois tipos), marcas e aviso do AURON
+@pytest.mark.parametrize("text", [
+    "Trabalhamos com peças originais.",
+    "Usamos peças originais Mercedes-Benz em todas as revisões.",
+    "Só peças de qualidade original.",
+    "Peças de origem, sempre.",
+    "Peças genuínas e mão de obra especializada.",
+])
+def test_parts_always_both_types(text):
+    from carretos_social import equipa, poucos_canais
+    from carretos_social.content.guard import PARTS_BOTH, fix_parts
+    out = fix_parts(text)
+    assert PARTS_BOTH.lower() in out.lower()
+    fixed, notes, grave = equipa.apply_rules("ig_carretosgroup", text)       # legendas
+    assert PARTS_BOTH.lower() in fixed.lower() and notes and not grave
+    assert PARTS_BOTH.lower() in poucos_canais.fix_wording(text).lower()     # respostas a comentários e mensagens
+
+
+def test_parts_already_both_unchanged():
+    from carretos_social.content.guard import fix_parts
+    ok = "Trabalhamos com peças originais Mercedes-Benz e peças de qualidade original."
+    assert fix_parts(ok) == ok
+    assert fix_parts("Sem falar de peças.") == "Sem falar de peças."
+
+
+def test_ai_instructions_parts_and_brands():
+    from carretos_social.content import ai
+    from carretos_social import poucos_canais as pc
+    for rules in (ai.FIXED_RULES, ai.TEAM_RULES):                             # agente e legendas
+        assert "peças originais Mercedes-Benz e peças de qualidade original" in rules
+        assert "Mercedes-Benz, AMG e Smart" in rules
+    assert "peças originais Mercedes-Benz e peças de qualidade" in pc.DEFAULT_AI_INSTRUCTIONS   # respostas
+
+
+def test_knowledge_parts_and_brands_fixed_in_dashboard():
+    from carretos_social import knowledge
+    from carretos_social.db import connect
+    with connect() as conn:
+        knowledge.ensure_seeded(conn)
+        knowledge.apply_auto_items(conn)
+        for key, old in (("g-pecas-originais", "As oficinas usam peças de qualidade original."),
+                         ("g-mercedes", "As oficinas são especializadas em reparação e manutenção de Mercedes-Benz.")):
+            if not conn.execute("SELECT 1 FROM knowledge WHERE base_key=?", (key,)).fetchone():
+                knowledge._insert(conn, {"brand": "geral", "section": "servicos", "text": old, "base_key": key})
+            conn.execute("UPDATE knowledge SET text=? WHERE base_key=?", (old, key))
+        knowledge._set_setting(conn, "fact_fixes_done", [])
+        knowledge.apply_fact_fixes(conn)
+        pec = conn.execute("SELECT text FROM knowledge WHERE base_key='g-pecas-originais'").fetchone()[0]
+        mer = conn.execute("SELECT text FROM knowledge WHERE base_key='g-mercedes'").fetchone()[0]
+    assert "peças originais Mercedes-Benz e peças de qualidade original" in pec
+    assert mer.endswith("Mercedes-Benz, AMG e Smart.")
+    import yaml
+    from carretos_social.config import ROOT
+    seed = " ".join(f["texto"] for f in yaml.safe_load((ROOT / "config" / "conhecimento.yaml").read_text())["fichas"]
+                    if f.get("marca") == "geral")
+    assert "peças originais Mercedes-Benz e peças de qualidade original" in seed
+    assert "peças de qualidade original." not in seed.replace("Mercedes-Benz e peças de qualidade original", "")
+
+
+def test_assistant_warning_speaks_as_each_brand():
+    from carretos_social import equipa
+    text = "Fale com o assistente no 211 45 46 46"
+    assert equipa.apply_rules("fb_auron", text)[2] == [
+        "Não mencione assistente nem atendimento 24 horas: fale como o AURON"]
+    assert equipa.apply_rules("ig_carretosgroup", text)[2] == [
+        "Não mencione assistente nem atendimento 24 horas: fale como a Carretos"]
+
+
+def test_saved_reply_instructions_get_new_parts_rule(tmp_path, monkeypatch):
+    from carretos_social import poucos_canais as pc
+    saved = "Texto do David.\\n" + pc.OLD_PARTS_LINE + "\\nOutra regra."
+    monkeypatch.setenv("POUCOS_CANAIS_IA_INSTRUCOES", saved)
+    assert pc.migrate_parts_rule(root=tmp_path)
+    import os
+    assert pc.NEW_PARTS_LINE in os.environ["POUCOS_CANAIS_IA_INSTRUCOES"] and "Texto do David." in pc.ai_instructions()
+    assert pc.OLD_PARTS_LINE not in (tmp_path / ".env").read_text()
+    assert not pc.migrate_parts_rule(root=tmp_path)                         # só uma vez
