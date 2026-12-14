@@ -71,7 +71,7 @@ def sync(conn, account_ids: list[str] | None = None) -> dict[str, str]:
                 from . import audience
                 audience.save(conn, acc.id, audience.fetch(acc))
             except Exception as exc:  # noqa: BLE001 — sem este dado fica só o envolvimento
-                data["note"] = ((data.get("note") or "") + f" seguidores online indisponíveis ({str(exc)[:80]})").strip()
+                data["note"] = ((data.get("note") or "") + f" seguidores online indisponíveis ({str(exc)[:260]})").strip()
         # nº de publicações RECENTES lidas nesta recolha (não é o total da conta)
         result[acc.id] = (f"ok — {len(data['posts'])} publicações recentes lidas, "
                           f"{data['followers'] if data.get('followers') is not None else '?'} seguidores" + (f" · ⚠ {data['note']}" if data.get("note") else ""))

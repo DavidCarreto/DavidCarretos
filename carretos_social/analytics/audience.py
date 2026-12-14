@@ -55,12 +55,19 @@ def fetch(acc) -> dict[int, float]:
     token, user_id = acc.secret("access_token_env"), acc.secret("user_id_env")
     if not token or not user_id:
         return {}
-    r = request("GET", f"{graph()}/{user_id}/insights", retries=1, params={
-        "metric": "online_followers", "period": "lifetime", "access_token": token}).json()
+    import time as _t
+    base = {"metric": "online_followers", "period": "lifetime", "access_token": token}
+    r = request("GET", f"{graph()}/{user_id}/insights", retries=1, params=base).json()
     hours = parse_online(r)
+    if not hours:                     # sem intervalo, a Meta às vezes responde sem valores: pede os últimos 29 dias
+        now = int(_t.time())
+        r = request("GET", f"{graph()}/{user_id}/insights", retries=1,
+                    params={**base, "since": now - 29 * 86400, "until": now}).json()
+        hours = parse_online(r)
     if not hours:                     # a Meta respondeu sem horas: fica escrito na recolha (para se ver porquê)
         from ..redact import redact
-        raise ValueError("a Meta não devolveu horas (resposta: " + redact(json.dumps(r)[:160]) + ")")
+        vals = [m.get("values") for m in (r.get("data") or [])]
+        raise ValueError("a Meta não devolveu horas: " + redact(json.dumps(vals)[:220]))
     return hours
 
 
