@@ -234,9 +234,15 @@ textarea.need-fix{border-color:var(--danger)}
 .pg-pre{margin-top:8px}.pg-pre img,.pg-pre video{max-width:100%;max-height:260px;display:block;background:#000}
 .pg-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.pg-btns .btn,.pg-btns form{margin:0}
 .pg-btns .btn{min-height:36px;font-size:13px;padding:0 12px}
+.pg-ap{margin-top:8px;display:flex;flex-direction:column;gap:6px}.pg-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.pg-row input,.pg-row select{width:auto;max-width:100%;min-height:36px;font-size:14px}.pg-lbl{font-size:13px;color:var(--text-muted);margin:0}.pg-why{font-size:12px;color:var(--text-muted)}.pg-cap{font-size:13px;color:var(--text-muted);white-space:pre-wrap}.pg-audio{height:34px;max-width:100%}.pg-msg{font-size:13px;min-height:0}.pg-msg.ok{color:var(--success-text,#1a7f37)}.pg-msg.bad{color:var(--danger-text)}.pg-ja{font-size:13px;color:var(--success-text,#1a7f37);align-self:center}
 /* agente no «Publicar» (equipa): painel lateral; no telemóvel ecrã inteiro com «Fechar» */
 .pa-toggle{float:right;min-height:36px;font-size:14px}
 .pa-panel{display:none;position:fixed;z-index:30;background:var(--surface);inset:0;flex-direction:column}
 .pa-panel.open{display:flex}.pa-panel .ag-box{height:auto;flex:1;border:0}
 @media(min-width:900px){.pa-panel{inset:auto 0 0 auto;top:0;width:400px;border-left:1px solid var(--border);box-shadow:-6px 0 18px rgba(16,24,40,.08)}
  body.pa-open .wrap{margin-right:400px}}
+/* «Criar e aprovar» (14/12/2026): número de pendentes no menu e separadores Criar | Pendentes */
+nav.tabs .badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--primary-solid);color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:600}
+.ca-tabs{display:flex;gap:0;margin:0 0 12px;border:1px solid var(--border)}
+.ca-tabs a{flex:1;min-height:42px;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--surface);font-size:15px;color:var(--text-muted);text-decoration:none}
+.ca-tabs a.on{background:var(--primary-gradient);color:#fff}

@@ -1,5 +1,7 @@
 {% extends "base.html" %}{% block body %}
-<h1>Para aprovar <span class="muted">({{ posts|length }})</span></h1>
+<h1>Criar e aprovar</h1>
+<nav class="ca-tabs"><a href="/criar">✦ Criar com IA</a><a href="/aprovar" class="on">✓ Pendentes ({{ posts|length }})</a></nav>
+<p class="muted" style="font-size:13px;margin:-4px 0 10px">Tudo o que está à espera de aprovação: o que criaste no chat, os planos semanais, o piloto automático e a equipa. O que crias no chat também se aprova no próprio cartão, em «Criar com IA».</p>
 {% if request.query_params.get('msg') %}<div class="card" style="border-color:var(--success);margin-bottom:12px">{{ request.query_params.get('msg') }}</div>{% endif %}
 {% if not posts %}<p class="muted">Está tudo em dia. ✓</p>{% endif %}
 {% set aprovaveis = posts|selectattr('account')|list %}
@@ -24,6 +26,7 @@
  {% if p.error %}<p style="color:var(--danger-text);font-size:13px">⚠ {{ p.error }}</p>{% endif %}
  {% if p.stock_sources %}<p class="muted" style="font-size:11px;margin:4px 0">Imagens de stock: {{ p.stock_sources|map(attribute='fonte')|unique|join(', ') }}</p>{% endif %}
  <form method="post" action="/post/{{ p.id }}" class="row" style="margin-top:8px">
+  {% if me.can_approve(p.account_id) and not p.scheduled_at %}<span class="quando-box" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><input type="datetime-local" name="quando" value="{{ p.sug_when or '' }}" style="width:auto" aria-label="Data e hora">{% if p.sug_porque %}<span class="muted" style="font-size:12px">{{ p.sug_porque }}</span>{% endif %}</span>{% endif %}
   {% if me.can_approve(p.account_id) %}{% if p.sem_musica %}{% include "_musica_sel.html" %}{% endif %}<button class="btn gold" name="action" value="aprovar"{% if p.sem_musica %} data-confirm="Vai sem música. Aprovar assim? (Para pôr música, escolhe-a em «🎵» ao lado.)" data-musica{% endif %}>✓ Aprovar</button>{% endif %}
   <a class="btn" href="/post/{{ p.id }}">{{ '✎ Editar' if me.can_create(p.account_id) else 'Ver' }}</a>
   {% if me.can_approve(p.account_id) %}<button class="btn" name="action" value="rejeitar" style="margin-left:auto" title="Rejeitar" data-confirm="Rejeitar #{{ p.id }}? Pode ser reposto no Histórico.">✕ Rejeitar</button>{% endif %}</form></div></div></div>

@@ -320,7 +320,7 @@ def test_agent_system_prompt_has_date_voice_and_studio(client):  # noqa: F811
     text = assistant._system(me, datetime(2026, 12, 2, 15, 30, tzinfo=ZoneInfo("Europe/Lisbon")))
     assert "quarta-feira, 02/12/2026, 15:30 (hora de Lisboa)" in text
     assert "voz clonada" in text and "nunca digas que não clona vozes" in text
-    assert "não sei para que fui criado" in text and "fal.ai" in text and "Para aprovar" in text
+    assert "não sei para que fui criado" in text and "fal.ai" in text and "Pendentes" in text   # 14/12: criar e aprovar juntos
     assert "ig_davidcarreto" in text and "voz dos vídeos:" in text
 
 

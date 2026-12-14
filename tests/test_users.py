@@ -414,7 +414,7 @@ def test_placeholders_block_suggestions_distinct_and_facts(client, tmp_path):
         assert get_post(conn, pid)["status"] == "draft"
     assert "✕ legenda por preencher" in client.get("/aprovar").text
     # horas sugeridas diferentes para publicações sem data da mesma conta
-    hora = lambda t: re.search(r'Hora sugerida: <b class="gold">([^<]+)</b>', t).group(1)
+    hora = lambda t: re.search(r'Hora sugerida já no campo: <b class="gold">([^<]+)</b>', t).group(1)   # 14/12: já no campo
     assert hora(client.get(f"/post/{u1}").text) != hora(client.get(f"/post/{u2}").text)
     # base de conhecimento editável no dashboard
     client.post("/conhecimento/ficha", data={"brand": "geral", "section": "conquistas", "status": "publicavel",

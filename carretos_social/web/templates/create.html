@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block title %}Criar com IA · Carretos Studio{% endblock %}{% block body %}
-<h1>Criar com IA</h1>
+<h1>Criar e aprovar</h1>
+<nav class="ca-tabs"><a href="/criar" class="on">✦ Criar com IA</a><a href="/aprovar">✓ Pendentes{% if pendentes %} ({{ pendentes }}){% endif %}</a></nav>
 <div class="ci-tabs" role="tablist"><button type="button" data-tab="criar" class="on">Criar</button><button type="button" data-tab="agente">Agente</button></div>
 <div class="ci-grid" id="ci" data-tab="criar">
 <div class="ci-form">

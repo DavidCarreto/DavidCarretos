@@ -152,7 +152,7 @@ def test_owner_menu_has_only_daily_entries(client):
     html = client.get("/").text
     header = html.split("</header>")[0]
     tabs = html.split("</header>")[1].split("</nav>")[0]
-    for t in ("Visão", "Agenda", "Aprovar", "Criar com IA"):      # Fase 3: o «Assistente» está dentro de «Criar com IA»
+    for t in ("Visão", "Agenda", "Criar e aprovar"):   # 14/12/2026: «Aprovar» passou para dentro de «Criar e aprovar»
         assert t in tabs
     assert "Assistente" not in tabs
     for t in ("Publicar à mão", "Espaço da equipa", "Definições"):

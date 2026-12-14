@@ -66,6 +66,12 @@ def sync(conn, account_ids: list[str] | None = None) -> dict[str, str]:
         if data.get("followers") is not None:
             conn.execute("INSERT OR REPLACE INTO account_stats(account_id, day, followers) VALUES (?,?,?)",
                          (acc.id, datetime.now().date().isoformat(), data["followers"]))
+        if acc.platform == "instagram":           # quando o público está online (para a hora sugerida)
+            try:
+                from . import audience
+                audience.save(conn, acc.id, audience.fetch(acc))
+            except Exception as exc:  # noqa: BLE001 — sem este dado fica só o envolvimento
+                data["note"] = ((data.get("note") or "") + f" seguidores online indisponíveis ({str(exc)[:80]})").strip()
         # nº de publicações RECENTES lidas nesta recolha (não é o total da conta)
         result[acc.id] = (f"ok — {len(data['posts'])} publicações recentes lidas, "
                           f"{data['followers'] if data.get('followers') is not None else '?'} seguidores" + (f" · ⚠ {data['note']}" if data.get("note") else ""))
@@ -112,6 +118,19 @@ def best_times(conn, account_id: str, top: int = 3, min_posts: int = 8) -> list[
             by_hour[dt.hour].append(engagement(r))
     ranked = sorted(by_hour.items(), key=lambda kv: (statistics.mean(kv[1]), len(kv[1])), reverse=True)
     return [f"{h:02d}:00" for h, _ in ranked[:top]]
+
+
+def hour_engagement(conn, account_id: str, min_posts: int = 8) -> dict[int, float]:
+    """Envolvimento médio por hora de publicação (hora de Lisboa). Vazio sem publicações suficientes."""
+    rows = _rows(conn, account_id)
+    if len(rows) < min_posts:
+        return {}
+    by_hour: dict[int, list[float]] = defaultdict(list)
+    for r in rows:
+        dt = _local(r["published_at"])
+        if dt:
+            by_hour[dt.hour].append(engagement(r))
+    return {h: statistics.mean(v) for h, v in by_hour.items() if v}
 
 
 def best_weekdays(conn, account_id: str) -> list[str]:

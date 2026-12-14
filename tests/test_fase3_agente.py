@@ -92,7 +92,7 @@ def test_criar_com_ia_has_only_creation_types_and_the_agent(client):
         assert gone not in html
     for kept in ("Vídeo do zero", "Com o meu rosto", "Imagem com frase", "Carrossel de frases", "Só texto"):
         assert kept in html
-    assert "<h1>Criar com IA</h1>" in html
+    assert "<h1>Criar e aprovar</h1>" in html and "✓ Pendentes" in html   # 14/12/2026: criar e aprovar juntos
     assert 'data-tab="agente"' in html and 'id="agbox"' in html and 'id="progresso"' in html
 
 

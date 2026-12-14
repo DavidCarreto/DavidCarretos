@@ -25,10 +25,36 @@ def _weighted_sequence(weights: dict[str, float], n: int) -> list[str]:
 
 
 def _times_for(conn, account_id: str, cfg: dict) -> list[str]:
+    """Horas da conta: seguidores online + envolvimento (audience.ranked_hours); sem dados, as melhores horas por
+    envolvimento; sem nada, as horas definidas em config/strategy.yaml."""
     times = []
     if cfg.get("best_times") == "auto" and conn is not None:
-        times = best_times(conn, account_id)
+        try:
+            from ..analytics.audience import ranked_hours
+            times = [r["hora"] for r in ranked_hours(conn, account_id)]
+        except Exception:  # noqa: BLE001
+            times = []
+        times = times or best_times(conn, account_id)
     return times or cfg.get("default_times", ["12:00"])
+
+
+def slot_reason(conn, account_id: str, when: str | None) -> str:
+    """Porque é que esta hora foi sugerida, numa linha (ex.: «seguidores mais ativos»)."""
+    if not when:
+        return ""
+    cfg = strategy()["accounts"].get(account_id) or {}
+    hh = str(when)[11:13]
+    if cfg.get("best_times") == "auto" and conn is not None:
+        try:
+            from ..analytics.audience import ranked_hours
+            for r in ranked_hours(conn, account_id, top=6):
+                if r["hora"][:2] == hh:
+                    return r["porque"]
+        except Exception:  # noqa: BLE001
+            pass
+        if any(t[:2] == hh for t in best_times(conn, account_id)):
+            return "melhor envolvimento"
+    return "hora definida para a conta (ainda sem dados suficientes do público)"
 
 
 def slots_for_account(conn, account_id: str, start: date, days: int) -> list[dict]:
@@ -101,14 +127,17 @@ def calendar(conn, start: date, days: int = 14) -> list[dict]:
 
 def suggested_slot(conn, post_id: int, account_id: str) -> str | None:
     """Hora sugerida para uma publicação SEM data: a próxima livre da conta, sem repetir as horas já ocupadas
-    nem as sugeridas às outras publicações sem data dessa conta (por ordem de criação)."""
+    nem as sugeridas às outras publicações sem data dessa conta (por ordem de criação). As stories contam à
+    parte das publicações do feed."""
+    row = conn.execute("SELECT format FROM posts WHERE id=?", (post_id,)).fetchone()
+    story = bool(row and row["format"] == "story")
     pending = [r["id"] for r in conn.execute(
         "SELECT id FROM posts WHERE account_id=? AND scheduled_at IS NULL AND status IN ('idea','draft') "
-        "ORDER BY id", (account_id,))]
+        f"AND COALESCE(format,'') {'=' if story else '!='} 'story' ORDER BY id", (account_id,))]
     skip: set[str] = set()
     slot = None
     for pid in pending:
-        slot = next_free_slot(conn, account_id, skip=skip)
+        slot = next_free_slot(conn, account_id, skip=skip, story=story)
         if not slot or pid == post_id:
             break
         skip.add(slot[:16])
@@ -116,9 +145,11 @@ def suggested_slot(conn, post_id: int, account_id: str) -> str | None:
 
 
 def next_free_slot(conn, account_id: str, after: datetime | None = None, horizon_days: int = 21,
-                   skip: set[str] | None = None) -> str | None:
+                   skip: set[str] | None = None, story: bool = False) -> str | None:
     """Próximo horário livre da conta segundo a estrutura acordada (dias e horas; melhores horas se houver
-    métricas). Nunca hoje antes de 2 horas a partir de agora. Devolve ISO com fuso horário, ou None."""
+    métricas). Nunca hoje antes de 2 horas a partir de agora. Devolve ISO com fuso horário, ou None.
+    story=True: as stories têm horas próprias (todos os dias, mesmas melhores horas) e não ocupam as do feed
+    — nem o feed as delas."""
     from datetime import timedelta as _td
     cfg = strategy()["accounts"].get(account_id)
     if not cfg:
@@ -126,10 +157,11 @@ def next_free_slot(conn, account_id: str, after: datetime | None = None, horizon
     tz = ZoneInfo(strategy().get("timezone", "Europe/Lisbon"))
     start = (after or datetime.now(tz)).astimezone(tz) + _td(hours=2)
     times = sorted(_times_for(conn, account_id, cfg))
-    allowed = cfg.get("days", WEEKDAYS)
+    allowed = WEEKDAYS if story else cfg.get("days", WEEKDAYS)
+    same = "=" if story else "!="
     taken = {r["scheduled_at"][:16] for r in conn.execute(
-        "SELECT scheduled_at FROM posts WHERE account_id=? AND scheduled_at IS NOT NULL AND status NOT IN ('rejected','withdrawn')",
-        (account_id,))}
+        "SELECT scheduled_at FROM posts WHERE account_id=? AND scheduled_at IS NOT NULL AND status NOT IN ('rejected','withdrawn') "
+        f"AND COALESCE(format,'') {same} 'story'", (account_id,))}
     for d in range(horizon_days):
         day = (start + _td(days=d)).date()
         if WEEKDAYS[day.weekday()] not in allowed:

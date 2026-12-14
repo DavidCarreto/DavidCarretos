@@ -40,7 +40,10 @@ def _preview(conn, post_id: int | None) -> dict:
     if not row:
         return {}
     ids = json.loads(row["media_ids"] or "[]")
-    if row["format"] in ("reel", "video", "short") and ids:
+    from ..db import media_paths
+    first = (media_paths(conn, ids[:1]) or [""])[0]
+    is_vid = str(first).lower().endswith((".mp4", ".mov", ".m4v"))
+    if (row["format"] in ("reel", "video", "short") or (row["format"] == "story" and is_vid)) and ids:
         return {"tipo": "video", "url": f"/media/{ids[0]}",
                 "capa": f"/media/{row['cover_id']}" if row["cover_id"] else ""}
     if row["format"] == "text":
@@ -89,22 +92,108 @@ def card(conn, job: dict, me, now: datetime | None = None) -> dict:
             out["abrir"] = f"/publicar/{lote.group(1)}"
         elif post_id:
             out["abrir"] = f"/post/{post_id}"
+        if post_id and not acc:                # ex.: «Música e aprovar #N»: a conta é a da publicação
+            r0 = conn.execute("SELECT account_id FROM posts WHERE id=?", (post_id,)).fetchone()
+            acc = r0["account_id"] if r0 else ""
         out["aprovar"] = bool(post_id and not lote and acc in accounts() and me.can_approve(acc))
         out["post_id"] = post_id
-        if out["aprovar"]:                     # story de imagem / vídeo sem música: o Aprovar pergunta
-            from ..db import get_post
-            from ..post_music import without_music
-            row = get_post(conn, post_id)
-            out["sem_musica"] = bool(row and without_music(conn, row))
+        if post_id and not lote:               # o cartão aprova aqui mesmo: data, música e o motivo se faltar algo
+            panel = approve_panel(conn, post_id)
+            can = out["aprovar"]
+            out.update(panel)
+            out["aprovar"] = can and panel.get("aprovar", True)
     if job["status"] in ("done", "failed"):
         k_in, a_in = progress.inner(job["kind"], args)
         is_rosto = k_in == "rosto-criar" or (k_in == "story" and "--scene" in a_in)   # volta a gastar no fal.ai
-        out["outra"] = f"/criar/tarefa/{job['id']}/outra"
+        if k_in != "musica-post":             # juntar a música outra vez não faz sentido
+            out["outra"] = f"/criar/tarefa/{job['id']}/outra"
         if is_rosto:
             usd = cost.group(1) if cost else ""
             out["outra_aviso"] = (f"Outra versão custa cerca de {usd} USD (fal.ai)." if usd else
                                   "Outra versão volta a gastar no fal.ai.") + " Continuar?"
     return out
+
+
+def approve_panel(conn, post_id: int) -> dict:
+    """O que o cartão precisa para aprovar na mesma janela (pedido do David, 14/12/2026): estado, data atual ou
+    sugerida (com o motivo), se vai sem música (e as faixas para escolher) e o resumo da legenda."""
+    from ..content.planner import slot_reason, suggested_slot
+    from ..db import get_post
+    from ..post_music import without_music
+    row = get_post(conn, post_id)
+    if not row:
+        return {"aprovar": False}
+    out = {"estado": row["status"], "formato": row["format"] or "",
+           "legenda": (row["caption"] or "")[:160], "erro_pub": row["error"] or ""}
+    if row["status"] != "draft":
+        out["aprovar"] = False
+        out["ja"] = {"approved": "✓ Aprovada", "published": "✓ Publicada", "rejected": "✕ Rejeitada"}.get(
+            row["status"], row["status"])
+        if row["scheduled_at"]:
+            out["ja"] += f" · {row['scheduled_at'][8:10]}/{row['scheduled_at'][5:7]} às {row['scheduled_at'][11:16]}"
+        return out
+    if row["scheduled_at"]:
+        out["quando"], out["quando_porque"] = row["scheduled_at"][:16], ""
+    else:
+        try:
+            sug = suggested_slot(conn, post_id, row["account_id"])
+        except Exception:  # noqa: BLE001
+            sug = None
+        out["quando"] = (sug or "")[:16]
+        out["quando_porque"] = ("hora sugerida: " + slot_reason(conn, row["account_id"], sug)) if sug else ""
+    out["sem_musica"] = without_music(conn, row)
+    if out["sem_musica"]:
+        from ..media import music_library as ml
+        try:
+            out["musicas"] = [{"id": t["id"], "titulo": f"{t['titulo']} · {t['categoria']}"
+                               + (f" · {t['bpm']} BPM" if t.get("bpm") else ""), "ouvir": t["ouvir"]}
+                              for t in ml.options("", 0)]
+        except Exception:  # noqa: BLE001
+            out["musicas"] = []
+    return out
+
+
+@app.post("/criar/aprovar/{pid}")
+async def approve_here(request: Request, pid: int):
+    """«✓ Aprovar» do cartão em «Criar com IA»: grava a data escolhida, junta a música (se escolhida) e aprova, ou
+    devolve o que falta numa frase — tudo sem sair da janela. Responde em JSON para o cartão."""
+    from ..db import get_post, update_post
+    from ..scheduler import all_problems, parse_dt
+    me = request.state.user
+    form = await request.form()
+    quando = str(form.get("quando") or "").strip()
+    musica = str(form.get("musica") or "").strip()
+    try:
+        secs = max(5, min(60, int(form.get("musica_segundos") or 15)))
+    except ValueError:
+        secs = 15
+    with connect() as conn:
+        row = get_post(conn, pid)
+        if not row or not me.can_approve(row["account_id"]):
+            return JSONResponse({"ok": False, "msg": "Não podes aprovar nesta conta."}, 403)
+        if row["status"] != "draft":
+            return JSONResponse({"ok": False, "msg": "Esta publicação já não está por aprovar."})
+        if quando:
+            try:
+                update_post(conn, pid, _by=me.id, scheduled_at=parse_dt(quando).isoformat())
+            except ValueError:
+                return JSONResponse({"ok": False, "msg": "A data/hora não é válida."})
+        row = get_post(conn, pid)
+        problems = all_problems(conn, row)
+        if problems:
+            update_post(conn, pid, error="; ".join(problems))
+            return JSONResponse({"ok": False, "msg": "Falta: " + "; ".join(problems)})
+        from ..media import music_library as ml
+        from ..post_music import without_music
+        if musica and musica.lower() not in ml.NONE_WORDS and without_music(conn, row):
+            jobs.enqueue("musica-post", ["--post", str(pid), "--music", musica, "--seconds", str(secs), "--approve"],
+                         f"Música e aprovar #{pid}", user_id=me.id, conn=conn)
+            return JSONResponse({"ok": True, "msg": "🎵 A juntar a música (cerca de 1 minuto); fica aprovada logo a "
+                                                   "seguir. O cartão novo aparece aqui em cima."})
+        update_post(conn, pid, _by=me.id, status="approved", error=None, approved_by=me.id,
+                    _note="aprovada no cartão de «Criar com IA»")
+        when = get_post(conn, pid)["scheduled_at"] or ""
+    return JSONResponse({"ok": True, "msg": f"✓ Aprovada: sai a {when[8:10]}/{when[5:7]} às {when[11:16]}."})
 
 
 def _recent(conn, me, onde: str) -> list[dict]:

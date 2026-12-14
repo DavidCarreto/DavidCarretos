@@ -217,6 +217,8 @@ def _current_user(request: Request) -> users.User | None:
 def _render(request: Request, name: str, ctx: dict):
     ctx.setdefault("page", "")
     ctx["me"] = request.state.user
+    if ctx["me"] and not getattr(ctx["me"], "team_mode", False) and "pendentes" not in ctx:
+        ctx["pendentes"] = _pending_count(ctx["me"])     # «Criar e aprovar (N)» e o separador «Pendentes (N)»
     if ctx["me"] and getattr(ctx["me"], "is_admin", False) and not getattr(ctx["me"], "team_mode", False):
         from . import system
         from ..expiry import expiring
@@ -550,6 +552,16 @@ def _group_posts(posts: list[dict]) -> list[tuple[dict, list[dict]]]:
             if any(p["group"]["id"] == g["id"] for p in posts)]
 
 
+def _pending_count(user) -> int:
+    """Rascunhos à espera de aprovação que a pessoa vê (o número do separador «Pendentes»)."""
+    try:
+        where, params = _visible_clause(user)
+        with connect() as conn:
+            return conn.execute(f"SELECT COUNT(*) FROM posts WHERE status='draft' AND {where}", params).fetchone()[0]
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def _visible_clause(user: users.User) -> tuple[str, list]:
     acc = user.visible_accounts
     if user.is_admin:
@@ -661,10 +673,24 @@ def approve_page(request: Request):
     with connect() as conn:
         rows = [_post_view(conn, r) for r in conn.execute(
             f"SELECT * FROM posts WHERE status='draft' AND {where} ORDER BY scheduled_at IS NULL, scheduled_at", params)]
+        for r in rows:                       # sem data: hora sugerida (público ativo + envolvimento) já no campo
+            r.update(_suggestion(conn, r))
     return _render(request, "approve.html", {"posts": rows, "post_groups": _group_posts(rows), "page": "approve",
                                              "can_delete": _can_delete(me), "music_opts": _music_opts(rows),
                                              "n_sem_musica": sum(1 for r in rows if r["sem_musica"]),
                                              "msg": request.query_params.get("msg", "")})
+
+
+def _suggestion(conn, p: dict) -> dict:
+    """{"sug_when": "AAAA-MM-DDTHH:MM", "sug_porque": "…"} para uma publicação sem data (vazio se já tem)."""
+    if p.get("scheduled_at"):
+        return {}
+    from ..content.planner import slot_reason, suggested_slot
+    try:
+        s = suggested_slot(conn, p["id"], p["account_id"])
+    except Exception:  # noqa: BLE001
+        s = None
+    return {"sug_when": s[:16], "sug_porque": slot_reason(conn, p["account_id"], s)} if s else {}
 
 
 def _music_opts(rows: list[dict]) -> list[dict]:
@@ -989,12 +1015,14 @@ def post_page(request: Request, pid: int):
     with connect() as conn:
         p = _post_view(conn, get_post(conn, pid))
         history = _history_view(conn, pid, p)
-        suggested = None
+        suggested, sug_porque = None, ""
         if not p["when"] and p["status"] in ("idea", "draft"):
             from ..content.planner import suggested_slot
             try:
                 s = suggested_slot(conn, pid, p["account_id"])
                 suggested = datetime.fromisoformat(s[:19]) if s else None
+                from ..content.planner import slot_reason
+                sug_porque = slot_reason(conn, p["account_id"], s) if s else ""
             except Exception:  # noqa: BLE001
                 suggested = None
     if not me.can_see(p["account_id"]):
@@ -1012,7 +1040,7 @@ def post_page(request: Request, pid: int):
                                           "can_delete": _can_delete(me) and p["status"] in _apagaveis(),
                                           "suggested": suggested, "fix_hint": _fix_hint(p.get("error") or ""),
                                           "approve_error": request.query_params.get("erro") == "aprovar",
-                                          "estilo": estilo, "music_opts": _music_opts([p])})
+                                          "estilo": estilo, "music_opts": _music_opts([p]), "sug_porque": sug_porque})
 
 
 def _style_media(conn, p: dict) -> list[str]:

@@ -3,7 +3,7 @@
 Usa a chave própria das redes sociais (SOCIAL_ANTHROPIC_API_KEY). Pode consultar e alterar a agenda, editar
 legendas, pedir relatórios e pôr vídeos/planos a criar na fila de tarefas. NUNCA aprova nem publica sozinho
 (Fase 3, 13/12/2026): a ferramenta `aprovar` continua no código mas não está na lista do agente; aprovar é um clique
-do David em «Para aprovar» (ou no cartão de progresso).
+do David no cartão desta janela (ou em «Pendentes») (ou no cartão de progresso).
 Dois contextos, cada um com a sua conversa (tabela chat, coluna contexto):
 - «Criar com IA» (espaço do David): TOOLS, a mesma conversa do antigo «Assistente».
 - «Publicar» (equipa): TEAM_TOOLS (agente_equipa.py), só as contas do Carretos Group e do AURON.
@@ -236,7 +236,7 @@ def criar_video(conta: str, tema: str, segundos: int = 35, data_hora: str = "", 
     if musica:
         args += ["--music", musica.strip()]
     job = jobs.enqueue("create-video", args, f"Vídeo: {tema[:60]}", user_id=_me().id)
-    return f"Tarefa #{job} criada: o vídeo aparece em 'Para aprovar' daqui a alguns minutos."
+    return f"Tarefa #{job} criada: o vídeo aparece no cartão desta janela (e em «Pendentes») daqui a alguns minutos."
 
 
 @beta_tool
@@ -341,7 +341,7 @@ def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = Fa
         return rosto_request(conta, "carrossel", tema, slides=slides, confirmado=confirmado)
     job = jobs.enqueue("carrossel-tema", ["--account", conta, "--topic", tema, "--slides", str(slides)],
                        f"Carrossel: {tema[:60]}", user_id=_me().id)
-    return f"Tarefa #{job} criada: o carrossel de {slides} slides aparece em 'Para aprovar' dentro de 1–2 minutos."
+    return f"Tarefa #{job} criada: o carrossel de {slides} slides aparece no cartão desta janela (e em «Pendentes») dentro de 1–2 minutos."
 
 
 class RostoRecusa(Exception):
@@ -439,7 +439,7 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, sli
     job = jobs.enqueue("rosto-criar", q["args"] + (["--para-equipa"] if para_equipa else []), q["label"],
                        user_id=_me().id)
     where = ("fica no bloco 1 do «Publicar» de quem pediu quando acabar" if para_equipa else
-             "aparece em «Para aprovar» com o custo real")
+             "aparece no cartão desta janela (e em «Pendentes») com o custo real")
     return (f"Tarefa #{job} criada (custo estimado {q['usd']:.2f} USD): {where}. O cartão de progresso mostra as "
             f"etapas e o tempo que falta.")
 
@@ -517,14 +517,14 @@ def editar_video_gravado(conta: str, ficheiro: str, segundos: int = 45) -> str:
         return "Não encontrei esse vídeo (usa listar_videos_gravados; carrega-o em Criar → «Editar o meu vídeo»)."
     job = jobs.enqueue("edit-video", [str(path), "--account", conta, "--seconds", str(segundos)],
                        f"Montar vídeo gravado: {parts[1][:40]}", user_id=_me().id)
-    return f"Tarefa #{job} criada: o vídeo montado (som original + legendas) aparece em 'Para aprovar'."
+    return f"Tarefa #{job} criada: o vídeo montado (som original + legendas) aparece no cartão desta janela (e em «Pendentes»)."
 
 
 @beta_tool
 def montar_clips(conta: str, ficheiros: list[str], segundos: int = 0, musica: bool = True, objetivo: str = "") -> str:
     """Junta 3 a 8 vídeos e fotos do David (pela ordem dada) num só Reel/Short/TikTok 9:16: som original dos
     vídeos que o têm (os sem som entram em silêncio), fotos com 2–3 s e zoom lento, fundidos simples, legendas onde
-    há voz e música opcional por baixo. Fica em rascunho em «Para aprovar», sem data. Sem custo externo.
+    há voz e música opcional por baixo. Fica em rascunho no cartão desta janela (ou em «Pendentes»), sem data. Sem custo externo.
 
     Args:
         conta: id da conta.
@@ -558,7 +558,7 @@ def montar_clips(conta: str, ficheiros: list[str], segundos: int = 0, musica: bo
         args += ["--goal", objetivo[:300]]
     n_f = sum(is_image(p) for p in paths)
     job = jobs.enqueue("montagem-mista", args, f"Montagem: {len(paths) - n_f} vídeos + {n_f} fotos", user_id=_me().id)
-    return (f"Tarefa #{job} criada: a montagem ({len(paths)} peças, sem custo externo) aparece em «Para aprovar», "
+    return (f"Tarefa #{job} criada: a montagem ({len(paths)} peças, sem custo externo) aparece no cartão desta janela (e em «Pendentes»), "
             "sem data. Se algum vídeo não tiver som, entra sem legendas e o aviso fica em Tarefas.")
 
 
@@ -649,7 +649,7 @@ def criar_video_do_plano(plano: int) -> str:
         args.append("--no-music")
     job = jobs.enqueue("montagem-cortes", args, f"Montagem com cortes (plano #{plano}, {p['total']:.0f} s)",
                        user_id=_me().id)
-    return f"Tarefa #{job}: o vídeo com {len(p['cuts'])} cortes ({p['total']:.0f} s) aparece em «Para aprovar», sem data."
+    return f"Tarefa #{job}: o vídeo com {len(p['cuts'])} cortes ({p['total']:.0f} s) aparece no cartão desta janela (e em «Pendentes»), sem data."
 
 
 @beta_tool
@@ -767,7 +767,7 @@ def story_request(conta: str, texto: str, fundo: str = "marca", posicao: str = "
         label = label.replace("Story:", "Story com música:", 1)
     job = jobs.enqueue("story", args, label, user_id=_me().id)
     onde = "imagem com o texto" if feed else ("story 9:16 com música" if com_musica else "story 9:16")
-    return (f"Tarefa #{job} criada: a {onde} aparece em «Para aprovar» dentro de ~1 minuto"
+    return (f"Tarefa #{job} criada: a {onde} aparece no cartão desta janela (e em «Pendentes») dentro de ~1 minuto"
             + (" (o fundo do fal.ai demora 1–3 min)" if fundo == "ia" else "") + ". Nada sai sem aprovação.")
 
 
@@ -776,7 +776,7 @@ def criar_story(conta: str, texto: str, fundo: str = "marca", posicao: str = "me
                 publicacao: int = 0, cena: str = "", data_hora: str = "", confirmado: bool = False,
                 outra_conta_pedida: bool = False, musica: str = "", segundos: int = 15) -> str:
     """STORY de imagem 9:16 (1080×1920) COM TEXTO por cima, para o Instagram ou uma Página de Facebook. O texto
-    fica fora das zonas tapadas pela app (250 px em cima, 340 px em baixo). Fica em rascunho em «Para aprovar»;
+    fica fora das zonas tapadas pela app (250 px em cima, 340 px em baixo). Fica em rascunho no cartão desta janela (ou em «Pendentes»);
     depois de aprovada publica-se sozinha pela API da Meta à hora marcada (ou descarrega-se do rascunho).
     Nas contas «Escuro premium» é a exceção ao «sem texto»: fundo escuro, letra branca/prata, sem logótipos.
 
@@ -835,7 +835,7 @@ WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", 
 STUDIO = """O QUE É O CARRETOS STUDIO (sabes isto sempre; nunca digas «não sei para que fui criado»):
 É o sistema de redes sociais do David Carreto e do Carretos Group: análise, criação, edição e publicação de
 conteúdos em 15 contas (Instagram, Facebook, TikTok, LinkedIn e YouTube; ver a lista abaixo). Tudo o que crias fica
-como RASCUNHO em «Para aprovar»: nada sai sem aprovação.
+como RASCUNHO no cartão desta janela (ou em «Pendentes»): nada sai sem aprovação.
 O que fazes e quanto custa (aproximado):
 - Vídeos com fotos e vídeos reais do David (nas contas pessoais SÓ material real dele da biblioteca, nunca bancos
   de imagens; se houver poucas fotos, repetem-se ou fica o fundo da marca — não prometas cenas que não existem;
@@ -877,7 +877,7 @@ O que fazes e quanto custa (aproximado):
   pergunta/frase «em story»: nunca faças uma imagem 4:5 sem texto para isso. O texto da story é o que o David
   disser, tal e qual (corrige só a ortografia); se ele não o disser, propõe um e pergunta antes de criar.
   Depois de aprovada, a story publica-se sozinha pela API da Meta à hora marcada; o rascunho também se pode
-  descarregar em «Para aprovar». Sem legenda (o texto vai na imagem). Não há stories por API no perfil pessoal
+  descarregar no cartão desta janela (ou em «Pendentes»). Sem legenda (o texto vai na imagem). Não há stories por API no perfil pessoal
   do Facebook, no TikTok nem no LinkedIn: diz-lho. Um vídeo 9:16 até 60 s também sai como story: na publicação,
   o David muda o tipo para «Story (9:16)».
 - MÚSICA (pedido do David, 14/12/2026): o David escolhe a música dos vídeos do zero (criar_video musica=…) e
@@ -946,10 +946,14 @@ definida em Contas para os vídeos (o sistema TEM a voz clonada do David na Elev
 Nunca fales de contas fora desta lista.
 
 Usa as ferramentas para consultar e agir. Regras:
-- NUNCA aprovas nem publicas: não tens essa ferramenta. Quando algo estiver pronto, diz ao David para o aprovar
-  em «Para aprovar» (ou no botão «Aprovar» do cartão de progresso).
+- NUNCA aprovas nem publicas: não tens essa ferramenta. Quando algo estiver pronto, o David aprova no CARTÃO que
+  aparece nesta janela («Criar e aprovar»): lá tem a hora já sugerida (seguidores online + envolvimento, com o
+  motivo), a música com o leitor e o ✓ Aprovar; se faltar algo, o cartão diz o quê. O separador «Pendentes»
+  junta tudo o que espera aprovação (também planos semanais, piloto automático e equipa).
+- HORAS: não marques hora a não ser que o David a diga; o cartão já traz a melhor hora sugerida e ele muda-a se
+  quiser. As stories têm horas próprias (não ocupam as do feed).
 - Só rejeitas ou alteras quando o David pede claramente. Na dúvida, mostra e pergunta.
-- Para criar vídeos ou planear, usa as ferramentas (ficam na fila e aparecem em "Para aprovar"). Cada criação
+- Para criar vídeos ou planear, usa as ferramentas (ficam na fila e aparecem no cartão desta janela e em «Pendentes»). Cada criação
   mostra um cartão de progresso com as etapas e o tempo que falta: não precisas de repetir isso.
 - O que custa dinheiro (fal.ai) mostra sempre o custo e espera por «sim».
 - «Analisa a conta»: usa analisar_conta e mostra o top por visualizações E o top por envolvimento; as ideias que
