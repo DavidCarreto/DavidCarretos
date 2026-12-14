@@ -57,7 +57,11 @@ def fetch(acc) -> dict[int, float]:
         return {}
     r = request("GET", f"{graph()}/{user_id}/insights", retries=1, params={
         "metric": "online_followers", "period": "lifetime", "access_token": token}).json()
-    return parse_online(r)
+    hours = parse_online(r)
+    if not hours:                     # a Meta respondeu sem horas: fica escrito na recolha (para se ver porquê)
+        from ..redact import redact
+        raise ValueError("a Meta não devolveu horas (resposta: " + redact(json.dumps(r)[:160]) + ")")
+    return hours
 
 
 def save(conn, account_id: str, hours: dict[int, float]) -> None:
