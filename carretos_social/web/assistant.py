@@ -178,7 +178,37 @@ def rejeitar(id: int) -> str:
 
 
 @beta_tool
-def criar_video(conta: str, tema: str, segundos: int = 35, data_hora: str = "") -> str:
+def listar_musicas(categoria: str = "", n: int = 6) -> str:
+    """Lista músicas da biblioteca do Studio (🎵 Música) para o David escolher: id, título, categoria, BPM,
+    duração e o link para ouvir. Usa-a quando ele quer escolher a música de um vídeo ou de uma story.
+
+    Args:
+        categoria: impacto (batida forte, 120–150 BPM) | calma (piano, ambiente) | outras | vazio = todas.
+        n: quantas mostrar (padrão 6).
+    """
+    from ..media import music_library as ml
+    cat = (categoria or "").strip().lower()
+    if cat and cat not in ml.CATEGORIES:
+        return f"Categoria desconhecida. Opções: {', '.join(ml.CATEGORIES)}."
+    opts = ml.options(cat, max(1, min(20, int(n or 6))))
+    if not opts:
+        return "Ainda não há músicas nessa categoria (🎵 Música → carregar faixas livres de direitos)."
+    return json.dumps(opts, ensure_ascii=False)
+
+
+def _music_ok(musica: str) -> str | None:
+    """Confirma que a escolha de música existe (faixa, categoria, auto ou nenhuma); None = ok."""
+    if not musica:
+        return None
+    from ..media import music_library as ml
+    low = musica.strip().lower()
+    if low in ("auto",) or low in ml.NONE_WORDS or low in ml.CATEGORIES or ml.get_track(musica.strip()):
+        return None
+    return f"Não encontrei a música «{musica}». Usa listar_musicas para ver as opções (id da faixa ou categoria)."
+
+
+@beta_tool
+def criar_video(conta: str, tema: str, segundos: int = 35, data_hora: str = "", musica: str = "") -> str:
     """Põe na fila a criação de um vídeo do zero (guião IA + fotos/vídeos do David + texto + música).
 
     Args:
@@ -186,7 +216,11 @@ def criar_video(conta: str, tema: str, segundos: int = 35, data_hora: str = "") 
         tema: tema ou mensagem do vídeo, em português.
         segundos: duração aproximada.
         data_hora: opcional, AAAA-MM-DDTHH:MM para agendar já.
+        musica: opcional: id de uma faixa (de listar_musicas), uma categoria (impacto | calma | outras),
+            "nenhuma" (sem música) ou vazio (automática).
     """
+    if (err := _music_ok(musica)):
+        return err
     if conta not in accounts():
         return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
     if (err := _deny(conta, "criar")):
@@ -199,6 +233,8 @@ def criar_video(conta: str, tema: str, segundos: int = 35, data_hora: str = "") 
     args = ["--account", conta, "--topic", tema, "--seconds", str(segundos)]
     if data_hora:
         args += ["--schedule", data_hora]
+    if musica:
+        args += ["--music", musica.strip()]
     job = jobs.enqueue("create-video", args, f"Vídeo: {tema[:60]}", user_id=_me().id)
     return f"Tarefa #{job} criada: o vídeo aparece em 'Para aprovar' daqui a alguns minutos."
 
@@ -651,7 +687,8 @@ STORY_PLATFORMS = ("instagram", "facebook_page")
 
 def story_request(conta: str, texto: str, fundo: str = "marca", posicao: str = "meio", foto: str = "",
                   publicacao: int = 0, cena: str = "", data_hora: str = "", confirmado: bool = False,
-                  feed: bool = False, outra_conta_pedida: bool = False) -> str:
+                  feed: bool = False, outra_conta_pedida: bool = False, musica: str = "",
+                  segundos: int = 15) -> str:
     """Lógica de criar_story e de por_texto_em_imagem (põe a tarefa «story» na fila)."""
     from ..media import story
     if conta not in accounts():
@@ -721,8 +758,15 @@ def story_request(conta: str, texto: str, fundo: str = "marca", posicao: str = "
         return "fundo tem de ser: marca, foto, publicacao ou ia."
     if data_hora:
         args += ["--schedule", data_hora]
+    from ..media import music_library as ml
+    com_musica = bool(musica) and not feed and musica.strip().lower() not in ml.NONE_WORDS
+    if com_musica:
+        if (err := _music_ok(musica)):
+            return err
+        args += ["--music", musica.strip(), "--seconds", str(max(5, min(60, int(segundos or 15))))]
+        label = label.replace("Story:", "Story com música:", 1)
     job = jobs.enqueue("story", args, label, user_id=_me().id)
-    onde = "imagem com o texto" if feed else "story 9:16"
+    onde = "imagem com o texto" if feed else ("story 9:16 com música" if com_musica else "story 9:16")
     return (f"Tarefa #{job} criada: a {onde} aparece em «Para aprovar» dentro de ~1 minuto"
             + (" (o fundo do fal.ai demora 1–3 min)" if fundo == "ia" else "") + ". Nada sai sem aprovação.")
 
@@ -730,7 +774,7 @@ def story_request(conta: str, texto: str, fundo: str = "marca", posicao: str = "
 @beta_tool
 def criar_story(conta: str, texto: str, fundo: str = "marca", posicao: str = "meio", foto: str = "",
                 publicacao: int = 0, cena: str = "", data_hora: str = "", confirmado: bool = False,
-                outra_conta_pedida: bool = False) -> str:
+                outra_conta_pedida: bool = False, musica: str = "", segundos: int = 15) -> str:
     """STORY de imagem 9:16 (1080×1920) COM TEXTO por cima, para o Instagram ou uma Página de Facebook. O texto
     fica fora das zonas tapadas pela app (250 px em cima, 340 px em baixo). Fica em rascunho em «Para aprovar»;
     depois de aprovada publica-se sozinha pela API da Meta à hora marcada (ou descarrega-se do rascunho).
@@ -748,14 +792,17 @@ def criar_story(conta: str, texto: str, fundo: str = "marca", posicao: str = "me
         data_hora: opcional, AAAA-MM-DDTHH:MM (só quem aprova); vazio = rascunho sem data.
         confirmado: com fundo=ia, true só depois de o David aceitar o custo mostrado.
         outra_conta_pedida: rosto numa conta que não é pessoal, só se o David pediu explicitamente.
+        musica: opcional: story COM MÚSICA (vídeo 9:16 com a imagem parada): id de uma faixa (listar_musicas),
+            uma categoria (impacto | calma | outras) ou "auto"; vazio = story de imagem, sem som.
+        segundos: duração da story com música (5–60 s; padrão 15).
     """
     return story_request(conta, texto, fundo, posicao, foto, publicacao, cena, data_hora, confirmado,
-                         outra_conta_pedida=outra_conta_pedida)
+                         outra_conta_pedida=outra_conta_pedida, musica=musica, segundos=segundos)
 
 
 @beta_tool
 def por_texto_em_imagem(publicacao: int, texto: str, posicao: str = "baixo", como: str = "story",
-                        conta: str = "") -> str:
+                        conta: str = "", musica: str = "", segundos: int = 15) -> str:
     """Põe TEXTO por cima da imagem de uma publicação que já existe (ex.: #127) e cria um RASCUNHO NOVO (a
     publicação original não muda). como=story: story 9:16 (a imagem inteira ao centro, sem cortes). como=feed:
     imagem do feed no mesmo tamanho (não nas contas «Escuro premium», onde só a story leva texto). Sem custo.
@@ -766,20 +813,22 @@ def por_texto_em_imagem(publicacao: int, texto: str, posicao: str = "baixo", com
         posicao: cima | meio | baixo.
         como: story | feed.
         conta: opcional; por omissão a conta da publicação.
+        musica: só na story: id de uma faixa (listar_musicas), categoria ou "auto"; vazio = sem som.
+        segundos: duração da story com música (5–60 s).
     """
     with connect() as conn:
         row = get_post(conn, int(publicacao))
     if not row:
         return f"A publicação #{publicacao} não existe."
     return story_request(conta or row["account_id"], texto, "publicacao", posicao, publicacao=int(publicacao),
-                         feed=(como or "").strip().lower() == "feed")
+                         feed=(como or "").strip().lower() == "feed", musica=musica, segundos=segundos)
 
 
 # `aprovar` fica de fora: o agente nunca aprova nem publica sozinho (aprovar é um clique do David)
 TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, rejeitar, criar_video,
          planear_semana, relatorio, estado_tarefas, analisar_conta, criar_carrossel, criar_com_rosto,
          listar_videos_gravados, editar_video_gravado, montar_clips, planear_cortes, ver_plano_cortes,
-         criar_video_do_plano, trocar_musica_plano, criar_story, por_texto_em_imagem]
+         criar_video_do_plano, trocar_musica_plano, criar_story, por_texto_em_imagem, listar_musicas]
 
 WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -831,6 +880,16 @@ O que fazes e quanto custa (aproximado):
   descarregar em «Para aprovar». Sem legenda (o texto vai na imagem). Não há stories por API no perfil pessoal
   do Facebook, no TikTok nem no LinkedIn: diz-lho. Um vídeo 9:16 até 60 s também sai como story: na publicação,
   o David muda o tipo para «Story (9:16)».
+- MÚSICA (pedido do David, 14/12/2026): o David escolhe a música dos vídeos do zero (criar_video musica=…) e
+  das stories (criar_story musica=…). Quando ele quiser escolher, usa listar_musicas e mostra 3–5 opções com
+  título, categoria, BPM e o link «ouvir» (o link é relativo ao Studio, ex.: /musica/ouvir/<id>); depois usa o id
+  que ele escolher. Também aceita uma categoria (impacto, calma, outras) ou «nenhuma». Story com música = vídeo
+  9:16 com a imagem parada (15 s por omissão, 5–60 s), a música começa perto do momento forte; publica-se pela
+  API como as outras stories. A música da biblioteca do INSTAGRAM não se põe por API: só na app, à mão.
+  ANTES de criar um vídeo do zero ou uma story, se o David não disse nada sobre música, pergunta numa só
+  mensagem (junto com as outras perguntas, se houver): «Com música? Opções: …(3 de listar_musicas, com ▶ ouvir)…
+  ou sem música?». Se ele disser «sem música», cria sem (musica="nenhuma" no vídeo; story sem musica) e diz-lhe
+  que no «Aprovar» o Studio volta a perguntar e que pode escolher a música aí, no «🎵» ao lado do Aprovar.
 - MEDIDAS DO INSTAGRAM (indicação do David, 14/12/2026): reels e stories 1080×1920 (9:16); stories com 250 px
   livres em cima e 340 px em baixo; capa do reel com o título e o logótipo dentro de 1012×1350 ao centro (o que a
   grelha do perfil mostra); feed 1080×1350 (4:5), texto a ≥35 px das margens laterais. O 3:4 (1080×1440) a app

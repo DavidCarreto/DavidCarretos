@@ -259,3 +259,108 @@ def test_para_aprovar_mostra_story_e_descarregar(tmp_path, monkeypatch):
     page = c.get("/aprovar").text
     assert "Story 9:16" in page and f'href="/media/{mid}" download' in page
     assert "Descarregar a story" in c.get(f"/post/{pid}").text
+
+
+# ------------------------------------------------------------------ música (14/12/2026)
+def _faixa(tmp_path, monkeypatch):
+    """Biblioteca com uma faixa curta (tom de 20 s) para não gerar as faixas «Impacto»."""
+    import subprocess
+    from carretos_social.media import music_library as ml
+    f = tmp_path / "faixa.m4a"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=20",
+                    "-c:a", "aac", str(f)], check=True)
+    t = {"id": "faixa1", "file": str(f), "title": "Faixa de teste", "category": "impacto", "analysed": True,
+         "beats": [0.5, 1.0], "bpm": 120.0, "duration": 20.0, "drop": 6.0, "energy_start": 0.5}
+    monkeypatch.setattr(ml, "all_tracks", lambda: [t])
+    monkeypatch.setattr(ml, "ensure_impact", lambda *a, **k: [t])
+    return t
+
+
+def test_story_com_musica_e_video_9x16(tmp_path, monkeypatch):
+    from carretos_social import cli
+    from carretos_social.db import connect, media_paths
+    from carretos_social.media.video_editor import probe
+    _faixa(tmp_path, monkeypatch)
+    args = cli.build_parser().parse_args(["story", "--account", "ig_davidcarreto", "--text", TEXTO,
+                                          "--music", "faixa1", "--seconds", "10"])
+    args.fn(args)
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM posts ORDER BY id DESC LIMIT 1").fetchone()
+        path = media_paths(conn, json.loads(row["media_ids"]))[0]
+    info = probe(path)
+    assert path.endswith(".mp4") and (info.width, info.height) == (1080, 1920) and info.has_audio
+    assert 9.5 <= info.duration <= 10.5 and row["cover_id"]
+    assert json.loads(row["script"])["story"]["musica"]["id"] == "faixa1"
+
+
+def test_sem_musica_pergunta_ao_aprovar_e_junta_musica(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from carretos_social import cli
+    from carretos_social.db import connect, get_post, media_paths
+    from carretos_social.post_music import without_music
+    _faixa(tmp_path, monkeypatch)
+    monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
+    monkeypatch.setenv("SETUP_CODE", "codigo-teste")
+    monkeypatch.setenv("DICTATION_PRELOAD", "0")
+    import carretos_social.web.app as app_mod
+    monkeypatch.setattr(app_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(app_mod, "ROOT", tmp_path)
+    monkeypatch.setattr(app_mod.jobs, "start_worker", lambda: None)
+    queued = []
+    monkeypatch.setattr(app_mod.jobs, "enqueue", lambda kind, args, *a, **k: queued.append((kind, args)) or 1)
+    args = cli.build_parser().parse_args(["story", "--account", "ig_davidcarreto", "--text", "Pergunta?",
+                                          "--schedule", "2026-12-20T20:00"])
+    args.fn(args)
+    with connect() as conn:
+        pid = conn.execute("SELECT id FROM posts ORDER BY id DESC LIMIT 1").fetchone()["id"]
+        assert without_music(conn, get_post(conn, pid))
+    c = TestClient(app_mod.app)
+    c.post("/configurar", data={"codigo": "codigo-teste", "admin_password": "segredo123", "admin_email": "d@e.pt"})
+    c.post("/login", data={"username": "david", "password": "segredo123"})
+    page = c.get("/aprovar").text
+    assert 'name="musica"' in page and "Faixa de teste" in page and "Vai sem música. Aprovar assim?" in page
+    r = c.post(f"/post/{pid}", data={"action": "aprovar", "musica": "faixa1", "musica_segundos": "10"},
+               follow_redirects=False)
+    assert r.status_code == 303 and queued[-1][0] == "musica-post" and "--approve" in queued[-1][1]
+    with connect() as conn:
+        assert get_post(conn, pid)["status"] == "draft"          # só aprova depois de juntar a música
+    a2 = cli.build_parser().parse_args([queued[-1][0], *queued[-1][1]])
+    a2.fn(a2)
+    with connect() as conn:
+        row = get_post(conn, pid)
+        assert row["status"] == "approved", row["error"]
+        assert media_paths(conn, json.loads(row["media_ids"]))[0].endswith(".mp4")
+        assert not without_music(conn, row)
+
+
+def test_criar_video_com_musica_escolhida_no_formulario(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    _faixa(tmp_path, monkeypatch)
+    monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
+    monkeypatch.setenv("SETUP_CODE", "codigo-teste")
+    monkeypatch.setenv("DICTATION_PRELOAD", "0")
+    import carretos_social.web.app as app_mod
+    monkeypatch.setattr(app_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(app_mod, "ROOT", tmp_path)
+    monkeypatch.setattr(app_mod.jobs, "start_worker", lambda: None)
+    queued = []
+    monkeypatch.setattr(app_mod.jobs, "enqueue", lambda kind, args, *a, **k: queued.append((kind, args)) or 1)
+    c = TestClient(app_mod.app)
+    c.post("/configurar", data={"codigo": "codigo-teste", "admin_password": "segredo123", "admin_email": "d@e.pt"})
+    c.post("/login", data={"username": "david", "password": "segredo123"})
+    assert "Faixa de teste" in c.get("/criar").text
+    c.post("/criar", data={"tipo": "zero", "contas": ["ig_carretosgroup"], "tema": "Disciplina na oficina",
+                           "segundos": "30", "musica": "faixa1"}, follow_redirects=False)
+    assert queued and "--music" in queued[-1][1] and "faixa1" in queued[-1][1]
+
+
+def test_agente_lista_musicas_e_valida_a_escolha(monkeypatch, tmp_path):
+    _faixa(tmp_path, monkeypatch)
+    from carretos_social.web import assistant as a
+    opts = json.loads(a.listar_musicas.call({"categoria": "impacto"}) if hasattr(a.listar_musicas, "call")
+                      else a.listar_musicas("impacto"))
+    assert opts[0]["id"] == "faixa1" and opts[0]["ouvir"] == "/musica/ouvir/faixa1"
+    assert a._music_ok("faixa1") is None and a._music_ok("impacto") is None and a._music_ok("nenhuma") is None
+    assert "Não encontrei" in a._music_ok("nao-existe")

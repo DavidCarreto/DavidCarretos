@@ -19,7 +19,7 @@ window.Progresso = (function () {
     else if (c.pre && c.pre.tipo === "imagem") pre = `<div class="pg-pre"><img src="${esc(c.pre.url)}" alt="pré-visualização"></div>`;
     let btns = "";
     if (c.abrir) btns += `<a class="btn primary" href="${esc(c.abrir)}">Abrir</a>`;
-    if (c.aprovar) btns += `<form method="post" action="/post/${c.post_id}" data-confirm="Aprovar esta publicação?"><input type="hidden" name="action" value="aprovar"><button class="btn">Aprovar</button></form>`;
+    if (c.aprovar) btns += `<form method="post" action="/post/${c.post_id}" data-confirm="${c.sem_musica ? "Vai sem música. Aprovar assim? (Para pôr música: «Para aprovar» → «🎵» ao lado do Aprovar.)" : "Aprovar esta publicação?"}"><input type="hidden" name="action" value="aprovar"><button class="btn">Aprovar</button></form>`;
     if (c.outra) btns += `<form method="post" action="${esc(c.outra)}"${c.outra_aviso ? ` data-confirm="${esc(c.outra_aviso)}"` : ""}><button class="btn">Outra versão</button></form>`;
     const fail = bad ? `<div class="pg-bad">✕ Falhou em «${esc(c.falhou_em)}»: ${esc(c.porque)}</div>` : "";
     return `<div class="pg-card" data-id="${c.id}"><div class="pg-top"><b>${esc(c.label)}</b>${run ? "" : `<button class="pg-x" title="Fechar" aria-label="Fechar">✕</button>`}</div>

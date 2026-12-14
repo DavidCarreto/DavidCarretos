@@ -492,6 +492,8 @@ def _post_view(conn, r) -> dict:
     ids = json.loads(p.get("media_ids") or "[]")
     p["media"] = [{"id": i, "video": path.lower().endswith((".mp4", ".mov"))}
                   for i, path in zip(ids, media_paths(conn, ids))]
+    from ..post_music import without_music
+    p["sem_musica"] = without_music(conn, r)          # story de imagem / vídeo «sem música»: pergunta ao aprovar
     # origem das imagens/vídeos de stock (a Pixabay pede que se mostre a origem)
     sources: list[dict] = []
     if ids:
@@ -660,7 +662,20 @@ def approve_page(request: Request):
         rows = [_post_view(conn, r) for r in conn.execute(
             f"SELECT * FROM posts WHERE status='draft' AND {where} ORDER BY scheduled_at IS NULL, scheduled_at", params)]
     return _render(request, "approve.html", {"posts": rows, "post_groups": _group_posts(rows), "page": "approve",
-                                             "can_delete": _can_delete(me)})
+                                             "can_delete": _can_delete(me), "music_opts": _music_opts(rows),
+                                             "n_sem_musica": sum(1 for r in rows if r["sem_musica"]),
+                                             "msg": request.query_params.get("msg", "")})
+
+
+def _music_opts(rows: list[dict]) -> list[dict]:
+    """Faixas para a escolha «🎵 Música» dos cartões sem música (só se houver algum: ler a biblioteca custa)."""
+    if not any(r.get("sem_musica") for r in rows):
+        return []
+    from ..media import music_library as ml
+    try:
+        return ml.options("", 0)
+    except Exception:  # noqa: BLE001
+        return []
 
 
 @app.post("/aprovar/todas")
@@ -997,7 +1012,7 @@ def post_page(request: Request, pid: int):
                                           "can_delete": _can_delete(me) and p["status"] in _apagaveis(),
                                           "suggested": suggested, "fix_hint": _fix_hint(p.get("error") or ""),
                                           "approve_error": request.query_params.get("erro") == "aprovar",
-                                          "estilo": estilo})
+                                          "estilo": estilo, "music_opts": _music_opts([p])})
 
 
 def _style_media(conn, p: dict) -> list[str]:
@@ -1191,7 +1206,8 @@ def _history_view(conn, pid: int, p: dict) -> list[dict]:
 @app.post("/post/{pid}")
 def post_action(request: Request, pid: int, action: str = Form(...), caption: str = Form(""),
                 quando: str = Form(""), tipo: str = Form(""), hist: int = Form(0), idx: int = Form(-1),
-                dir: int = Form(0), img: str = Form(""), sem_data: str = Form("")):
+                dir: int = Form(0), img: str = Form(""), sem_data: str = Form(""), musica: str = Form(""),
+                musica_segundos: int = Form(15)):
     from ..media.formats import format_for, kind_of, kinds_for
     from ..scheduler import all_problems, parse_dt
     me = request.state.user
@@ -1268,6 +1284,20 @@ def post_action(request: Request, pid: int, action: str = Form(...), caption: st
             return _forbidden("Esta publicação já saiu: não se aprova nem rejeita outra vez.")
         if action in ("aprovar", "rejeitar") and row["status"] == "withdrawn":
             return _forbidden("Esta publicação foi retirada de «Publicar à mão»: não se aprova nem rejeita outra vez.")
+        from ..media import music_library as _ml
+        if action == "aprovar" and musica.strip() and musica.strip().lower() not in _ml.NONE_WORDS:
+            from ..post_music import without_music
+            if without_music(conn, get_post(conn, pid)):     # «🎵 Música» escolhida: junta e aprova no fim
+                problems = all_problems(conn, get_post(conn, pid))
+                if problems:                                  # o que falta (ex.: data) corrige-se antes
+                    update_post(conn, pid, error="; ".join(problems))
+                    return RedirectResponse(f"/post/{pid}?erro=aprovar", 303)
+                jobs.enqueue("musica-post", ["--post", str(pid), "--music", musica.strip(), "--seconds",
+                                             str(max(5, min(60, musica_segundos or 15))), "--approve"],
+                             f"Música e aprovar #{pid}", user_id=me.id, conn=conn)
+                from urllib.parse import quote as _q
+                return RedirectResponse("/aprovar?msg=" + _q(f"🎵 A juntar a música à #{pid}: fica aprovada quando "
+                                                             "estiver pronta (cerca de 1 minuto)."), 303)
         if action == "aprovar":
             problems = all_problems(conn, get_post(conn, pid))
             if problems:   # fica (ou vai) para a página da publicação, com o erro em cima
@@ -2995,6 +3025,14 @@ def looks_like_agent_request(text: str) -> bool:
     return bool(t) and bool(_PEDIDO_CUE.search(t)) and bool(_PEDIDO_OBJ.search(t))
 
 
+def _create_music_opts() -> list[dict]:
+    from ..media import music_library as ml
+    try:
+        return ml.options("", 0)
+    except Exception:  # noqa: BLE001 — sem biblioteca, a escolha fica só com «automática», categorias e «sem»
+        return []
+
+
 @app.get("/criar", response_class=HTMLResponse)
 def create_page(request: Request, erro: str = "", form: dict | None = None, custo: dict | None = None,
                 msg: str = "", pedido_agente: bool = False):
@@ -3013,7 +3051,7 @@ def create_page(request: Request, erro: str = "", form: dict | None = None, cust
     return _render(request, "create.html", {"page": "create", "contas": contas, "erro": erro, "msg": msg,
                                             "carregados": fotos,
                                             "form": form, "custo": custo, "msgs": history(me),
-                                            "pedido_agente": pedido_agente,
+                                            "pedido_agente": pedido_agente, "music_opts": _create_music_opts(),
                                             "rosto_pessoais": sorted(rosto.PERSONAL), "rosto_ok": me.is_admin,
                                             "contas_grupos": [(g, cs) for g, cs in contas_grupos if cs]})
 
@@ -3042,11 +3080,12 @@ def create_best_times(request: Request, contas: str = "", dia: str = ""):
 
 
 def _inner_args(tipo: str, conta: str, tema: str, segundos: int, texto: str, paths: list[str],
-                som: str = "musica") -> tuple[str, list[str], str]:
+                som: str = "musica", musica: str = "") -> tuple[str, list[str], str]:
     """(comando, argumentos, nome da tarefa) para criar numa conta."""
     from ..media.montage_mixed import is_image
     if tipo == "zero":
-        return "create-video", ["--account", conta, "--topic", tema, "--seconds", str(segundos)], f"Vídeo do zero: {tema[:50]}"
+        return ("create-video", ["--account", conta, "--topic", tema, "--seconds", str(segundos),
+                                 *(["--music", musica] if musica else [])], f"Vídeo do zero: {tema[:50]}")
     if tipo == "editar" and len(paths) == 1:
         return ("edit-video", [paths[0], "--account", conta, "--seconds", str(segundos), "--fill", "crop",
                                *(["--goal", tema] if tema else [])], f"Editar vídeo: {Path(paths[0]).name}")
@@ -3078,7 +3117,8 @@ async def create(request: Request):
         segundos = 35
     contas = [str(c) for c in form.getlist("contas")] or ([str(form.get("conta"))] if form.get("conta") else [])
     contas = [c for c in dict.fromkeys(contas) if c in accounts()]
-    keep = {"tipo": tipo, "contas": contas, "tema": texto or tema, "segundos": segundos, "som": str(form.get("som") or "musica")}
+    keep = {"tipo": tipo, "contas": contas, "tema": texto or tema, "segundos": segundos, "som": str(form.get("som") or "musica"),
+            "musica": str(form.get("musica") or "")}
     if not contas:
         return create_page(request, "Escolha pelo menos uma conta.", keep)
     bad = [accounts()[c].name for c in contas if not me.can_create(c)]
@@ -3140,7 +3180,8 @@ async def create(request: Request):
             return create_page(request, f"Um carrossel de frases leva 2 a 10 frases, uma por linha (escreveu {n}).", keep)
     for grupo in multi.groups_of(contas):                    # cada marca à parte (nunca mistura factos)
         kind, args, label = _inner_args(tipo, grupo[0], tema, segundos, texto, paths,
-                                        "voz" if str(form.get("som")) == "voz" else "musica")
+                                        "voz" if str(form.get("som")) == "voz" else "musica",
+                                        str(form.get("musica") or "").strip())
         if kind == "plano-cortes":                           # o plano vê-se antes; as contas e horas seguem com ele
             jobs.enqueue(kind, [*args, "--accounts", ",".join(grupo), "--when",
                                 _json.dumps({c: when[c] for c in grupo})], label, user_id=me.id)

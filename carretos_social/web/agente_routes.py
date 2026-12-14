@@ -91,6 +91,11 @@ def card(conn, job: dict, me, now: datetime | None = None) -> dict:
             out["abrir"] = f"/post/{post_id}"
         out["aprovar"] = bool(post_id and not lote and acc in accounts() and me.can_approve(acc))
         out["post_id"] = post_id
+        if out["aprovar"]:                     # story de imagem / vídeo sem música: o Aprovar pergunta
+            from ..db import get_post
+            from ..post_music import without_music
+            row = get_post(conn, post_id)
+            out["sem_musica"] = bool(row and without_music(conn, row))
     if job["status"] in ("done", "failed"):
         k_in, a_in = progress.inner(job["kind"], args)
         is_rosto = k_in == "rosto-criar" or (k_in == "story" and "--scene" in a_in)   # volta a gastar no fal.ai

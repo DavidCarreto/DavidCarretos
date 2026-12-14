@@ -83,7 +83,7 @@
  {% if p.error and p.status != 'failed' %}<p style="color:var(--danger-text)">⚠ {{ p.error }}</p>{% endif %}
  {% set done = p.status in ('published', 'assist_sent', 'tiktok_draft') %}
  {% if done %}<p class="muted" style="font-size:13px;margin:6px 0">✓ {{ 'Já publicado' if p.status == 'published' else 'Já enviado' }}: mudar o texto aqui não altera {{ 'o post na rede' if p.status == 'published' else 'o que já foi enviado' }}.</p>{% endif %}
- {% if can_create %}<div class="row">{% if can_approve and not done %}<button class="btn gold" name="action" value="aprovar">✓ Guardar e aprovar</button>{% endif %}
+ {% if can_create %}<div class="row">{% if can_approve and not done %}{% if p.sem_musica %}{% include "_musica_sel.html" %}{% endif %}<button class="btn gold" name="action" value="aprovar"{% if p.sem_musica %} data-confirm="Vai sem música. Aprovar assim? (Para pôr música, escolhe-a em «🎵» ao lado.)" data-musica{% endif %}>✓ Guardar e aprovar</button>{% endif %}
  <button class="btn" name="action" value="guardar">Guardar</button>
  {% if p.is_video %}<button class="btn" name="action" value="refazer">↻ Refazer vídeo</button>{% endif %}
  {% if can_approve and not done %}<button class="btn" name="action" value="rejeitar" data-confirm="Rejeitar #{{ p.id }}? Pode ser reposto no Histórico.">Rejeitar</button>{% endif %}</div>
@@ -119,4 +119,4 @@
 {% for h in history %}<div class="hist"><span class="muted">{{ h.at }} · {{ h.who }}</span><br>{% if h.note %}<b>{{ h.note }}</b>{% else %}<b>{{ h.field }}</b>: {{ h.old }} → {{ h.new }}{% endif %}
 {% if h.restorable and can_create %}<form method="post" style="display:inline"><input type="hidden" name="hist" value="{{ h.id }}"><button class="btn" name="action" value="repor" style="padding:4px 10px;font-size:12px;margin-left:6px">↶ Repor esta imagem/vídeo</button></form>{% endif %}</div>{% endfor %}
 </details>{% endif %}
-</div></div><script src="/static/carousel.js?v={{ asset_v }}"></script>{% endblock %}
+</div></div><script src="/static/carousel.js?v={{ asset_v }}"></script><script src="/static/musica_sel.js?v={{ asset_v }}"></script>{% endblock %}

@@ -414,15 +414,63 @@ def cmd_story(a):
             out = story.render(a.text, _out_dir("stories") / f"story_{stamp}.jpg", photo=photo, position=a.position)
     except story.StoryError as exc:
         raise SystemExit(str(exc)) from exc
+    video = None
+    if a.music and not a.feed:                            # story com música: vídeo 9:16 com a imagem parada
+        from .media import music_library as ml
+        try:
+            track_file, track = ml.resolve(a.music, seed=stamp)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        if track_file == "auto":                          # «automática» numa story = uma faixa «Impacto»
+            track_file, track = ml.resolve("impacto", seed=stamp)
+        if track_file:
+            secs = max(story.STORY_SECONDS[0], min(story.STORY_SECONDS[1], a.seconds or 15))
+            start = ml.story_start(track, secs)
+            try:
+                video = story.to_video(out, track_file, Path(out).with_suffix(".mp4"), secs, start)
+            except story.StoryError as exc:
+                raise SystemExit(str(exc)) from exc
+            extra["story"]["musica"] = {"id": (track or {}).get("id"), "titulo": (track or {}).get("title"),
+                                        "inicio": start, "segundos": secs}
+            print(f"Música: {(track or {}).get('title') or Path(track_file).stem} ({secs} s, a partir de {start} s)")
     with connect() as conn:
         mid = add_media(conn, "image", str(out), None, {"account": acc.id, "story": not a.feed,
                                                        "ai_generated": bool(extra.get("ai_generated"))})
+        media, cover = [mid], None
+        if video:
+            media, cover = [add_media(conn, "video", str(video), mid, {"account": acc.id, "story": True})], mid
         pid = add_post(conn, account_id=acc.id, format="image" if a.feed else "story",
                        title=(("Story: " if not a.feed else "") + " ".join(a.text.split()))[:60],
-                       caption=caption, media_ids=[mid], script=json.dumps(extra, ensure_ascii=False),
+                       caption=caption, media_ids=media, cover_id=cover,
+                       script=json.dumps(extra, ensure_ascii=False),
                        scheduled_at=_when(conn, acc.id, a.schedule), status="draft")
-    print(f"Criada publicação #{pid} ({'imagem com texto' if a.feed else 'story 9:16'}, {acc.name})")
-    print(out)
+    kind = "imagem com texto" if a.feed else ("story 9:16 com música" if video else "story 9:16")
+    print(f"Criada publicação #{pid} ({kind}, {acc.name})")
+    print(video or out)
+
+
+def cmd_musica_post(a):
+    """Junta música a uma story de imagem ou a um vídeo «sem música» (escolhida em «Para aprovar») e, com
+    --approve, aprova no fim se a publicação estiver pronta."""
+    import os
+    from .post_music import add_music
+    from .scheduler import all_problems
+    with connect() as conn:
+        try:
+            title = add_music(conn, a.post, a.music, a.seconds)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        print(f"Publicação #{a.post}: música «{title}» junta")
+        if a.approve:
+            problems = all_problems(conn, get_post(conn, a.post))
+            if problems:
+                update_post(conn, a.post, error="; ".join(problems))
+                print(f"Publicação #{a.post} não aprovada: {', '.join(problems)}")
+            else:
+                uid = int(os.environ["CARRETOS_USER_ID"]) if os.environ.get("CARRETOS_USER_ID", "").isdigit() else None
+                update_post(conn, a.post, status="approved", error=None, approved_by=uid,
+                            _note="aprovada com música («Para aprovar»)")
+                print(f"Publicação #{a.post} aprovada")
 
 
 def _maybe_attach(a, paths, cover=False):
@@ -1148,7 +1196,7 @@ def _require_own_media(acc, seconds: int = 35) -> None:
 
 def _create_for(conn, acc, *, topic: str = "", post_id: int | None = None, storyboard_file: str | None = None,
                 seconds: int = 35, narration: bool = True, music: bool = True, schedule: str | None = None,
-                use_ai: bool = True) -> dict:
+                use_ai: bool = True, music_choice: str = "") -> dict:
     from .media import image_gen
     from .media.creator import create_video, storyboard_from_post
     from .progress import stage
@@ -1179,14 +1227,24 @@ def _create_for(conn, acc, *, topic: str = "", post_id: int | None = None, story
     if own_only:
         _require_own_media(acc, seconds)
     speaks = narration and _narrator_ready(acc.narrator)
+    music_value, track = ("auto" if music else None), None
+    if music and music_choice:                     # música escolhida (faixa, categoria ou «nenhuma»)
+        from .media import music_library as ml
+        try:
+            music_value, track = ml.resolve(music_choice)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        print(f"Música escolhida: {track['title'] if track else ml.choice_label(music_choice)}")
     res = create_video(sb, out_dir, size=(w, h), handle=acc.handle,
                        narration=speaks, narrator=acc.narrator,
-                       music="auto" if music else None, own_only=own_only,
+                       music=music_value, own_only=own_only,
                        target_seconds=seconds if (use_ai and not storyboard_file) else None,
                        max_seconds=strategy()["render"].get(acc.platform, {}).get("max_seconds"))
     voice_info = {"locucao": _voice_used(acc.narrator) if speaks else "sem locução",
                   "fundos": {"do_david": res.get("own_scenes", 0), "banco_imagens": len(res.get("stock_sources") or []),
                              "cenas": res.get("scenes", 0), "so_material_do_david": own_only}}
+    if music_choice:
+        voice_info["musica"] = (track or {}).get("title") or ("sem música" if music_value is None else "automática")
     stem = Path(res["video"]).stem
     (out_dir / "storyboards" / f"{stem}.json").write_text(json.dumps(sb, ensure_ascii=False, indent=1),
                                                           encoding="utf-8")
@@ -1222,7 +1280,7 @@ def cmd_create_video(a):
     with connect() as conn:
         res = _create_for(conn, acc, topic=a.topic or "", post_id=a.post, storyboard_file=a.storyboard,
                           seconds=a.seconds, narration=not a.no_voice, music=not a.no_music, schedule=a.schedule,
-                          use_ai=not a.no_ai)
+                          use_ai=not a.no_ai, music_choice=getattr(a, "music", "") or "")
     for s in res["steps"]:
         print(" •", s)
     print(f"Vídeo: {res['video']} ({res['duration']} s)\nCapa:  {res['cover']}\nPublicação #{res['post_id']}")
@@ -1931,7 +1989,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--scene", help="fundo gerado no fal.ai com o rosto do David (pago)")
     s.add_argument("--explicit", action="store_true", help="rosto numa conta que não é pessoal (só a pedido)")
     s.add_argument("--feed", action="store_true", help="texto numa imagem do feed (mesmo tamanho), não story")
+    s.add_argument("--music", default="", help="story com música: auto | impacto | calma | outras | id da faixa")
+    s.add_argument("--seconds", type=int, default=15, help="duração da story com música (5–60 s)")
     s.add_argument("--schedule")
+
+    s = add("musica-post", cmd_musica_post, "junta música a uma story de imagem ou a um vídeo sem música")
+    s.add_argument("--post", type=int, required=True); s.add_argument("--music", default="impacto")
+    s.add_argument("--seconds", type=int, default=15); s.add_argument("--approve", action="store_true")
 
     s = add("attach", cmd_attach, "associa ficheiros a uma publicação")
     s.add_argument("post", type=int); s.add_argument("files", nargs="+"); s.add_argument("--cover")
@@ -2004,6 +2068,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--seconds", type=int, default=35); s.add_argument("--schedule")
     s.add_argument("--no-voice", action="store_true"); s.add_argument("--no-music", action="store_true")
     s.add_argument("--no-ai", action="store_true")
+    s.add_argument("--music", default="", help="auto | nenhuma | impacto | calma | outras | id da faixa (🎵 Música)")
     s = add("carrossel-tema", cmd_carrossel_tema, "carrossel de texto (5–7 slides) sobre um tema, com a identidade da conta")
     s.add_argument("--account", required=True); s.add_argument("--topic", required=True)
     s.add_argument("--slides", type=int, default=6); s.add_argument("--schedule")

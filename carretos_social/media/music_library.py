@@ -580,3 +580,73 @@ def alternatives(current: str, n: int = 3, category: str = "impacto") -> list[di
     cands.sort(key=lambda t: t["id"])
     return cands[:n] if len(cands) <= n else [cands[i] for i in
                                              np.random.default_rng(len(current)).choice(len(cands), n, replace=False)]
+
+
+# ------------------------------------------------------------------ escolha da música (14/12/2026)
+# Valores aceites onde se escolhe a música (formulário «Criar», agente, linha de comandos):
+#   ""/"auto"   automática (como antes)          "nenhuma"   sem música
+#   "impacto" | "calma" | "outras"   uma faixa dessa categoria       <id>   uma faixa concreta da biblioteca
+NONE_WORDS = ("nenhuma", "sem", "sem musica", "sem música", "none", "no")
+
+
+def choice_label(choice: str) -> str:
+    c = (choice or "").strip().lower()
+    if c in ("", "auto"):
+        return "automática"
+    if c in NONE_WORDS:
+        return "sem música"
+    if c in CATEGORIES:
+        return f"uma faixa «{CATEGORIES[c]}»"
+    t = get_track(choice)
+    return f"«{t['title']}»" if t else choice
+
+
+def resolve(choice: str, seed: str | None = None) -> tuple[str | None, dict | None]:
+    """Escolha → (valor para EditOptions.music: "auto", caminho ou None; a faixa escolhida ou None).
+    Levanta ValueError com uma frase clara se a faixa/categoria não existir."""
+    c = (choice or "").strip()
+    low = c.lower()
+    if low in ("", "auto"):
+        return "auto", None
+    if low in NONE_WORDS:
+        return None, None
+    if low in CATEGORIES:
+        t = pick(low, seed=seed)
+        if not t:
+            raise ValueError(f"Ainda não há faixas na categoria «{CATEGORIES[low]}» (🎵 Música → carregar).")
+        return t["file"], t
+    t = get_track(c)
+    if not t or not Path(t["file"]).exists():
+        raise ValueError(f"Não encontrei a faixa «{c}» na biblioteca (vê as opções em 🎵 Música).")
+    return t["file"], t
+
+
+def options(category: str = "", n: int = 6) -> list[dict]:
+    """Faixas para escolher (formulário e agente): id, título, categoria, BPM, duração e o link para ouvir."""
+    if category in ("", "impacto"):
+        try:
+            ensure_impact()
+        except Exception:  # noqa: BLE001 — sem gerar não há faixas «Impacto», mas as outras continuam
+            pass
+    tracks = [t for t in all_tracks() if not category or t.get("category") == category]
+    out = []
+    for t in tracks[: max(1, n)] if n else tracks:
+        out.append({"id": t["id"], "titulo": t.get("title") or t["id"], "categoria": CATEGORIES.get(
+            t.get("category", ""), t.get("category", "")), "bpm": round(t["bpm"]) if t.get("bpm") else None,
+            "segundos": round(t["duration"]) if t.get("duration") else None, "ouvir": f"/musica/ouvir/{t['id']}"})
+    return out
+
+
+def story_start(t: dict | None, seconds: float) -> float:
+    """Onde começa a música numa story curta: um pouco antes do momento forte, sem passar o fim da faixa."""
+    if not t:
+        return 0.0
+    try:
+        t = ensure_analysed(t)
+    except Exception:  # noqa: BLE001
+        return 0.0
+    dur = float(t.get("duration") or 0)
+    start = max(0.0, float(t.get("drop") or t.get("energy_start") or 0) - 2.0)
+    if dur and start + seconds > dur:
+        start = max(0.0, dur - seconds)
+    return round(start, 2)

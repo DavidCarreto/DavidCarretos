@@ -1,0 +1,13 @@
+{# «🎵 Música» ao lado do Aprovar, só nas stories de imagem e nos vídeos «sem música» (14/12/2026).
+   Vazio = vai sem música (o Aprovar pede confirmação); escolher = junta a música e aprova no fim. #}
+<span class="musica-box" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap">
+ <select name="musica" class="musica-sel" style="width:auto;max-width:230px" aria-label="Música">
+  <option value="">🎵 Sem música</option>
+  <option value="impacto">🎵 Impacto (escolha automática)</option>
+  <option value="calma">🎵 Calma (escolha automática)</option>
+  {% for t in music_opts %}<option value="{{ t.id }}" data-ouvir="{{ t.ouvir }}">{{ t.titulo }} · {{ t.categoria }}{% if t.bpm %} · {{ t.bpm }} BPM{% endif %}</option>{% endfor %}
+ </select>
+ <a class="musica-ouvir muted" href="#" target="_blank" rel="noopener" hidden style="font-size:13px">▶ ouvir</a>
+ {% if p.type == 'story' %}<select name="musica_segundos" class="musica-seg" hidden style="width:auto" aria-label="Duração">
+  <option value="10">10 s</option><option value="15" selected>15 s</option><option value="30">30 s</option><option value="60">60 s</option></select>{% endif %}
+</span>

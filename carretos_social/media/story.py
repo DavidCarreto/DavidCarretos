@@ -251,3 +251,29 @@ def _render_same_size(text: str, src, out, position: str) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").resize((w, h), Image.LANCZOS).save(out, quality=95, subsampling=0, optimize=True)
     return out
+
+
+STORY_SECONDS = (5, 60)          # story de vídeo: até 60 s (API da Meta)
+
+
+def to_video(image: str | Path, music: str | Path, out: str | Path, seconds: float = 15.0,
+             start: float = 0.0) -> Path:
+    """Story com música: a imagem 9:16 parada durante `seconds`, com a faixa a começar em `start` (perto do momento
+    forte), entrada e saída suaves do som. H.264 + AAC, 30 fps (o que o Instagram e o Facebook pedem)."""
+    import subprocess
+    seconds = max(STORY_SECONDS[0], min(STORY_SECONDS[1], float(seconds or 15)))
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fade = min(1.5, seconds / 6)
+    cmd = ["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", "30", "-i", str(image),
+           "-ss", f"{max(0.0, start):.2f}", "-i", str(music),
+           "-t", f"{seconds:.2f}", "-map", "0:v", "-map", "1:a",
+           "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,"
+                  "setsar=1,format=yuv420p",
+           "-af", f"afade=t=in:d=0.4,afade=t=out:st={seconds - fade:.2f}:d={fade:.2f}",
+           "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "18", "-r", "30",
+           "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-shortest", "-movflags", "+faststart", str(out)]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise StoryError(f"não consegui juntar a música à story: {res.stderr[-300:]}")
+    return out
