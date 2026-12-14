@@ -4,6 +4,8 @@
 - várias fotos: cada foto com published=false e depois um post com attached_media
 - vídeo: Reel da Página (/video_reels: start → envio do ficheiro → finish), 3 a 90 s
 - só texto: POST /{page}/feed
+- story de imagem: foto com published=false e depois POST /{page}/photo_stories (photo_id)
+- story de vídeo: /{page}/video_stories (start → envio do ficheiro → finish)
 O perfil pessoal do Facebook NÃO se publica por API (vai para o telemóvel: modo assistido).
 """
 from __future__ import annotations
@@ -25,6 +27,8 @@ class FacebookPagePublisher(Publisher):
             raise RuntimeError(f"{req.account.id}: Página por ligar (⚙ Contas → Ligar com o Facebook)")
         if req.format in ("reel", "video"):
             return self._reel(req)
+        if req.format == "story":
+            return self._story(req)
         if req.format == "text" or not req.media:
             r = request("POST", f"{graph()}/{self.page}/feed",
                         data={"message": req.caption, "access_token": self.token}).json()
@@ -38,6 +42,29 @@ class FacebookPagePublisher(Publisher):
             "message": req.caption, "access_token": self.token,
             "attached_media": json.dumps([{"media_fbid": i} for i in ids])}).json()
         return PublishResult(remote_id=r["id"], url=f"https://www.facebook.com/{r['id']}")
+
+    def _story(self, req: PublishRequest) -> PublishResult:
+        if req.media[0].lower().endswith((".mp4", ".mov", ".m4v")):
+            return self._video_story(req.media[0])
+        photo = self._photo(req.media[0], published=False)
+        r = request("POST", f"{graph()}/{self.page}/photo_stories",
+                    data={"photo_id": photo["id"], "access_token": self.token}).json()
+        pid = r.get("post_id") or r.get("id") or photo["id"]
+        return PublishResult(remote_id=str(pid), url=f"https://www.facebook.com/stories/{self.page}")
+
+    def _video_story(self, path: str) -> PublishResult:
+        video = Path(path)
+        start = request("POST", f"{graph()}/{self.page}/video_stories",
+                        data={"upload_phase": "start", "access_token": self.token}).json()
+        vid = start["video_id"]
+        upload_url = start.get("upload_url") or f"https://rupload.facebook.com/video-upload/{graph_version()}/{vid}"
+        request("POST", upload_url, headers={"Authorization": f"OAuth {self.token}", "offset": "0",
+                                             "file_size": str(video.stat().st_size)},
+                data=video.read_bytes(), timeout=900)
+        r = request("POST", f"{graph()}/{self.page}/video_stories", data={
+            "upload_phase": "finish", "video_id": vid, "access_token": self.token}).json()
+        return PublishResult(remote_id=str(r.get("post_id") or vid),
+                             url=f"https://www.facebook.com/stories/{self.page}")
 
     def _photo(self, path: str, caption: str = "", published: bool = True) -> dict:
         with open(path, "rb") as f:

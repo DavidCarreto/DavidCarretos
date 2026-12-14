@@ -570,7 +570,7 @@ def grid_preview(conn, account_id: str, current: int | None = None) -> dict:
     if len(last) < 9:
         have = {x["post_id"] for x in last if x["post_id"]}
         for r in conn.execute("SELECT * FROM posts WHERE account_id=? AND status='published' "
-                              "ORDER BY COALESCE(scheduled_at, updated_at) DESC LIMIT 9",
+                              "AND COALESCE(format,'') != 'story' ORDER BY COALESCE(scheduled_at, updated_at) DESC LIMIT 9",
                               (account_id,)):
             if r["id"] in have or len(last) >= 9:
                 continue
@@ -581,11 +581,12 @@ def grid_preview(conn, account_id: str, current: int | None = None) -> dict:
     marks = ",".join("?" * len(PENDING))
     nxt_rows = list(conn.execute(
         f"SELECT * FROM posts WHERE account_id=? AND status IN ({marks}) AND scheduled_at IS NOT NULL "
-        f"AND scheduled_at != '' ORDER BY scheduled_at LIMIT 3", (account_id, *PENDING)))
+        f"AND scheduled_at != '' AND COALESCE(format,'') != 'story' ORDER BY scheduled_at LIMIT 3", (account_id, *PENDING)))
     if len(nxt_rows) < 3:                    # rascunhos sem data (os mais recentes) completam as 3
         ids = {r["id"] for r in nxt_rows}
         for r in conn.execute(f"SELECT * FROM posts WHERE account_id=? AND status IN ({marks}) "
-                              f"AND (scheduled_at IS NULL OR scheduled_at='') ORDER BY id DESC LIMIT 6",
+                              f"AND (scheduled_at IS NULL OR scheduled_at='') AND COALESCE(format,'') != 'story' "
+                              f"ORDER BY id DESC LIMIT 6",
                               (account_id, *PENDING)):
             if len(nxt_rows) >= 3:
                 break

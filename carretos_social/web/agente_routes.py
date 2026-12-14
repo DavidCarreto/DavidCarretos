@@ -92,7 +92,8 @@ def card(conn, job: dict, me, now: datetime | None = None) -> dict:
         out["aprovar"] = bool(post_id and not lote and acc in accounts() and me.can_approve(acc))
         out["post_id"] = post_id
     if job["status"] in ("done", "failed"):
-        is_rosto = progress.inner(job["kind"], args)[0] == "rosto-criar"
+        k_in, a_in = progress.inner(job["kind"], args)
+        is_rosto = k_in == "rosto-criar" or (k_in == "story" and "--scene" in a_in)   # volta a gastar no fal.ai
         out["outra"] = f"/criar/tarefa/{job['id']}/outra"
         if is_rosto:
             usd = cost.group(1) if cost else ""

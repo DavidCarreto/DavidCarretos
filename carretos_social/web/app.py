@@ -11,6 +11,7 @@ import json
 import os
 import secrets
 import shutil
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -518,6 +519,8 @@ def _post_view(conn, r) -> dict:
         p["kind"] = ("carousel", f"📷 Carrossel · {n} {'imagem' if n == 1 else 'imagens'}{bad}")
     elif p["type"] == "text":
         p["kind"] = ("none", "Só texto" + bad)
+    elif p["type"] == "story":
+        p["kind"] = ("image", f"📱 Story 9:16 · sem legenda{bad}")
     else:
         p["kind"] = ("image", f"📷 Imagem{bad}")
     if not n and p["type"] != "text":
@@ -2977,9 +2980,24 @@ def media(request: Request, mid: int):
 CREATE_TYPES = ("zero", "rosto", "imagem", "carrossel", "texto")   # «Criar com IA» (Fase 3): sem os tipos de edição
 
 
+_PEDIDO_CUE = re.compile(
+    r"^\s*(olha|ol[aá]|ouve|ei|preciso|quero|queria|gostava|podes|podias|consegues|conseguias|cria|crie|criar|"
+    r"faz|fa[çc]a|fazer|faz-me|cria-me|ajuda|ajuda-me|tu)\b|\bque tu\b|\bquero que\b|\bpodes\b|\bconsegues\b|"
+    r"\b(cria|crie|faz|fa[çc]a)-?me\b", re.I)
+_PEDIDO_OBJ = re.compile(r"\b(imagem|imagens|v[íi]deo|v[íi]deos|story|stories|carrossel|publica[çc][ãa]o|post|reel|"
+                         r"legenda|foto|fotografia)\b", re.I)
+
+
+def looks_like_agent_request(text: str) -> bool:
+    """O texto do «Tema ou mensagem» parece um pedido ao agente («Olha, quero que tu cries uma imagem para stories»)
+    e não o tema/frase da publicação? (14/12/2026: ditado no campo errado criou rascunhos com o pedido literal.)"""
+    t = (text or "").strip()
+    return bool(t) and bool(_PEDIDO_CUE.search(t)) and bool(_PEDIDO_OBJ.search(t))
+
+
 @app.get("/criar", response_class=HTMLResponse)
 def create_page(request: Request, erro: str = "", form: dict | None = None, custo: dict | None = None,
-                msg: str = ""):
+                msg: str = "", pedido_agente: bool = False):
     """«Criar com IA»: formulário à esquerda e o agente à direita (no telemóvel, separadores Criar | Agente).
     Os tipos de edição (Editar vídeo meu, Juntar vídeos, Vídeos + fotos) saíram do ecrã; o código e as rotas ficam."""
     from .assistant import history
@@ -2995,6 +3013,7 @@ def create_page(request: Request, erro: str = "", form: dict | None = None, cust
     return _render(request, "create.html", {"page": "create", "contas": contas, "erro": erro, "msg": msg,
                                             "carregados": fotos,
                                             "form": form, "custo": custo, "msgs": history(me),
+                                            "pedido_agente": pedido_agente,
                                             "rosto_pessoais": sorted(rosto.PERSONAL), "rosto_ok": me.is_admin,
                                             "contas_grupos": [(g, cs) for g, cs in contas_grupos if cs]})
 
@@ -3069,6 +3088,9 @@ async def create(request: Request):
     # Campo enviado vazio = o utilizador apagou a hora → rascunho SEM data (05/12/2026). Só se sugere a melhor hora
     # quando o campo nem veio no formulário (ex.: página sem JavaScript).
     when.update({c: v for c, v in multi.suggest([c for c in contas if f"quando_{c}" not in form]).items()})
+    if form.get("pedido_ok") != "1" and looks_like_agent_request(texto or tema):
+        # parece um pedido ao agente escrito/ditado no campo do formulário: não cria nada sem confirmação
+        return create_page(request, "", keep, pedido_agente=True)
     if tipo == "rosto":
         return _create_face(request, me, form, contas, keep)
     if tipo == "texto":

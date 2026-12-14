@@ -1,7 +1,7 @@
 """Publicação no Instagram (Graph API — conta Profissional/Criador ligada a uma Página do Facebook).
 
-Reels são enviados diretamente do disco (upload resumable); imagens, carrosséis e capas
-precisam de URL público (ver media_host.py).
+Reels são enviados diretamente do disco (upload resumable); imagens, carrosséis, stories e capas
+precisam de URL público (ver media_host.py). Stories (imagem ou vídeo): media_type=STORIES (sem legenda).
 """
 from __future__ import annotations
 
@@ -33,13 +33,20 @@ class InstagramPublisher(Publisher):
             creation = self._reel(req)
         elif req.format == "carousel":
             creation = self._carousel(req)
+        elif req.format == "story":                 # story 9:16 (imagem ou vídeo), sem legenda
+            src = req.media[0]
+            key = "video_url" if src.lower().endswith((".mp4", ".mov", ".m4v")) else "image_url"
+            creation = self._container(media_type="STORIES", **{key: public_url(src)})
         else:
             creation = self._container(image_url=public_url(req.media[0]), caption=req.caption, **self.collab)
         self._wait(creation)
         published = request("POST", f"{GRAPH}/{user_id}/media_publish",
                             data={"creation_id": creation, "access_token": token}).json()
         media_id = published["id"]
-        link = request("GET", f"{GRAPH}/{media_id}", params={"fields": "permalink", "access_token": token}).json()
+        try:
+            link = request("GET", f"{GRAPH}/{media_id}", params={"fields": "permalink", "access_token": token}).json()
+        except Exception:  # noqa: BLE001 — a story já saiu; o link é só informativo
+            link = {}
         return PublishResult(remote_id=media_id, url=link.get("permalink"))
 
     def _container(self, **fields) -> str:

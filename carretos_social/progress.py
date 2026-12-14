@@ -14,11 +14,12 @@ from statistics import median
 NAMES = {"guiao": "Guião", "voz": "Voz", "rosto": "Rosto (fal.ai)", "montagem": "Montagem", "pronto": "Pronto"}
 
 # criações que mostram cartão (as tarefas de edição e de manutenção não têm etapas)
-CREATION_KINDS = ("create-video", "rosto-criar", "carrossel-tema", "carrossel-frases", "image")
+CREATION_KINDS = ("create-video", "rosto-criar", "carrossel-tema", "carrossel-frases", "image", "story")
 
 # primeira vez (sem histórico): minutos por tipo, a partir do que estas criações costumam levar
 DEFAULT_MIN = {"create-video": 6, "rosto-criar:video": 12, "rosto-criar:imagem": 3, "rosto-criar:carrossel": 5,
-               "carrossel-tema": 2, "carrossel-frases": 2, "image": 1}
+               "carrossel-tema": 2, "carrossel-frases": 2, "image": 1,
+               "story": 1, "story:ia": 3}
 
 _current: str | None = None
 
@@ -38,6 +39,8 @@ def key_of(kind: str, args: list[str]) -> str:
     if kind == "rosto-criar" and "--kind" in args:
         i = args.index("--kind")
         return f"rosto-criar:{args[i + 1] if i + 1 < len(args) else 'video'}"
+    if kind == "story" and "--scene" in args:          # story com fundo gerado no fal.ai: demora mais
+        return "story:ia"
     return kind
 
 
@@ -51,6 +54,8 @@ def stages_for(kind: str, args: list[str]) -> list[str]:
         return ["guiao", "rosto", "montagem", "pronto"]
     if k == "carrossel-tema":
         return ["guiao", "montagem", "pronto"]
+    if k == "story:ia":
+        return ["rosto", "montagem", "pronto"]
     return ["montagem", "pronto"]
 
 

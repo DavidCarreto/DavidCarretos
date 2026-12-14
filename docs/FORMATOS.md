@@ -25,3 +25,18 @@ Notas: a API do TikTok também aceita posts de fotos (até 35); não está ativo
 - ✕ fora dos limites (proporção, tamanho, duração, fps, ficheiro, n.º de imagens, tipo errado).
   Bloqueia "Aprovar" e a publicação automática. O botão "Ajustar ao formato" resolve proporção,
   resolução e fps (fundo desfocado, nada é cortado); a duração tem de ser editada.
+
+## Medidas do Instagram indicadas pelo David (14/12/2026)
+
+| Formato | Tamanho | Zona segura / nota | No Studio |
+|---|---|---|---|
+| Reels e Stories | 1080×1920 (9:16) | Stories: ~250 px livres em cima e ~340 px em baixo (a app tapa) | `media/story.py` (SAFE_TOP/SAFE_BOTTOM) |
+| Capa do Reel | 1080×1920 | Título e logótipo dentro de 1012×1350 (3:4) ao centro: é o que a grelha do perfil mostra | `image_gen.cover` (`_cover_safe_box`) |
+| Feed / Carrossel | 1080×1350 (4:5) | Grelha em 3:4 corta ~34 px de cada lado: texto a ≥35 px das margens (o Studio usa ≥70 px) | `image_gen`, `story.render_feed` |
+| Feed 3:4 | 1080×1440 | A app aceita, mas a API só publica até 4:5: o Studio continua em 4:5 | — |
+| Quadrado | 1080×1080 (1:1) | Foto de perfil; no feed caiu em desuso | aceite, sem recomendação |
+| Horizontal | 1080×566 (1,91:1) | Só panorâmicas | aceite, sem recomendação |
+
+Stories (tipo «Story (9:16)», sem legenda): Instagram por `media_type=STORIES` (imagem ou vídeo) e Páginas de
+Facebook por `/photo_stories` e `/video_stories`. Vídeo de story: até 60 s. O perfil pessoal do Facebook, o TikTok
+e o LinkedIn não têm stories por API.

@@ -13,6 +13,11 @@
   <input type="hidden" name="confirmado" value="1">
   <p style="margin:10px 0 0;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary">Sim, criar ({{ '%.2f'|format(custo.usd) }} USD)</button><a class="btn" href="/criar">Cancelar</a></p>
  </div>{% endif %}
+ {% if pedido_agente %}<div class="card" id="pedido" style="border-color:var(--primary-solid);margin-bottom:12px">
+  <b>Isto parece um pedido para o agente</b><br>
+  <span class="muted" style="font-size:13px">O texto em «Tema ou mensagem» vai tal e qual para a publicação. Não criei nada. Queres enviá-lo ao agente (ele percebe o pedido e cria o que for preciso) ou criar mesmo assim com este texto?</span>
+  <p style="margin:10px 0 0;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn primary" id="ao-agente">✦ Enviar ao agente</button><button class="btn" name="pedido_ok" value="1">Criar mesmo assim</button></p>
+ </div>{% endif %}
  <div class="tabsel">
   <label><input type="radio" name="tipo" value="zero" {{ 'checked' if form.tipo == 'zero' }}><span>✦ Vídeo do zero</span></label>
   {% if rosto_ok %}<label><input type="radio" name="tipo" value="rosto" {{ 'checked' if form.tipo == 'rosto' }}><span>🧑 Com o meu rosto</span></label>{% endif %}
@@ -102,5 +107,8 @@ async function horas(){
 f.querySelectorAll('input[name=contas]').forEach(c=>c.onchange=horas);
 f.querySelectorAll('input.allg').forEach(g=>g.onchange=()=>{g.closest('[data-grupo]').querySelectorAll('input[name=contas]').forEach(c=>c.checked=g.checked);horas();});
 document.getElementById('dia').onchange=horas;upd();
+const aoAg=document.getElementById('ao-agente');
+if(aoAg)aoAg.onclick=()=>{const t=f.tema.value.trim();if(!t)return;const af=document.querySelector('#agbox form'),ta=af.querySelector('textarea');
+ ta.value=t;f.tema.value='';document.getElementById('pedido').remove();tab('agente');history.replaceState(null,'','#agente');af.requestSubmit();};
 f.addEventListener('submit',()=>{const b=f.querySelector('button.gold,button.primary');if(b){b.disabled=true;b.textContent='A enviar…';}});
 </script><script src="/static/mic.js?v={{ asset_v }}"></script>{% endblock %}

@@ -646,11 +646,140 @@ def trocar_musica_plano(plano: int, faixa: str = "") -> str:
     return "Plano recalculado para a nova batida:\n" + sc.plan_table(new)
 
 
+STORY_PLATFORMS = ("instagram", "facebook_page")
+
+
+def story_request(conta: str, texto: str, fundo: str = "marca", posicao: str = "meio", foto: str = "",
+                  publicacao: int = 0, cena: str = "", data_hora: str = "", confirmado: bool = False,
+                  feed: bool = False, outra_conta_pedida: bool = False) -> str:
+    """Lógica de criar_story e de por_texto_em_imagem (põe a tarefa «story» na fila)."""
+    from ..media import story
+    if conta not in accounts():
+        return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
+    if (err := _deny(conta, "criar")):
+        return err
+    acc = accounts()[conta]
+    if not feed and acc.platform not in STORY_PLATFORMS:
+        return (f"{acc.name}: o Studio só faz stories para o Instagram e as Páginas de Facebook "
+                "(o perfil pessoal do Facebook, o TikTok e o LinkedIn não têm stories por API).")
+    texto = (texto or "").strip()
+    if not texto:
+        return "Falta o texto que vai na imagem."
+    if data_hora and (err := _deny(conta, "aprovar")):
+        return "Só quem aprova nesta conta pode agendar: crio sem data (chama outra vez sem data_hora)."
+    pos = story.normalize_position(posicao)
+    args = ["--account", conta, "--text", texto[:400], "--position", pos]
+    fundo = (fundo or "marca").strip().lower()
+    label = ("Texto na imagem" if feed else "Story") + f": {texto[:50]}"
+    if feed:
+        from .. import style
+        if style.is_dark(conta):
+            return (f"{acc.name} usa o estilo «{style.LABEL}»: no feed não vai texto por cima da imagem. "
+                    "Faz antes uma story com este texto (criar_story ou por_texto_em_imagem como story).")
+        args.append("--feed")
+    if fundo == "publicacao" or publicacao:
+        if not publicacao:
+            return "Diz o número da publicação de onde vem a imagem (publicacao=#id)."
+        with connect() as conn:
+            row = get_post(conn, int(publicacao))
+        if not row:
+            return f"A publicação #{publicacao} não existe."
+        if (err := _deny(row["account_id"])):
+            return err
+        args += ["--post", str(int(publicacao))]
+    elif fundo == "foto":
+        from ..media.montage_mixed import is_image, resolve_upload
+        parts = [p for p in str(foto).replace("\\", "/").split("/") if p and p not in (".", "..")][-2:]
+        p = resolve_upload("/".join(parts))
+        if not p or not is_image(str(p)):
+            return "Não encontrei essa fotografia (usa listar_videos_gravados com tipo=fotos)."
+        args += ["--photo", "/".join(parts)]
+    elif fundo == "ia":
+        from ..media import fal, rosto
+        if not (cena or "").strip():
+            return "Para o fundo gerado no fal.ai preciso da cena (ex.: «eu cansado no sofá de casa, luz baixa»)."
+        if not rosto.allowed_account(conta, outra_conta_pedida):
+            return (f"{acc.name} não é uma conta pessoal do David: só gero com o rosto dele lá se ele pedir "
+                    "explicitamente (nesse caso repete com outra_conta_pedida=true).")
+        if not fal.configured():
+            return "O fal.ai ainda não está ligado (falta a chave em ⚙ Definições)."
+        if not rosto.ready():
+            return "O rosto do David ainda não está treinado (⚙ Definições → Voz e rosto)."
+        try:
+            rosto.check_request(cena)
+            usd = rosto.image_estimate(1, 1080, 1920)
+            fal.check_budget(usd)
+        except (rosto.RostoError, fal.FalError) as exc:
+            return str(exc)
+        if not confirmado:
+            st = fal.status()
+            return (f"Custo estimado: {usd:.2f} USD (1 imagem 9:16 com o rosto do David, fal.ai). Gasto do fal.ai "
+                    f"este mês: {st['spent']:.2f} de {st['cap']:.2f} USD. Mostra o custo e pergunta se confirma; só "
+                    "com «sim» chama outra vez com confirmado=true.")
+        args += ["--scene", cena.strip()[:300]] + (["--explicit"] if outra_conta_pedida else [])
+    elif fundo != "marca":
+        return "fundo tem de ser: marca, foto, publicacao ou ia."
+    if data_hora:
+        args += ["--schedule", data_hora]
+    job = jobs.enqueue("story", args, label, user_id=_me().id)
+    onde = "imagem com o texto" if feed else "story 9:16"
+    return (f"Tarefa #{job} criada: a {onde} aparece em «Para aprovar» dentro de ~1 minuto"
+            + (" (o fundo do fal.ai demora 1–3 min)" if fundo == "ia" else "") + ". Nada sai sem aprovação.")
+
+
+@beta_tool
+def criar_story(conta: str, texto: str, fundo: str = "marca", posicao: str = "meio", foto: str = "",
+                publicacao: int = 0, cena: str = "", data_hora: str = "", confirmado: bool = False,
+                outra_conta_pedida: bool = False) -> str:
+    """STORY de imagem 9:16 (1080×1920) COM TEXTO por cima, para o Instagram ou uma Página de Facebook. O texto
+    fica fora das zonas tapadas pela app (250 px em cima, 340 px em baixo). Fica em rascunho em «Para aprovar»;
+    depois de aprovada publica-se sozinha pela API da Meta à hora marcada (ou descarrega-se do rascunho).
+    Nas contas «Escuro premium» é a exceção ao «sem texto»: fundo escuro, letra branca/prata, sem logótipos.
+
+    Args:
+        conta: id da conta (Instagram ou Página de Facebook).
+        texto: o texto exato que vai na imagem (as quebras de linha mantêm-se).
+        fundo: marca (fundo da conta, sem custo) | foto (fotografia da biblioteca) | publicacao (imagem de uma
+            publicação existente) | ia (imagem gerada no fal.ai com o rosto do David: pago, pede confirmação).
+        posicao: cima | meio | baixo.
+        foto: com fundo=foto, o ficheiro como aparece em listar_videos_gravados (tipo=fotos).
+        publicacao: com fundo=publicacao, o número da publicação (ex.: 127).
+        cena: com fundo=ia, a cena a gerar (ex.: «eu cansado no sofá de casa, luz baixa»).
+        data_hora: opcional, AAAA-MM-DDTHH:MM (só quem aprova); vazio = rascunho sem data.
+        confirmado: com fundo=ia, true só depois de o David aceitar o custo mostrado.
+        outra_conta_pedida: rosto numa conta que não é pessoal, só se o David pediu explicitamente.
+    """
+    return story_request(conta, texto, fundo, posicao, foto, publicacao, cena, data_hora, confirmado,
+                         outra_conta_pedida=outra_conta_pedida)
+
+
+@beta_tool
+def por_texto_em_imagem(publicacao: int, texto: str, posicao: str = "baixo", como: str = "story",
+                        conta: str = "") -> str:
+    """Põe TEXTO por cima da imagem de uma publicação que já existe (ex.: #127) e cria um RASCUNHO NOVO (a
+    publicação original não muda). como=story: story 9:16 (a imagem inteira ao centro, sem cortes). como=feed:
+    imagem do feed no mesmo tamanho (não nas contas «Escuro premium», onde só a story leva texto). Sem custo.
+
+    Args:
+        publicacao: número da publicação de onde vem a imagem.
+        texto: o texto exato que vai na imagem.
+        posicao: cima | meio | baixo.
+        como: story | feed.
+        conta: opcional; por omissão a conta da publicação.
+    """
+    with connect() as conn:
+        row = get_post(conn, int(publicacao))
+    if not row:
+        return f"A publicação #{publicacao} não existe."
+    return story_request(conta or row["account_id"], texto, "publicacao", posicao, publicacao=int(publicacao),
+                         feed=(como or "").strip().lower() == "feed")
+
+
 # `aprovar` fica de fora: o agente nunca aprova nem publica sozinho (aprovar é um clique do David)
 TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, rejeitar, criar_video,
          planear_semana, relatorio, estado_tarefas, analisar_conta, criar_carrossel, criar_com_rosto,
          listar_videos_gravados, editar_video_gravado, montar_clips, planear_cortes, ver_plano_cortes,
-         criar_video_do_plano, trocar_musica_plano]
+         criar_video_do_plano, trocar_musica_plano, criar_story, por_texto_em_imagem]
 
 WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -691,10 +820,28 @@ O que fazes e quanto custa (aproximado):
   «Eu a falar» (criar_com_rosto modo=falar) com o custo; narração só se ele pedir. Mostra SEMPRE o
   custo estimado antes e só gera com confirmação (criar_com_rosto). Teto mensal do fal.ai no ⚙ (60 USD por omissão).
 - Carrosséis de texto com a identidade visual da conta: só a IA de texto (cêntimos). criar_carrossel.
+- STORIES com texto (Instagram e Páginas de Facebook): criar_story. Imagem 9:16 (1080×1920), o texto fica fora
+  das zonas tapadas pela app (250 px em cima, 340 px em baixo), posição cima/meio/baixo à escolha (se o David não
+  disser, propõe «meio»). Fundo: marca (sem custo), foto da biblioteca (listar_videos_gravados tipo=fotos), imagem
+  de uma publicação existente (fundo=publicacao) ou gerada no fal.ai com o rosto (fundo=ia: mostra o custo e
+  espera por «sim»). Usa-a SEMPRE que o David pedir uma story, «stories», «uma imagem para os stories» ou uma
+  pergunta/frase «em story»: nunca faças uma imagem 4:5 sem texto para isso. O texto da story é o que o David
+  disser, tal e qual (corrige só a ortografia); se ele não o disser, propõe um e pergunta antes de criar.
+  Depois de aprovada, a story publica-se sozinha pela API da Meta à hora marcada; o rascunho também se pode
+  descarregar em «Para aprovar». Sem legenda (o texto vai na imagem). Não há stories por API no perfil pessoal
+  do Facebook, no TikTok nem no LinkedIn: diz-lho. Um vídeo 9:16 até 60 s também sai como story: na publicação,
+  o David muda o tipo para «Story (9:16)».
+- MEDIDAS DO INSTAGRAM (indicação do David, 14/12/2026): reels e stories 1080×1920 (9:16); stories com 250 px
+  livres em cima e 340 px em baixo; capa do reel com o título e o logótipo dentro de 1012×1350 ao centro (o que a
+  grelha do perfil mostra); feed 1080×1350 (4:5), texto a ≥35 px das margens laterais. O 3:4 (1080×1440) a app
+  aceita, mas a publicação automática (API) só até 4:5: por isso o feed sai em 4:5. 1:1 e 1,91:1 só a pedido.
+- TEXTO NUMA IMAGEM QUE JÁ EXISTE (ex.: «põe esta frase na #127»): por_texto_em_imagem. Cria um rascunho novo,
+  sem custo; como=story por omissão; como=feed só nas contas sem o estilo «Escuro premium».
 - Planos semanais ou de 4–5 semanas (vídeos, imagens e carrosséis), legendas, análise de métricas (top por
   visualizações e por envolvimento), relatórios.
 ESTILO «ESCURO PREMIUM» (só no Instagram pessoal @davidcarretos e na Página «David Carreto Especialista Mercedes»):
-  imagens e vídeos escuros (preto, cinzento, prata, luz branca dirigida), um só tema, SEM texto por cima, sem
+  imagens e vídeos escuros (preto, cinzento, prata, luz branca dirigida), um só tema, SEM texto por cima no FEED
+  (exceção: as STORIES levam texto, em letra branca/prata, sóbria, fundo escuro, sem logótipos nem molduras), sem
   molduras nem logótipos; fotos/carrosséis 4:5, vídeos 9:16; capa do reel = fotograma escuro sem título. Nestas
   contas não há imagens nem carrosséis só com texto: pede uma fotografia (ou propõe «🧑 O meu rosto»). Legendas de
   1–2 linhas, ≤150 caracteres, sem venda nem preços, ≤3 hashtags (#Continue quando fizer sentido), ≤1 emoji;

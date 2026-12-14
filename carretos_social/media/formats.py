@@ -26,8 +26,9 @@ KINDS = {
     "carousel": "Várias imagens (carrossel)",
     "video": "Um vídeo",
     "text": "Só texto",
+    "story": "Story (9:16)",
 }
-KIND_ICON = {"image": "📷", "carousel": "📷", "video": "🎬", "text": "✏️"}
+KIND_ICON = {"image": "📷", "carousel": "📷", "video": "🎬", "text": "✏️", "story": "📱"}
 
 # Especificações por plataforma e tipo.
 #   size        tamanho recomendado (largura × altura)
@@ -43,6 +44,11 @@ KIND_ICON = {"image": "📷", "carousel": "📷", "video": "🎬", "text": "✏�
 #   info        notas informativas (não mudam o veredicto)
 _FEED_IMG = {"size": (1080, 1350), "ratio": (0.8, 1.91), "screen": "feed", "name": "Imagem no feed"}
 _REEL = {"size": (1080, 1920), "ratio": (0.5, 1.91), "screen": "phone"}
+# Story de imagem (14/12/2026): 9:16, 24 h no perfil, sem legenda; publica-se pela API da Meta
+_STORY = {"size": (1080, 1920), "ratio": (0.5, 0.6), "screen": "phone", "name": "Story 9:16",
+          "seconds": (1, 60), "fps": (23, 60), "max_mb": 100,
+          "info": ["Story: fica 24 h no perfil e não leva legenda (o texto vai na própria imagem ou vídeo). "
+                   "Deixa ~250 px livres em cima e ~340 px em baixo (a app tapa essas zonas)."]}
 SPECS: dict[str, dict[str, dict]] = {
     "instagram": {
         # a app aceita até 3:4, mas a API (publicação automática) só até 4:5
@@ -53,6 +59,7 @@ SPECS: dict[str, dict[str, dict]] = {
                      "info": ["A 1.ª imagem define o corte das restantes: convém que todas tenham a mesma proporção."]},
         "video": {**_REEL, "name": "Reel", "hard_ratio": (0.01, 10.0), "seconds": (3, 900), "rec_seconds": 90,
                   "fps": (23, 60), "max_width": 1920, "max_mb": 300},
+        "story": _STORY,
     },
     "facebook_profile": {
         "image": _FEED_IMG,
@@ -66,6 +73,7 @@ SPECS: dict[str, dict[str, dict]] = {
         "carousel": {**_FEED_IMG, "name": "Várias fotos", "count": (2, 10)},
         # Reels de Página por API: 3–90 s (60 s se for story). As 4 h só valem para vídeo normal de Página.
         "video": {**_REEL, "name": "Reel", "seconds": (3, 90), "fps": (24, 60), "min_size": (540, 960)},
+        "story": _STORY,
     },
     "tiktok": {
         # modo "rascunho na app TikTok": vídeo (sem legenda nem capa) ou fotos (com legenda e capa)
@@ -128,6 +136,8 @@ def kind_of(fmt: str | None) -> str:
         return "carousel"
     if fmt == "text":
         return "text"
+    if fmt == "story":
+        return "story"
     return "image"  # image, text_image, quote, photo…
 
 
@@ -442,6 +452,9 @@ def check(platform: str, fmt: str | None, paths: list[str]) -> Report:
             rep.problems.append("o tipo é 'Um vídeo', mas só há imagens: mude o tipo ou refaça o vídeo")
         elif len(paths) > 1:
             rep.problems.append(f"o tipo é 'Um vídeo', mas há {len(paths)} ficheiros")
+    elif kind == "story":
+        if len(paths) > 1:
+            rep.problems.append(f"uma story leva um só ficheiro, imagem ou vídeo (tem {len(paths)})")
     elif kind == "image":
         if videos:
             rep.problems.append("o tipo é 'Uma imagem', mas o ficheiro é um vídeo: mude o tipo para 'Um vídeo'")
@@ -450,7 +463,7 @@ def check(platform: str, fmt: str | None, paths: list[str]) -> Report:
                                 "mude para 'Várias imagens (carrossel)'")
     for p in paths:
         s = spec
-        if kind != "video" and is_video(p):
+        if kind not in ("video", "story") and is_video(p):
             s = spec_for(platform, "video") or spec
         rep.items.append(check_item(p, s))
     if kind == "carousel":

@@ -33,13 +33,20 @@ def ready_problems(row) -> list[str]:
     problems = []
     if not row["scheduled_at"]:
         problems.append("sem data/hora")
-    if not row["caption"]:
+    if not row["caption"] and row["format"] != "story":     # a story não leva legenda (o texto vai na imagem)
         problems.append("sem legenda")
     if "[PREENCHER" in (row["caption"] or ""):
         problems.append("legenda por preencher ([PREENCHER…])")
     from .content.guard import found_terms
     for _, warning in found_terms(row["account_id"], row["caption"] or ""):
         problems.append(warning)
+    if row["format"] == "story":                  # o texto da story está na imagem: as mesmas regras da legenda
+        try:
+            st = (json.loads(row["script"] or "{}") or {}).get("story") or {}
+        except (ValueError, AttributeError):
+            st = {}
+        for _, warning in found_terms(row["account_id"], st.get("texto") or ""):
+            problems.append(f"texto da story: {warning}")
     if row["format"] not in ("text",) and not json.loads(row["media_ids"] or "[]"):
         problems.append("sem vídeo/imagem associado")
     from . import linkcard

@@ -13,7 +13,7 @@
 {% if approve_error and p.error and p.status != 'failed' %}<div class="card alert">✕ <b>Não foi aprovada.</b> Falta resolver: {{ p.error }}{% if fix_hint %}<br><span style="font-size:13px">{{ fix_hint|safe }}</span>{% endif %}</div>{% endif %}
 <p class="muted"><span class="gtag {{ p.group.id }}">{{ p.group.short }}</span> {{ net_name(p.account.label, p.account.platform) }} · <span class="pill st-{{ p.status }}">{{ STATUS[p.status][0] }}</span>{% if p.remote_url %} · <a class="gold" href="{{ p.remote_url }}" target="_blank">ver publicado</a>{% endif %}</p>
 <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
-<div><p style="margin:0 0 8px"><span class="kind {{ p.kind[0] }}">{{ p.kind[1] }}</span></p>
+<div><p style="margin:0 0 8px"><span class="kind {{ p.kind[0] }}">{{ p.kind[1] }}</span>{% if p.type == 'story' and p.media %} <a class="btn" style="padding:4px 10px;font-size:13px" href="/media/{{ p.media[0].id }}" download>⬇ Descarregar a story</a>{% endif %}</p>
 {% if p.type == 'carousel' and p.media %}{% include "_carousel.html" %}
 {% else %}
 <div class="{{ 'gallery' if p.media|length > 1 }}">{% for m in p.media %}{% if m.video %}<video class="media-big" src="/media/{{ m.id }}" controls playsinline preload="metadata"></video>{% else %}<img class="media-big" src="/media/{{ m.id }}" alt="">{% endif %}{% endfor %}</div>

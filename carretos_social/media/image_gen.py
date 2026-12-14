@@ -86,11 +86,20 @@ def _draw_lines(draw, lines, font, size, x, y, fill, highlight_words=(), accent=
     return y
 
 
-def _logo(img: Image.Image, width_ratio: float = 0.18, pos: str = "top-right") -> None:
+def _logo(img: Image.Image, width_ratio: float = 0.18, pos: str = "top-right",
+          box: tuple[int, int, int, int] | None = None) -> None:
+    """Logótipo (ou assinatura) num canto. `box` = (x0, y0, x1, y1): fica dentro dessa área (ex.: a zona 3:4 da
+    capa do reel, que é o que a grelha do perfil mostra)."""
     p = _v().get("logo")
     path = (ROOT / p) if p and not Path(p).is_absolute() else Path(p or "")
     W, H = img.size
     m = int(W * 0.05)
+    if box:
+        x0, y0, x1, y1 = box
+        canvas = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+        _logo_into(canvas, p, path, width_ratio, pos, W)
+        img.alpha_composite(canvas, (x0, y0))
+        return
     if p and path.exists():
         logo = Image.open(path).convert("RGBA")
         bbox = logo.getbbox()
@@ -115,6 +124,23 @@ def _logo(img: Image.Image, width_ratio: float = 0.18, pos: str = "top-right") -
             return
         xy = (W - tw - m, m) if pos == "top-right" else (m, H - m - f.size)
         d.text(xy, text, font=f, fill=_hex(_v()["colors"]["text"], 230))
+
+
+def _logo_into(canvas: Image.Image, p, path: Path, width_ratio: float, pos: str, full_w: int) -> None:
+    """Logótipo dentro de uma área (o tamanho continua a ser o da imagem inteira, não o da área)."""
+    if not (p and path.exists()):
+        return _logo(canvas, width_ratio, pos)          # sem ficheiro: assinatura em texto, na área
+    W = canvas.width
+    m = int(full_w * 0.04)
+    logo = Image.open(path).convert("RGBA")
+    bbox = logo.getbbox()
+    if bbox:
+        logo = logo.crop(bbox)
+    wide = logo.width / max(1, logo.height) > 2.5
+    logo.thumbnail((int(full_w * 0.40), int(full_w * 0.08)) if wide else
+                   (int(full_w * width_ratio), int(full_w * width_ratio)), Image.LANCZOS)
+    xy = (W - logo.width - m, m) if pos == "top-right" else (m, canvas.height - logo.height - m)
+    canvas.alpha_composite(logo, xy)
 
 
 def _gradient(size, top_alpha=0, bottom_alpha=235, start=0.35) -> Image.Image:
@@ -176,12 +202,20 @@ def cover(frame: str | Path | None, text: str, out: str | Path, size=(1080, 1920
     img = _background(frame, (W, H))
     img.alpha_composite(_gradient((W, H), start=0.30))
     d = ImageDraw.Draw(img)
-    margin = int(W * 0.07)
-    max_w = W - 2 * margin
-    # zona segura: Reels/TikTok cortam a grelha para 4:5/1:1 no perfil -> texto no centro-baixo
-    font, lines, fs = _fit_text(d, text.upper(), True, max_w, int(H * 0.28), int(W * 0.14))
+    # Zona segura da capa (indicação do David, 14/12/2026): a grelha do perfil mostra o centro em 3:4
+    # (1012×1350 numa capa 1080×1920). Título, subtítulo e logótipo ficam todos dentro dessa área.
+    k = W / 1080
+    box = _cover_safe_box(W, H)
+    bx0, by0, bx1, by1 = box
+    pad = int(40 * k)
+    margin = bx0 + pad
+    max_w = (bx1 - bx0) - 2 * pad
+    sub_h = int(H * 0.06) if subtitle else 0
+    font, lines, fs = _fit_text(d, text.upper(), True, max_w, min(int(H * 0.28), (by1 - by0) // 2 - sub_h),
+                                int(W * 0.14))
     block_h = len(lines) * int(fs * 1.08)
-    y = int(H * 0.62) - block_h // 2
+    y = by0 + int((by1 - by0) * 0.62) - block_h // 2
+    y = min(y, by1 - pad - block_h - sub_h)            # nunca abaixo da área 3:4
     _accent_bar(d, margin, y - int(fs * 0.45), int(W * 0.14), max(6, fs // 9))
     hl = {w.lower() for w in (highlight or [text.split()[-1]])}
     y = _draw_lines(d, lines, font, fs, margin, y, _hex(_v()["colors"]["text"]), hl,
@@ -189,10 +223,21 @@ def cover(frame: str | Path | None, text: str, out: str | Path, size=(1080, 1920
     if subtitle:
         sf = _font(False, int(fs * 0.36))
         for line in _wrap(d, subtitle, sf, max_w):
+            if y + int(fs * 0.2) + sf.size > by1 - pad // 2:
+                break
             d.text((margin, y + int(fs * 0.2)), line, font=sf, fill=_hex(_v()["colors"]["secondary"]))
             y += int(sf.size * 1.25)
-    _logo(img)
+    _logo(img, box=box)
     return _save(img, out, size)
+
+
+def _cover_safe_box(W: int, H: int) -> tuple[int, int, int, int]:
+    """Área que a grelha do perfil mostra de uma capa 9:16: 3:4 ao centro (1012×1350 numa capa 1080×1920).
+    Noutros tamanhos de capa, a área 3:4 centrada que cabe (ou a imagem inteira)."""
+    bw, bh = round(W * 1012 / 1080), round(W * 1350 / 1080)
+    if bh > H:                                   # capa mais baixa do que 9:16 (ex.: 4:5): usa a imagem toda
+        return (0, 0, W, H)
+    return ((W - bw) // 2, (H - bh) // 2, (W - bw) // 2 + bw, (H - bh) // 2 + bh)
 
 
 # ------------------------------------------------------------------ frase / lição

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import config
 from .config import DATA_DIR, account, accounts, strategy
-from .db import add_media, add_post, connect, get_post, update_post
+from .db import add_media, add_post, connect, get_post, media_paths, update_post
 
 PLATFORM_KEY = {"instagram": "instagram", "tiktok": "tiktok", "facebook_profile": "facebook_profile",
                 "linkedin_member": "linkedin_member", "linkedin_org": "linkedin_org"}
@@ -343,6 +343,86 @@ def cmd_image(a):
     _maybe_attach(a, paths)
     for p in paths:
         print(p)
+
+
+STORY_PLATFORMS = ("instagram", "facebook_page")      # onde o Studio publica stories pela API da Meta
+
+
+def _post_image(conn, post_id: int) -> str:
+    """A imagem de uma publicação existente (1.ª imagem; num vídeo, a capa)."""
+    from .db import get_post
+    row = get_post(conn, post_id)
+    if not row:
+        raise SystemExit(f"A publicação #{post_id} não existe.")
+    ids = json.loads(row["media_ids"] or "[]")
+    for p in media_paths(conn, ids) + (media_paths(conn, [row["cover_id"]]) if row["cover_id"] else []):
+        if not str(p).lower().endswith((".mp4", ".mov", ".m4v", ".webm")) and Path(p).exists():
+            return str(p)
+    raise SystemExit(f"A publicação #{post_id} não tem uma imagem que se possa usar.")
+
+
+def cmd_story(a):
+    """Story 9:16 com texto (ou, com --feed, o texto por cima de uma imagem do feed). Fica em rascunho."""
+    from .media import story
+    from .media.montage_mixed import resolve_upload
+    acc = account(a.account)                              # identidade visual e estilo da conta
+    if not a.feed and acc.platform not in STORY_PLATFORMS:
+        raise SystemExit(f"{acc.name}: o Studio só faz stories para o Instagram e as Páginas de Facebook.")
+    extra: dict = {"story": {"texto": a.text, "posicao": story.normalize_position(a.position)}}
+    photo, caption = None, ""
+    with connect() as conn:
+        if a.post:
+            photo = _post_image(conn, a.post)
+            extra["story"]["fundo"] = f"publicação #{a.post}"
+            src = conn.execute("SELECT caption, script FROM posts WHERE id=?", (a.post,)).fetchone()
+            caption = (src["caption"] or "") if a.feed else ""
+            try:
+                if (json.loads(src["script"] or "{}") or {}).get("ai_generated"):
+                    extra["ai_generated"] = True
+            except (ValueError, AttributeError):
+                pass
+    if a.photo:
+        p = resolve_upload(a.photo)
+        if not p or not p.exists():
+            raise SystemExit(f"Não encontrei a fotografia «{a.photo}» (usa listar_videos_gravados tipo=fotos).")
+        photo = str(p)
+        extra["story"]["fundo"] = f"foto {Path(photo).name}"
+    if a.scene:                                           # fundo gerado no fal.ai com o rosto do David (pago)
+        from .media import rosto
+        if not rosto.allowed_account(acc.id, a.explicit):
+            raise SystemExit(f"{acc.name} não é uma conta pessoal do David: só gero com o rosto dele lá se ele pedir.")
+        stage_dir = _out_dir("stories", "fundos")
+        paths, _urls, cost = rosto.generate([a.scene], stage_dir, width=1080, height=1920, kind="fundo de story",
+                                            ref=f"story {acc.id}")
+        photo = str(paths[0])
+        extra["story"]["fundo"] = f"imagem gerada (fal.ai): {a.scene[:80]}"
+        extra["ai_generated"] = True
+        extra["fal"] = {"cost": cost, "estimate": rosto.image_estimate(1, 1080, 1920)}
+        print(f"Custo estimado: {extra['fal']['estimate']:.3f} USD (fundo da story, 1 imagem com o rosto)")
+        print(f"Fundo gerado no fal.ai. Custo real: {cost:.4f} USD")
+    if not photo:
+        extra["story"]["fundo"] = "fundo da marca"
+    from .progress import stage
+    stage("montagem")
+    stamp = f"{datetime.now():%Y%m%d_%H%M%S_%f}"
+    try:
+        if a.feed:
+            if not photo:
+                raise story.StoryError("Para pôr texto numa imagem do feed preciso da imagem (--post ou --photo).")
+            out = story.render_feed(a.text, photo, _out_dir("images") / f"texto_{stamp}.jpg", a.position)
+        else:
+            out = story.render(a.text, _out_dir("stories") / f"story_{stamp}.jpg", photo=photo, position=a.position)
+    except story.StoryError as exc:
+        raise SystemExit(str(exc)) from exc
+    with connect() as conn:
+        mid = add_media(conn, "image", str(out), None, {"account": acc.id, "story": not a.feed,
+                                                       "ai_generated": bool(extra.get("ai_generated"))})
+        pid = add_post(conn, account_id=acc.id, format="image" if a.feed else "story",
+                       title=(("Story: " if not a.feed else "") + " ".join(a.text.split()))[:60],
+                       caption=caption, media_ids=[mid], script=json.dumps(extra, ensure_ascii=False),
+                       scheduled_at=_when(conn, acc.id, a.schedule), status="draft")
+    print(f"Criada publicação #{pid} ({'imagem com texto' if a.feed else 'story 9:16'}, {acc.name})")
+    print(out)
 
 
 def _maybe_attach(a, paths, cover=False):
@@ -1842,6 +1922,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("kind", choices=["quote", "photo", "carousel"]); s.add_argument("--text", default="")
     s.add_argument("--photo"); s.add_argument("--tag"); s.add_argument("--slides", nargs="*")
     s.add_argument("--account"); s.add_argument("--size", default="1080x1350"); s.add_argument("--post", type=int)
+
+    s = add("story", cmd_story, "story 9:16 com texto (Instagram/Página de Facebook), em rascunho")
+    s.add_argument("--account", required=True); s.add_argument("--text", required=True)
+    s.add_argument("--position", default="meio", help="cima | meio | baixo")
+    s.add_argument("--photo", help="fotografia da biblioteca (pasta/nome)")
+    s.add_argument("--post", type=int, help="usa a imagem de uma publicação existente")
+    s.add_argument("--scene", help="fundo gerado no fal.ai com o rosto do David (pago)")
+    s.add_argument("--explicit", action="store_true", help="rosto numa conta que não é pessoal (só a pedido)")
+    s.add_argument("--feed", action="store_true", help="texto numa imagem do feed (mesmo tamanho), não story")
+    s.add_argument("--schedule")
 
     s = add("attach", cmd_attach, "associa ficheiros a uma publicação")
     s.add_argument("post", type=int); s.add_argument("files", nargs="+"); s.add_argument("--cover")
