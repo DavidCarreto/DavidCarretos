@@ -252,7 +252,7 @@ def suggest_times(conn, account_ids: list[str], gap_minutes: int = 90) -> dict[s
             why = "hora habitual da conta (ainda sem métricas suficientes)"
         busy = []
         for r in conn.execute("SELECT scheduled_at FROM posts WHERE account_id=? AND scheduled_at IS NOT NULL "
-                              "AND scheduled_at != '' AND status NOT IN ('rejected','failed')", (acc_id,)):
+                              "AND scheduled_at != '' AND status NOT IN ('rejected','failed','withdrawn')", (acc_id,)):
             try:
                 d = datetime.fromisoformat(r["scheduled_at"])
                 busy.append(d if d.tzinfo else d.replace(tzinfo=tz))

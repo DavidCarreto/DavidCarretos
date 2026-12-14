@@ -535,7 +535,7 @@ def next_grid_themes(conn, account_id: str, n: int) -> list[str]:
     """Os próximos n temas da grelha, a continuar a sequência a partir da última publicação com tema."""
     last = ""
     if conn is not None:
-        for r in conn.execute("SELECT script FROM posts WHERE account_id=? AND status != 'rejected' "
+        for r in conn.execute("SELECT script FROM posts WHERE account_id=? AND status NOT IN ('rejected','withdrawn') "
                               "ORDER BY COALESCE(scheduled_at, created_at) DESC, id DESC LIMIT 40", (account_id,)):
             last = _grid_of(r["script"])
             if last:

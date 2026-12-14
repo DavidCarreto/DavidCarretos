@@ -5,6 +5,7 @@ TikTok recusado e rascunhos do TikTok à espera de serem publicados na app. Copi
 publique na rede e carregue em <b>"✓ Já publiquei"</b>.</p>
 {% if not tg_ok %}<div class="card" style="border-color:var(--gold);margin-bottom:12px">ℹ O Telegram não está configurado: estas publicações só aparecem aqui. Para as receber no telemóvel, configure-o em <a class="gold" href="/configurar">⚙ Configurar</a>.</div>{% endif %}
 {% if ok %}<div class="card" style="border-color:var(--success);color:var(--success-text);margin-bottom:12px">✓ Marcada como publicada.</div>{% endif %}
+{% if retirada %}<div class="card" style="margin-bottom:12px">✕ Publicação retirada da lista (não foi publicada; os ficheiros ficam guardados).</div>{% endif %}
 {% if not posts %}<p class="muted">Não há nada para publicar à mão. ✓</p>{% endif %}
 {% for p in posts %}
 <div class="card" style="margin-bottom:12px"><div class="post">
@@ -18,12 +19,33 @@ publique na rede e carregue em <b>"✓ Já publiquei"</b>.</p>
   <textarea readonly rows="5" style="margin-top:6px" id="cap{{ p.id }}">{{ p.caption or '' }}{% if p.tags %}
 
 {{ p.tags }}{% endif %}</textarea>
-  <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+  <div class="row manual-actions" style="gap:8px;margin-top:8px;flex-wrap:wrap">
    <button type="button" class="btn" onclick="navigator.clipboard.writeText(document.getElementById('cap{{ p.id }}').value).then(()=>{this.textContent='✓ Copiada'})">📋 Copiar legenda</button>
    {% for m in p.media %}<a class="btn" href="/media/{{ m.id }}" download>⬇ {{ 'Vídeo' if m.video else 'Imagem' }} {{ loop.index if p.media|length > 1 }}</a>{% endfor %}
-   {% if me.can_create(p.account_id) %}<form method="post" action="/manual/{{ p.id }}/publicado" class="row" style="gap:6px">
-    <input name="link" placeholder="link da publicação (opcional)" style="max-width:240px">
-    <button class="btn gold">✓ Já publiquei</button></form>{% endif %}
+   {% if me.can_create(p.account_id) or me.can_approve(p.account_id) %}<div class="manual-done">
+    {% if me.can_create(p.account_id) %}<form method="post" action="/manual/{{ p.id }}/publicado" id="pub{{ p.id }}" class="manual-link">
+     <input name="link" placeholder="link da publicação (opcional)" aria-label="link da publicação (opcional)"></form>{% endif %}
+    <div class="manual-btns">
+     {% if me.can_create(p.account_id) %}<button class="btn gold" form="pub{{ p.id }}">✓ Já publiquei</button>{% endif %}
+     {% if me.can_approve(p.account_id) %}<form method="post" action="/manual/{{ p.id }}/retirar" data-confirm="Retirar esta publicação da lista? Não foi publicada.">
+      <button class="btn">✕ Retirar</button></form>{% endif %}
+    </div></div>{% endif %}
   </div>
  </div></div></div>
-{% endfor %}{% endblock %}
+{% endfor %}
+<style>
+.manual-done{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1 1 320px;min-width:0}
+.manual-link{flex:1 1 200px;min-width:0;margin:0}
+.manual-link input{width:100%;max-width:260px;box-sizing:border-box}
+.manual-btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.manual-btns form{margin:0}
+@media (max-width:560px){
+ .manual-actions>.btn,.manual-actions>a.btn{flex:1 1 auto;text-align:center}
+ .manual-done{flex-basis:100%}
+ .manual-link input{max-width:none}
+ .manual-btns{width:100%}
+ .manual-btns>.btn,.manual-btns>form{flex:1 1 0}
+ .manual-btns form .btn,.manual-btns>.btn{width:100%;white-space:nowrap}
+}
+</style>
+{% endblock %}

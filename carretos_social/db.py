@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS posts (
     media_ids TEXT DEFAULT '[]',
     cover_id INTEGER,
     scheduled_at TEXT,                  -- ISO, fuso horário da estratégia
-    status TEXT NOT NULL DEFAULT 'idea',-- idea | draft | approved | published | failed | assist_sent
+    status TEXT NOT NULL DEFAULT 'idea',-- idea | draft | approved | published | failed | assist_sent | tiktok_draft | rejected | withdrawn
     remote_id TEXT,
     remote_url TEXT,
     error TEXT,

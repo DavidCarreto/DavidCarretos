@@ -74,3 +74,11 @@ pré-visualização na Agenda, aviso nas colaborações. Restantes contas sem al
   e `docs/editor/`. As versões já gravadas pelo editor continuam nas publicações (nada se apagou da base de dados).
 - O **editor de vídeo próprio do Studio** (`carretos_social/media/video_editor.py`: cortes, legendas, montagens) fica.
 - As chaves antigas que ainda estejam no `.env` do servidor deixam de ser lidas (não fazem nada).
+
+## 14/12/2026 · «Publicar à mão»: botão «✕ Retirar»
+- Cada publicação em «Publicar à mão» (/manual) tem «✕ Retirar» ao lado de «✓ Já publiquei», com confirmação
+  («Retirar esta publicação da lista? Não foi publicada.»). Só aparece a quem tem «Aprovar» nessa conta.
+- Retirar = estado novo **«retirada»** (`withdrawn`): sai da lista, não conta como publicada (métricas, resumo semanal,
+  calendário da equipa, histórico), não se aprova nem rejeita outra vez e **não apaga ficheiros** (pode apagar-se
+  depois com `apagar-publicacoes`, se o David quiser).
+- Diagnóstico na consola (só lê): `carretos manual-lista 11 12 13`.

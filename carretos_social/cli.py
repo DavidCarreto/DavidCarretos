@@ -894,6 +894,22 @@ def cmd_frases_proibidas(a):
     print("(As fichas «interno»/«em desenvolvimento» nunca se publicam; as respostas já enviadas não se apagam aqui.)")
 
 
+def cmd_manual_lista(a):
+    """Diagnóstico (só lê): publicações em «Publicar à mão» (Enviado p/ telemóvel e rascunhos do TikTok)."""
+    with connect() as conn:
+        rows = conn.execute("SELECT id, account_id, status, title, scheduled_at FROM posts "
+                            "WHERE status IN ('assist_sent','tiktok_draft') ORDER BY id").fetchall()
+        wanted = [int(x) for x in (a.ids or [])]
+        for pid in wanted:
+            r = conn.execute("SELECT id, status FROM posts WHERE id=?", (pid,)).fetchone()
+            ok = r and r["status"] in ("assist_sent", "tiktok_draft")
+            print(f"#{pid}: " + (f"na lista ({r['status']}) → botão «✕ Retirar» aparece a quem tem «Aprovar»" if ok
+                                 else f"NÃO está na lista (estado: {r['status'] if r else 'não existe'})"))
+    print(f"\nEm «Publicar à mão»: {len(rows)} publicação(ões)")
+    for r in rows:
+        print(f"  #{r['id']} · {r['account_id']} · {r['status']} · {(r['scheduled_at'] or 'sem data')[:16]} · {(r['title'] or '')[:60]}")
+
+
 def cmd_reject(a):
     with connect() as conn:
         for pid in a.ids:
@@ -907,7 +923,7 @@ def cmd_calendar(a):
     with connect() as conn:
         rows = calendar(conn, start, a.days)
     icons = {"idea": "💭", "draft": "📝", "approved": "✅", "published": "🚀", "failed": "⚠️",
-             "assist_sent": "📲", "rejected": "✖"}
+             "assist_sent": "📲", "rejected": "✖", "withdrawn": "✕"}
     day = None
     for r in rows:
         d = r["scheduled_at"][:10]
@@ -1797,6 +1813,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--estado", choices=["idea", "draft", "approved"], help="por defeito: 'draft' (Para aprovar)")
     s = add("backup", cmd_backup, "cópia de segurança da base de dados (data/backups/)")
     s.add_argument("motivo", nargs="?", default="manual")
+    s = add("manual-lista", cmd_manual_lista, "diagnóstico (só lê): publicações em «Publicar à mão» e se têm o botão Retirar")
+    s.add_argument("ids", nargs="*", help="números a confirmar (ex.: 11 12 13)")
     s = add("frases-proibidas", cmd_frases_proibidas,
             "diagnóstico (só lê): palavras proibidas nos textos públicos (Conhecimento, ⚙, respostas enviadas)")
     s = add("telegram-destino", cmd_telegram_destino,

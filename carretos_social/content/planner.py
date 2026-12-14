@@ -128,7 +128,7 @@ def next_free_slot(conn, account_id: str, after: datetime | None = None, horizon
     times = sorted(_times_for(conn, account_id, cfg))
     allowed = cfg.get("days", WEEKDAYS)
     taken = {r["scheduled_at"][:16] for r in conn.execute(
-        "SELECT scheduled_at FROM posts WHERE account_id=? AND scheduled_at IS NOT NULL AND status != 'rejected'",
+        "SELECT scheduled_at FROM posts WHERE account_id=? AND scheduled_at IS NOT NULL AND status NOT IN ('rejected','withdrawn')",
         (account_id,))}
     for d in range(horizon_days):
         day = (start + _td(days=d)).date()

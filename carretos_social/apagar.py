@@ -18,7 +18,7 @@ from .config import ROOT
 
 APAGAVEIS = {
     "idea": "Ideia", "draft": "Para aprovar", "approved": "Aprovado", "failed": "Falhou", "rejected": "Rejeitado",
-    "assist_sent": "Enviado p/ telemóvel", "tiktok_draft": "Rascunho do TikTok",
+    "assist_sent": "Enviado p/ telemóvel", "tiktok_draft": "Rascunho do TikTok", "withdrawn": "Retirada",
 }
 NOMES = {"published": "Publicado", "publishing": "A publicar"}
 

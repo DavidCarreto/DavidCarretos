@@ -101,7 +101,8 @@ tpl = Jinja2Templates(directory=HERE / "templates")
 STATUS = {"idea": ("Ideia", "#98A2B3"), "draft": ("Para aprovar", "#F79009"), "approved": ("Aprovado", "#12B76A"),
           "published": ("Publicado", "#6366F1"), "failed": ("Falhou", "#D92D20"), "publishing": ("A publicar…", "#2E90FA"),
           "assist_sent": ("Enviado p/ telemóvel", "#7A5AF8"),
-          "tiktok_draft": ("No TikTok: falta publicar na app", "#06AED4"), "rejected": ("Rejeitado", "#667085")}
+          "tiktok_draft": ("No TikTok: falta publicar na app", "#06AED4"), "rejected": ("Rejeitado", "#667085"),
+          "withdrawn": ("Retirada (não publicada)", "#98A2B3")}
 ICON = {"instagram": "IG", "tiktok": "TT", "facebook_profile": "FB", "facebook_page": "FB", "linkedin_member": "in",
         "linkedin_org": "in", "youtube": "YT"}
 DIAS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
@@ -619,7 +620,7 @@ def calendar_page(request: Request, mes: str = "", grupo: str = ""):
     with connect() as conn:
         rows = [_post_view(conn, r) for r in conn.execute(
             f"SELECT * FROM posts WHERE substr(scheduled_at,1,10) >= ? AND substr(scheduled_at,1,10) < ? "
-            f"AND status != 'rejected' AND {where} ORDER BY scheduled_at", [start.isoformat(), end.isoformat(), *params])]
+            f"AND status NOT IN ('rejected','withdrawn') AND {where} ORDER BY scheduled_at", [start.isoformat(), end.isoformat(), *params])]
     if grupo:
         rows = [p for p in rows if p["group"]["id"] == grupo]
     by_day: dict[str, list] = {}
@@ -1258,6 +1259,8 @@ def post_action(request: Request, pid: int, action: str = Form(...), caption: st
             return RedirectResponse("/tarefas", 303)
         if action in ("aprovar", "rejeitar") and row["status"] in ("published", "assist_sent", "tiktok_draft"):
             return _forbidden("Esta publicação já saiu: não se aprova nem rejeita outra vez.")
+        if action in ("aprovar", "rejeitar") and row["status"] == "withdrawn":
+            return _forbidden("Esta publicação foi retirada de «Publicar à mão»: não se aprova nem rejeita outra vez.")
         if action == "aprovar":
             problems = all_problems(conn, get_post(conn, pid))
             if problems:   # fica (ou vai) para a página da publicação, com o erro em cima
@@ -1367,7 +1370,7 @@ def knowledge_page(request: Request, marca: str = "geral", ok: str = "", erro: s
         novos = kb.new_base_items(conn, marca)
         hist = kb.history(conn, marca)
         accs = {i: a for i, a in accounts().items() if marca == "todas" or facts_brand(i) == marca}
-        caps = [r["caption"] or "" for r in conn.execute("SELECT account_id, caption FROM posts WHERE status != 'rejected'")
+        caps = [r["caption"] or "" for r in conn.execute("SELECT account_id, caption FROM posts WHERE status NOT IN ('rejected','withdrawn')")
                 if r["account_id"] in accs]
     texts = [i["text"] for i in its if i["status"] == "publicavel"]
     used = {u["fact"]: u for u in usage(texts, caps)}
@@ -2510,7 +2513,7 @@ def public_file(name: str):
 
 # ------------------------------------------------------------------ para publicar à mão
 @app.get("/manual", response_class=HTMLResponse)
-def manual_page(request: Request, ok: str = ""):
+def manual_page(request: Request, ok: str = "", retirada: str = ""):
     """Posts em modo assistido (Facebook pessoal, página LinkedIn, TikTok recusado) e rascunhos do TikTok por
     publicar: legenda para copiar, ficheiros para descarregar e "Já publiquei"."""
     me = request.state.user
@@ -2519,7 +2522,7 @@ def manual_page(request: Request, ok: str = ""):
         rows = [_post_view(conn, r) for r in conn.execute(
             f"SELECT * FROM posts WHERE status IN ('assist_sent','tiktok_draft') AND {clause} "
             "ORDER BY scheduled_at DESC, id DESC LIMIT 60", args)]
-    return _render(request, "manual.html", {"posts": rows, "ok": ok, "page": "manual",
+    return _render(request, "manual.html", {"posts": rows, "ok": ok, "retirada": retirada, "page": "manual",
                                             "tg_ok": notify_enabled()})
 
 
@@ -2535,6 +2538,23 @@ def manual_done(request: Request, pid: int, link: str = Form("")):
             fields["remote_url"] = link.strip()
         update_post(conn, pid, _by=me.id, **fields)
     return RedirectResponse("/manual?ok=1", 303)
+
+
+@app.post("/manual/{pid}/retirar")
+def manual_withdraw(request: Request, pid: int):
+    """Retira uma publicação de «Publicar à mão» SEM a publicar: estado «retirada» (withdrawn). Não conta como
+    publicada (métricas, histórico, resumo semanal) e não apaga ficheiros. Só quem tem «Aprovar» nessa conta."""
+    me = request.state.user
+    with connect() as conn:
+        row = get_post(conn, pid)
+        if not row:
+            return HTMLResponse("não encontrado", 404)
+        if not me.can_approve(row["account_id"]):
+            return _forbidden("Para retirar é preciso ter «Aprovar» nesta conta.")
+        if row["status"] not in ("assist_sent", "tiktok_draft"):
+            return RedirectResponse("/manual", 303)
+        update_post(conn, pid, _by=me.id, status="withdrawn")
+    return RedirectResponse("/manual?retirada=1", 303)
 
 
 # ------------------------------------------------------------------ respostas automáticas (webhooks da Meta)
