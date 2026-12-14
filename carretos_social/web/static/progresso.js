@@ -27,7 +27,8 @@ window.Progresso = (function () {
         ${c.quando_porque ? `<div class="pg-why">${esc(c.quando_porque)}</div>` : ""}${mus}
         ${c.legenda ? `<div class="pg-cap">${esc(c.legenda)}</div>` : ""}
         <div class="pg-msg" role="status"></div>
-        <div class="pg-btns"><button class="btn gold pg-ok" data-semmus="${c.sem_musica ? 1 : 0}">✓ Aprovar</button>${c.abrir ? `<a class="btn" href="${esc(c.abrir)}">Abrir</a>` : ""}${c.outra ? `<button type="button" class="btn pg-outra" data-url="${esc(c.outra)}" data-aviso="${esc(c.outra_aviso || "")}">Outra versão</button>` : ""}</div></form>`;
+        <input type="hidden" name="agora" value="">
+        <div class="pg-btns"><button class="btn gold pg-ok" data-semmus="${c.sem_musica ? 1 : 0}">✓ Aprovar</button><button type="button" class="btn pg-agora">⚡ Publicar agora</button>${c.abrir ? `<a class="btn" href="${esc(c.abrir)}">Abrir</a>` : ""}${c.outra ? `<button type="button" class="btn pg-outra" data-url="${esc(c.outra)}" data-aviso="${esc(c.outra_aviso || "")}">Outra versão</button>` : ""}</div></form>`;
     } else {
       if (c.ja) btns += `<span class="pg-ja">${esc(c.ja)}</span>`;
       if (c.abrir) btns += `<a class="btn primary" href="${esc(c.abrir)}">Abrir</a>`;
@@ -58,6 +59,15 @@ window.Progresso = (function () {
         if (outra.dataset.aviso && !outra.dataset.armed) { outra.dataset.armed = "1"; msg.textContent = "⚠ " + outra.dataset.aviso + " Carrega outra vez."; return; }
         await fetch(outra.dataset.url, { method: "POST", headers: { accept: "application/json" } }); reload();
       };
+      const agora = f.querySelector(".pg-agora");
+      if (agora) agora.onclick = () => {
+        if (!agora.dataset.armed) {
+          agora.dataset.armed = "1"; agora.textContent = "⚡ Confirmar: publicar já";
+          msg.textContent = "Vai sair já (dentro de 1 a 2 minutos), em vez da hora marcada. Carrega outra vez para confirmar.";
+          return;
+        }
+        f.agora.value = "1"; ok.dataset.armed = "1"; f.requestSubmit(ok);
+      };
       f.onsubmit = async e => {
         e.preventDefault();
         if (ok.dataset.semmus === "1" && !(sel && sel.value) && !ok.dataset.armed) {
@@ -68,7 +78,8 @@ window.Progresso = (function () {
         let r = { ok: false, msg: "Erro de ligação. Tenta outra vez." };
         try { r = await (await fetch("/criar/aprovar/" + f.dataset.post, { method: "POST", body: new FormData(f) })).json(); } catch (err) {}
         msg.textContent = r.msg; msg.className = "pg-msg " + (r.ok ? "ok" : "bad");
-        ok.disabled = false; delete ok.dataset.armed;
+        ok.disabled = false; delete ok.dataset.armed; f.agora.value = "";
+        if (agora) { delete agora.dataset.armed; agora.textContent = "⚡ Publicar agora"; }
         if (r.ok) setTimeout(reload, 1500);
       };
     });

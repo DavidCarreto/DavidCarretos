@@ -100,3 +100,44 @@ def test_pendentes_traz_a_hora_ja_preenchida(client, tmp_path):
     import re
     m = re.search(r'name="quando" value="([0-9T:\-]{16})"', card)
     assert m, "a hora sugerida devia vir no campo"
+
+
+def test_pedir_legenda_a_ia_ja_nao_falha(monkeypatch):
+    """14/12/2026: havia duas funções _ai_caption e a 2.ª apagava a 1.ª («takes 1 positional argument but 3 were
+    given»). A legenda pela IA chama a função certa; a etiqueta «Conteúdo gerado com IA» tem nome próprio."""
+    import inspect
+    from carretos_social import cli
+    assert list(inspect.signature(cli._ai_caption).parameters) == ["acc", "fmt", "brief"]
+    assert cli._with_ai_label("Olá").endswith("Conteúdo gerado com IA")
+    src = inspect.getsource(cli)
+    assert src.count("def _ai_caption(") == 1
+    from carretos_social.db import add_post, connect
+    with connect() as conn:
+        pid = add_post(conn, account_id="ig_carretosgroup", format="image", title="Travões", hook="Sinais",
+                       status="draft")
+    monkeypatch.setattr(cli, "_ai_caption", lambda acc, fmt, brief: ("Legenda nova", ["#mercedes"]))
+    a = cli.build_parser().parse_args(["legenda-ia", str(pid)])
+    a.fn(a)
+    with connect() as conn:
+        assert conn.execute("SELECT caption FROM posts WHERE id=?", (pid,)).fetchone()["caption"].startswith("Legenda nova")
+
+
+def test_publicar_agora_no_cartao_e_em_pendentes(client, tmp_path):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from carretos_social.db import connect
+    from carretos_social.scheduler import due_posts
+    pid = _story(tmp_path, when="2030-01-01T18:00:00+00:00")
+    r = client.post(f"/criar/aprovar/{pid}", data={"agora": "1"}).json()
+    assert r["ok"] and "publicar já" in r["msg"]
+    with connect() as conn:
+        row = conn.execute("SELECT status, scheduled_at FROM posts WHERE id=?", (pid,)).fetchone()
+        assert row["status"] == "approved" and row["scheduled_at"][:4] != "2030"
+        assert pid in [p["id"] for p in due_posts(conn, datetime.now(ZoneInfo("Europe/Lisbon")).replace(second=59))]
+    pid2 = _story(tmp_path, when="2030-01-01T18:00:00+00:00")
+    assert "⚡ Publicar agora" in client.get("/aprovar").text
+    r = client.post(f"/post/{pid2}", data={"action": "aprovar_agora"}, follow_redirects=False)
+    assert r.status_code == 303
+    with connect() as conn:
+        row = conn.execute("SELECT status, scheduled_at FROM posts WHERE id=?", (pid2,)).fetchone()
+        assert row["status"] == "approved" and row["scheduled_at"][:4] != "2030"

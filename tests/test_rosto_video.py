@@ -289,9 +289,9 @@ def test_budget_blocks_generation_with_clear_message(falenv, monkeypatch):
 
 
 def test_ai_label_on_youtube_and_caption(monkeypatch):
-    from carretos_social.cli import _ai_caption
-    assert _ai_caption("Olá").endswith("Conteúdo gerado com IA")
-    assert _ai_caption("Olá\n\nConteúdo gerado com IA").count("Conteúdo gerado com IA") == 1
+    from carretos_social.cli import _with_ai_label
+    assert _with_ai_label("Olá").endswith("Conteúdo gerado com IA")
+    assert _with_ai_label("Olá\n\nConteúdo gerado com IA").count("Conteúdo gerado com IA") == 1
 
 
 # ------------------------------------------------------------------ página

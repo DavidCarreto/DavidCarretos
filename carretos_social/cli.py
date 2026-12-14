@@ -646,6 +646,8 @@ def cmd_caption_ai(a):
     """Pede à IA a legenda de uma publicação que ainda não a tem (a partir do título, gancho e frases)."""
     with connect() as conn:
         row, extra = _post_meta(conn, a.post)
+        if row["format"] == "story":
+            raise SystemExit(f"A #{a.post} é uma story: não leva legenda (o texto vai na própria imagem).")
         acc = account(row["account_id"])
         ids = json.loads(row["media_ids"] or "[]")
         frases = [json.loads(m["meta"] or "{}").get("frase") for m in conn.execute(
@@ -1670,7 +1672,9 @@ def cmd_importar_drive(a):
 AI_LABEL = "Conteúdo gerado com IA"
 
 
-def _ai_caption(text: str) -> str:
+def _with_ai_label(text: str) -> str:
+    """Junta «Conteúdo gerado com IA» à legenda (imagens/vídeos com o rosto). Antes chamava-se também _ai_caption
+    e apagava a função da legenda pela IA (14/12/2026: «Pedir legenda à IA» falhava sempre)."""
     text = (text or "").rstrip()
     return text if AI_LABEL.lower() in text.lower() else f"{text}\n\n{AI_LABEL}".strip()
 
@@ -1732,7 +1736,7 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
                      fal={"estimate": est, "cost": cost})
         post_id = add_post(conn, account_id=acc.id, format="carousel" if kind == "carrossel" else "image",
                            title=plan.get("title") or topic[:80], hook=plan["slides"][0]["texto"],
-                           caption=_ai_caption(_safe(acc.id, plan.get("caption") or "")),
+                           caption=_with_ai_label(_safe(acc.id, plan.get("caption") or "")),
                            hashtags=plan.get("hashtags") or [], media_ids=ids, cover_id=ids[0],
                            script=json.dumps(extra, ensure_ascii=False), scheduled_at=_when(conn, acc.id, schedule),
                            pillar="", status="draft")
@@ -1779,7 +1783,7 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
         extra.update(fal={"estimate": est["usd_total"], "cost": res["fal_cost"], "mode": mode,
                           "steps": res.get("fal_steps", [])}, cover_text=res.get("cover_text"))
         post_id = add_post(conn, account_id=acc.id, format="reel" if acc.platform == "instagram" else "video",
-                           title=title, hook=title, caption=_ai_caption(_safe(acc.id, caption)), hashtags=tags,
+                           title=title, hook=title, caption=_with_ai_label(_safe(acc.id, caption)), hashtags=tags,
                            media_ids=[vid], cover_id=cov, script=json.dumps(extra, ensure_ascii=False),
                            scheduled_at=_when(conn, acc.id, schedule), pillar="", status="draft")
         print(f"Publicação #{post_id} criada (rascunho). Custo real: {res['fal_cost']:.4f} USD")
@@ -1846,7 +1850,7 @@ def cmd_rosto_comparar(a):
                        f"Escolhe o melhor em «🧑 O meu rosto» → Comparação de lip-sync.\n\n{phrase}")
             pid = add_post(conn, account_id=acc.id, format="reel" if acc.platform == "instagram" else "video",
                            title=f"[TESTE] Lip-sync · {r['label']}"[:80], hook=r["label"],
-                           caption=_ai_caption(caption), hashtags=[], media_ids=[vid], cover_id=cov,
+                           caption=_with_ai_label(caption), hashtags=[], media_ids=[vid], cover_id=cov,
                            script=json.dumps(extra, ensure_ascii=False), scheduled_at=None, pillar="",
                            status="draft")
             made.append({"post_id": pid, "key": r["key"], "label": r["label"], "cost": round(r["cost"] + share, 4),

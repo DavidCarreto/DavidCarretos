@@ -681,6 +681,12 @@ def approve_page(request: Request):
                                              "msg": request.query_params.get("msg", "")})
 
 
+def _now_local() -> str:
+    """Agora, em hora de Lisboa (AAAA-MM-DDTHH:MM), para «⚡ Publicar agora»: o agendador publica no minuto seguinte."""
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("Europe/Lisbon")).strftime("%Y-%m-%dT%H:%M")
+
+
 def _suggestion(conn, p: dict) -> dict:
     """{"sug_when": "AAAA-MM-DDTHH:MM", "sug_porque": "…"} para uma publicação sem data (vazio se já tem)."""
     if p.get("scheduled_at"):
@@ -1239,6 +1245,8 @@ def post_action(request: Request, pid: int, action: str = Form(...), caption: st
     from ..media.formats import format_for, kind_of, kinds_for
     from ..scheduler import all_problems, parse_dt
     me = request.state.user
+    if action == "aprovar_agora":                    # «⚡ Publicar agora»: hora = já, e aprova (sai no minuto seguinte)
+        quando, action = _now_local(), "aprovar"
     with connect() as conn:
         row = get_post(conn, pid)
         acc = row["account_id"]

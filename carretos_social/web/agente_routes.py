@@ -162,6 +162,10 @@ async def approve_here(request: Request, pid: int):
     me = request.state.user
     form = await request.form()
     quando = str(form.get("quando") or "").strip()
+    agora = str(form.get("agora") or "") == "1"            # «⚡ Publicar agora»
+    if agora:
+        from .app import _now_local
+        quando = _now_local()
     musica = str(form.get("musica") or "").strip()
     try:
         secs = max(5, min(60, int(form.get("musica_segundos") or 15)))
@@ -189,10 +193,13 @@ async def approve_here(request: Request, pid: int):
             jobs.enqueue("musica-post", ["--post", str(pid), "--music", musica, "--seconds", str(secs), "--approve"],
                          f"Música e aprovar #{pid}", user_id=me.id, conn=conn)
             return JSONResponse({"ok": True, "msg": "🎵 A juntar a música (cerca de 1 minuto); fica aprovada logo a "
-                                                   "seguir. O cartão novo aparece aqui em cima."})
+                                                   "seguir" + (" e sai a seguir" if agora else "") +
+                                                   ". O cartão novo aparece aqui em cima."})
         update_post(conn, pid, _by=me.id, status="approved", error=None, approved_by=me.id,
                     _note="aprovada no cartão de «Criar com IA»")
         when = get_post(conn, pid)["scheduled_at"] or ""
+    if agora:
+        return JSONResponse({"ok": True, "msg": "⚡ Aprovada para publicar já: sai dentro de 1 a 2 minutos."})
     return JSONResponse({"ok": True, "msg": f"✓ Aprovada: sai a {when[8:10]}/{when[5:7]} às {when[11:16]}."})
 
 
