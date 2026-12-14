@@ -120,13 +120,15 @@ def test_poll_items_format_skips_own_and_old(ttb, monkeypatch):
     _link(monkeypatch)
     items = tb.poll("tt_carretosgroup")
     assert {i["external_id"] for i in items} == {"C1", "C3", "C5"}
+    params = next(k["params"] for m, u, k in calls if u.endswith("/comment/list/"))
+    assert params["sort_field"] == "create_time" and params["sort_order"] == "desc"     # os mais recentes primeiro
     c1 = next(i for i in items if i["external_id"] == "C1")
     assert c1 == {"account_id": "tt_carretosgroup", "network": "tiktok", "kind": "comment", "external_id": "C1",
                   "author_id": "U1", "author": "rui_m", "text": "Que máquina! 🔥", "context": "V1", "own": "BIZ1"}
     assert next(i for i in items if i["external_id"] == "C3")["context"] == "V1|C1"
-    # só o vídeo recente; header Access-Token
+    # os vídeos mais recentes, sejam de quando forem (14/12/2026: antes só os dos últimos 14 dias); header Access-Token
     vids = [k["params"]["video_id"] for m, u, k in calls if u.endswith("/comment/list/")]
-    assert vids == ["V1"] and all(k["headers"]["Access-Token"] == "AT" for m, u, k in calls if "/business/" in u)
+    assert vids == ["V1", "V0"] and all(k["headers"]["Access-Token"] == "AT" for m, u, k in calls if "/business/" in u)
     since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 86400))
     assert {i["external_id"] for i in tb.poll("tt_carretosgroup", since)} == {"C1", "C3"}
 
@@ -137,7 +139,9 @@ def test_poll_all_feeds_inbox(ttb, monkeypatch):
     _link(monkeypatch)
     got = []
     monkeypatch.setattr(inbox, "receive_items", lambda items, background=True: got.extend(items) or [1] * len(items))
-    assert tb.poll_all(force=True) and got == []                             # 1.ª leitura: só daqui para a frente
+    # 1.ª leitura sem data de ligação: as últimas 24 h (C1 e C3); o antigo (C5) e os da própria conta ficam de fora
+    assert tb.poll_all(force=True) and {i["external_id"] for i in got} == {"C1", "C3"}
+    got.clear()
     import json
     st = json.loads(tb._state_path().read_text())
     st["since"]["tt_carretosgroup"] = "2000-01-01T00:00:00"

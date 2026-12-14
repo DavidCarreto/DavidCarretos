@@ -910,6 +910,67 @@ def cmd_manual_lista(a):
         print(f"  #{r['id']} · {r['account_id']} · {r['status']} · {(r['scheduled_at'] or 'sem data')[:16]} · {(r['title'] or '')[:60]}")
 
 
+def cmd_tiktok_diagnostico(a):
+    """Diagnóstico dos comentários do TikTok (só lê: pedidos GET à API; não entrega ao inbox, não responde, não apaga).
+    Mostra os vídeos lidos, quantos comentários cada um devolve, o que fica de fora e porquê, e procura um texto."""
+    import json as _json
+    from . import config as _c, tiktok_business as ttb
+    from .db import connect as _connect
+    try:
+        st = _json.loads(ttb._state_path().read_text(encoding="utf-8")) if ttb._state_path().exists() else {}
+    except (OSError, ValueError):
+        st = {}
+    print(f"App TikTok for Business: {'configurada' if ttb.configured() else 'NÃO configurada (TTB_APP_ID/TTB_APP_SECRET)'}")
+    for acc_id in ([a.conta] if a.conta else ttb.ALLOWED):
+        print(f"\n== {acc_id} ==")
+        print("Estado:", ttb.status(acc_id)["text"])
+        if not ttb.linked(acc_id):
+            continue
+        try:
+            info = ttb.account_info(acc_id)
+            print(f"Conta na API: @{info.get('username', '?')} · {info.get('display_name', '')}")
+        except Exception as exc:  # noqa: BLE001
+            from .redact import redact
+            print("Conta na API: ERRO", redact(str(exc))[:300])
+        old_since = (st.get("since") or {}).get(acc_id, "")
+        since = ttb.start_of_reading(acc_id, _json.loads(_json.dumps(st)))   # cópia: não grava nada
+        print(f"Início da leitura: antes {old_since[:16].replace('T', ' ') or '(nenhum)'} · com a correção "
+              f"{since[:16].replace('T', ' ')}")
+        try:
+            res = ttb.scan(acc_id, since)
+        except Exception as exc:  # noqa: BLE001
+            from .redact import redact
+            print("Leitura: ERRO", redact(str(exc))[:300])
+            continue
+        print(f"Vídeos lidos: {len(res['videos'])}")
+        for v in res["videos"]:
+            print(f"  {v['id']} · {v['quando'][:16].replace('T', ' ')} · {v['comentarios']} comentário(s) · {v['legenda']}")
+        for e in res["errors"]:
+            print("  ERRO", e)
+        if res.get("raw_keys"):
+            print("Campos de um comentário (API):", ", ".join(res["raw_keys"]))
+        print("Ficam de fora:", ", ".join(f"{n} {k}" for k, n in res["skipped"].items()) or "nenhum")
+        with _connect() as conn:
+            have = {r["external_id"] for r in conn.execute("SELECT external_id FROM inbox WHERE network='tiktok'")}
+        pend = [i for i in res["items"] if i["external_id"] not in have]
+        print(f"Entrariam no Studio na próxima leitura: {len(pend)} "
+              f"({sum(1 for i in pend if i.get('late'))} com atraso → só aprovação, nunca resposta automática)")
+        txt = (" ".join(a.texto or [])).strip().lower()
+        if txt:
+            hits = [x for x in res["seen"] if txt in (x["texto"] or "").lower()]
+            print(f"Procura «{txt}»: {len(hits)}")
+            for x in hits:
+                where = ("já está no Studio" if x["id"] in have else
+                         f"FICA DE FORA: {x['fica_de_fora']}" if x["fica_de_fora"] else "entra na próxima leitura")
+                print(f"  {x['quando'][:16].replace('T', ' ')} · {x['autor']} · vídeo {x['video']} · «{x['texto']}» → {where}")
+        recent = sorted(res["seen"], key=lambda x: x["quando"] or "", reverse=True)[:8]
+        if recent:
+            print("Comentários mais recentes devolvidos pela API:")
+            for x in recent:
+                print(f"  {x['quando'][:16].replace('T', ' ')} · {x['autor']} · «{x['texto'][:60]}»"
+                      f"{' · de fora: ' + x['fica_de_fora'] if x['fica_de_fora'] else ''}")
+
+
 def cmd_reject(a):
     with connect() as conn:
         for pid in a.ids:
@@ -1813,6 +1874,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--estado", choices=["idea", "draft", "approved"], help="por defeito: 'draft' (Para aprovar)")
     s = add("backup", cmd_backup, "cópia de segurança da base de dados (data/backups/)")
     s.add_argument("motivo", nargs="?", default="manual")
+    s = add("tiktok-diagnostico", cmd_tiktok_diagnostico,
+            "diagnóstico (só lê): o que a API do TikTok devolve (vídeos, comentários, filtros) e procura um texto")
+    s.add_argument("--conta", default="")
+    s.add_argument("texto", nargs="*")
     s = add("manual-lista", cmd_manual_lista, "diagnóstico (só lê): publicações em «Publicar à mão» e se têm o botão Retirar")
     s.add_argument("ids", nargs="*", help="números a confirmar (ex.: 11 12 13)")
     s = add("frases-proibidas", cmd_frases_proibidas,

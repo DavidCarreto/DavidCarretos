@@ -342,6 +342,9 @@ def receive(payload: dict, background: bool = True) -> list[int]:
     return receive_items(parse(payload), background)
 
 
+LATE_NOTE = "lido com atraso"          # comentários recuperados (ex.: TikTok, 14/12/2026): nunca saem sozinhos
+
+
 def receive_items(items: list[dict], background: bool = True) -> list[int]:
     if not meta_on():                                    # interruptor geral desligado: o Facebook/Instagram não entra
         items = [e for e in items if e.get("network") not in META_NETWORKS]
@@ -359,6 +362,8 @@ def receive_items(items: list[dict], background: bool = True) -> list[int]:
                 note = "comentário de outra conta ligada ao Carretos Studio"
             elif not e["account_id"]:
                 status, note = "ignorado", "conta não ligada no Carretos Studio"
+            if e.get("late") and status == "novo":
+                note = "; ".join(x for x in (note, LATE_NOTE) if x)
             ids.append(conn.execute(
                 "INSERT INTO inbox(account_id, network, kind, external_id, author_id, author, text, context, status, "
                 "note, created_at, parent_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -1023,6 +1028,8 @@ def process(item_id: int, wait: int = 0, force_propose: bool = False) -> str:
             action, why = decide(acc, row["kind"], res, limit_reached=limit_reached)
             if action == "auto" and no_auto:
                 action, why = "aprovacao", no_auto
+            if action == "auto" and LATE_NOTE in (row["note"] or ""):
+                action, why = "aprovacao", "comentário lido com atraso: espera aprovação (nunca responde sozinho)"
             from .poucos_canais import ADMITS
             if action == "auto" and ADMITS.search(res.get("reply") or ""):
                 action, why = "aprovacao", "a resposta pede desculpa/assume culpa: espera aprovação (só lamentar)"

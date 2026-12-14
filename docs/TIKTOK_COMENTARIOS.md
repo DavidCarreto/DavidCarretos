@@ -60,6 +60,32 @@ O token de acesso fica só em memória e renova-se sozinho com o refresh token.
 - O estado vem do `.env` e de `data/tiktok_comentarios.json` (última leitura por conta): abrir as páginas não
   chama a API da TikTok.
 
+## O que se lê e porquê (correção de 14/12/2026)
+
+O comentário do David de 13/12/2026, 23:50 («como posso saber o preço da revisão?») não entrou: todas as leituras
+diziam «0 novo(s)». No código havia três filtros que o podiam deixar de fora; foram os três corrigidos:
+
+1. **Vídeos:** só se liam os vídeos publicados nos últimos 14 dias. Agora lêem-se sempre os **20 mais recentes**,
+   sejam de quando forem (comentários novos em vídeos antigos também entram).
+2. **Comentários de cada vídeo:** só a 1.ª página (30) na ordem por omissão da TikTok. Agora pede-se
+   `sort_field=create_time`, `sort_order=desc` e `include_replies=true` (os mais recentes primeiro) e lêem-se até 2
+   páginas. Se a TikTok recusar estes parâmetros, repete-se sem eles.
+3. **Início da contagem:** na 1.ª leitura o Studio só contava daí para a frente; o que foi escrito entre a ligação
+   da conta e essa leitura ficava de fora. Agora conta desde a **data da ligação** (`TTB_…_LINKED_AT`) ou, sem ela,
+   **24 h antes** da 1.ª leitura. O estado antigo (`data/tiktok_comentarios.json`) é corrigido uma vez.
+
+**Segurança:** um comentário lido com mais de 2 h de atraso (como este) entra com a nota «lido com atraso» e
+**nunca tem resposta automática**: avisa no Telegram e fica à espera de aprovação.
+
+Cada leitura fica no registo do agendador com o detalhe: «N comentário(s) novo(s) · X vídeo(s), Y comentário(s)
+lidos; de fora: … (escrito pela própria conta / anterior ao início da leitura)» e os erros da API por vídeo.
+Comentários de outra conta do mesmo dono (ex.: o TikTok pessoal do David) **não** ficam de fora: entram com a nota
+«comentário de outra conta ligada ao Carretos Studio» (em «Responder sozinho» total não se responde a contas nossas).
+
+Diagnóstico na consola (só lê, não entrega ao Studio, não responde):
+`sudo -u carretos .venv/bin/carretos tiktok-diagnostico como posso saber o preço` → vídeos lidos e quantos
+comentários cada um devolve, campos da API, o que fica de fora e porquê, e onde está o comentário procurado.
+
 ## Por confirmar no portal
 
 - URL de autorização das contas TikTok (account holder), como o portal da app «Carretos Studio Comentarios» mostra

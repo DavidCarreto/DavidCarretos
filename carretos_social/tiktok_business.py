@@ -32,8 +32,11 @@ REFRESH = f"{API}/tt_user/oauth2/refresh_token/"
 ALLOWED = ("tt_carretosgroup", "tt_carretoclips")        # só as contas da empresa/marca; nunca a pessoal
 CALLBACK_PATH = "/contas/tiktok-business/callback"
 LIGAR_PATH = "/contas/tiktok-business/ligar"
-DAYS = 14                                                # vídeos dos últimos N dias
-MAX_VIDEOS = 20
+DAYS = 14                                                # (antigo) já não limita: ver videos()
+MAX_VIDEOS = 20                                          # os 20 vídeos mais recentes, sejam de quando forem
+COMMENT_PAGES = 2                                        # até 2 páginas de 30 comentários por vídeo (mais recentes)
+LATE_HOURS = 2                                           # comentário lido com mais atraso do que isto: só aprovação
+FIRST_READ_HOURS = 24                                    # 1.ª leitura sem data de ligação: conta as últimas 24 h
 
 DM_NOTE = ("As mensagens privadas do TikTok não se podem ler nem responder pelo Carretos Studio: a TikTok não "
            "disponibiliza a API de mensagens (Business Messaging API) às contas da União Europeia. As mensagens "
@@ -206,9 +209,10 @@ def _when(v) -> str:
         return str(v)[:19]
 
 
-def videos(acc, days: int = DAYS) -> list[dict]:
-    """Vídeos dos últimos `days` dias (mais recentes primeiro)."""
-    limit = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+def videos(acc, days: int | None = None) -> list[dict]:
+    """Os MAX_VIDEOS vídeos mais recentes (mais recentes primeiro). Até 14/12/2026 só se liam os dos últimos 14 dias:
+    um comentário novo num vídeo mais antigo nunca entrava. `days` (opcional) volta a limitar pela data."""
+    limit = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds") if days else ""
     out, cursor = [], None
     for _ in range(3):                                    # no máximo 3 páginas
         params = {"business_id": business_id(acc), "max_count": MAX_VIDEOS,
@@ -217,18 +221,40 @@ def videos(acc, days: int = DAYS) -> list[dict]:
             params["cursor"] = cursor
         data = _get(acc, "/business/video/list/", params)
         page = data.get("videos") or data.get("list") or []
-        out += [v for v in page if not _when(v.get("create_time")) or _when(v.get("create_time")) >= limit]
-        if not data.get("has_more") or len(out) >= MAX_VIDEOS or \
-                any(_when(v.get("create_time")) and _when(v.get("create_time")) < limit for v in page):
+        out += [v for v in page if not limit or not _when(v.get("create_time")) or _when(v.get("create_time")) >= limit]
+        if not data.get("has_more") or len(out) >= MAX_VIDEOS or not page:
             break
         cursor = data.get("cursor")
+    out.sort(key=lambda v: _when(v.get("create_time")) or "", reverse=True)
     return out[:MAX_VIDEOS]
 
 
-def _comments(acc, video_id: str) -> list[dict]:
-    data = _get(acc, "/business/comment/list/", {"business_id": business_id(acc), "video_id": video_id,
-                                                  "max_count": 30})
-    return list(data.get("comments") or data.get("list") or [])
+_SORTED = {"sort_field": "create_time", "sort_order": "desc", "include_replies": "true"}
+
+
+def _comments(acc, video_id: str, pages: int = COMMENT_PAGES) -> list[dict]:
+    """Comentários do vídeo, os mais recentes primeiro (até `pages` páginas de 30). Se a TikTok recusar os
+    parâmetros de ordenação, repete sem eles (ordem da TikTok)."""
+    base = {"business_id": business_id(acc), "video_id": video_id, "max_count": 30}
+    extra = dict(_SORTED)
+    out, cursor = [], None
+    for _ in range(max(1, pages)):
+        params = {**base, **extra}
+        if cursor not in (None, ""):
+            params["cursor"] = cursor
+        try:
+            data = _get(acc, "/business/comment/list/", params)
+        except RuntimeError:
+            if not extra:
+                raise
+            extra = {}                                     # sem ordenação: tenta outra vez como antes
+            data = _get(acc, "/business/comment/list/", {**base, **({"cursor": cursor} if cursor else {})})
+        page = list(data.get("comments") or data.get("list") or [])
+        out += page
+        if not data.get("has_more") or not page:
+            break
+        cursor = data.get("cursor")
+    return out
 
 
 def _is_owner(c: dict, bid: str) -> bool:
@@ -253,29 +279,80 @@ def _item(acc, video_id: str, c: dict, bid: str) -> dict:
             "own": bid}
 
 
-def poll(acc, since_iso: str | None = None) -> list[dict]:
-    """Comentários (e respostas) dos vídeos recentes, no formato de inbox.receive_items(). Os escritos pela própria
-    conta ficam de fora; com `since_iso` só os posteriores a essa data. A conta pessoal devolve sempre []."""
+def scan(acc, since_iso: str | None = None) -> dict:
+    """Lê os vídeos e os comentários e diz o que acontece a cada um (para a leitura e para o diagnóstico).
+    Devolve {"items": [...para o inbox...], "videos": [...], "errors": [...], "skipped": {motivo: n}, "seen": [...]}.
+    Só pedidos de leitura (GET): nunca responde nem apaga."""
+    out = {"items": [], "videos": [], "errors": [], "skipped": {}, "seen": []}
     if not allowed(acc) or not linked(acc):
-        return []
+        out["errors"].append("conta não ligada (ou não é da empresa)")
+        return out
     bid = business_id(acc)
-    items = []
+    late = (datetime.now() - timedelta(hours=LATE_HOURS)).isoformat(timespec="seconds")
     for v in videos(acc):
         vid = str(v.get("item_id") or v.get("video_id") or "")
         if not vid:
             continue
-        for c in _comments(acc, vid):
+        info = {"id": vid, "quando": _when(v.get("create_time")), "legenda": (v.get("caption") or "")[:60],
+                "comentarios": 0}
+        out["videos"].append(info)
+        try:
+            comments = _comments(acc, vid)
+        except Exception as exc:  # noqa: BLE001
+            from .redact import redact
+            out["errors"].append(f"vídeo {vid}: {redact(str(exc))[:200]}")
+            continue
+        if comments and "raw_keys" not in out:
+            out["raw_keys"] = sorted(comments[0].keys())          # para confirmar os nomes dos campos
+        for c in comments:
             nested = c.get("reply_list") or c.get("replies_list") or []
             for cc in [c] + [r for r in nested if isinstance(r, dict)]:
                 if cc is not c and not cc.get("parent_comment_id"):
                     cc = {**cc, "parent_comment_id": c.get("comment_id")}
+                info["comentarios"] += 1
                 when = _when(cc.get("create_time"))
-                if _is_owner(cc, bid) or (since_iso and when and when < since_iso[:19]):
-                    continue                              # as nossas respostas e os antigos não contam
                 it = _item(acc, vid, cc, bid)
-                if it["external_id"]:
-                    items.append(it)
-    return items
+                if _is_owner(cc, bid):
+                    why = "escrito pela própria conta"
+                elif since_iso and when and when < since_iso[:19]:
+                    why = f"anterior ao início da leitura ({since_iso[:16].replace('T', ' ')})"
+                elif not it["external_id"]:
+                    why = "sem id do comentário"
+                else:
+                    why = ""
+                    if when and when < late:
+                        it["late"] = True                 # lido com atraso: nunca responde sozinho
+                    out["items"].append(it)
+                if why:
+                    out["skipped"][why] = out["skipped"].get(why, 0) + 1
+                out["seen"].append({"video": vid, "id": it["external_id"], "quando": when, "autor": it["author"],
+                                    "texto": (it["text"] or "")[:120], "fica_de_fora": why})
+    return out
+
+
+def poll(acc, since_iso: str | None = None) -> list[dict]:
+    """Comentários (e respostas) dos vídeos recentes, no formato de inbox.receive_items(). Os escritos pela própria
+    conta ficam de fora; com `since_iso` só os posteriores a essa data. A conta pessoal devolve sempre []."""
+    return scan(acc, since_iso)["items"]
+
+
+def start_of_reading(acc_id: str, st: dict) -> str:
+    """Desde quando contam os comentários desta conta: a data em que foi ligada (TTB_…_LINKED_AT) ou, sem ela,
+    24 h antes da 1.ª leitura. Corrige o estado antigo (14/12/2026), que contava só a partir da 1.ª leitura e
+    deixava de fora os comentários feitos entre a ligação e essa leitura."""
+    from .db import now
+    since = st.setdefault("since", {})
+    linked_at = os.environ.get(env_names(acc_id)["linked_at"], "").strip()
+    fixed = st.setdefault("since_fixed", [])
+    if acc_id not in since or acc_id not in fixed:
+        first = since.get(acc_id) or now()
+        try:
+            back = (datetime.fromisoformat(first[:19]) - timedelta(hours=FIRST_READ_HOURS)).isoformat(timespec="seconds")
+        except ValueError:
+            back = first
+        since[acc_id] = min(linked_at[:19], first[:19]) if linked_at else back
+        fixed.append(acc_id)
+    return since[acc_id]
 
 
 # ------------------------------------------------------------------ leitura periódica (como o youtube_inbox.poll)
@@ -310,18 +387,24 @@ def poll_all(force: bool = False) -> list[str]:
                 continue
             acc = _cfg.accounts().get(acc_id)
             name = acc.name if acc else acc_id
-            since = st.setdefault("since", {}).setdefault(acc_id, now())
+            since = start_of_reading(acc_id, st)
             try:
-                items = poll(acc or acc_id, since)
+                res = scan(acc or acc_id, since)
             except Exception as exc:  # noqa: BLE001
                 from .redact import redact
                 lines.append(f"TikTok comentários {name}: erro — {redact(str(exc))[:300]}")
                 st.setdefault("accounts", {})[acc_id] = {"at": time.time(), "ok": False,
                                                          "msg": redact(str(exc))[:200]}
                 continue
-            new = receive_items(items, background=False)
-            lines.append(f"TikTok comentários {name}: {len(new)} comentário(s) novo(s)")
-            st.setdefault("accounts", {})[acc_id] = {"at": time.time(), "ok": True, "msg": f"{len(new)} novo(s)"}
+            new = receive_items(res["items"], background=False)
+            fora = ", ".join(f"{n} {k}" for k, n in res["skipped"].items())
+            detail = (f"{len(res['videos'])} vídeo(s), {sum(v['comentarios'] for v in res['videos'])} comentário(s) "
+                      f"lidos{'; de fora: ' + fora if fora else ''}{'; erros: ' + str(len(res['errors'])) if res['errors'] else ''}")
+            lines.append(f"TikTok comentários {name}: {len(new)} comentário(s) novo(s) · {detail}")
+            for e in res["errors"][:3]:
+                lines.append(f"TikTok comentários {name}: {e}")
+            st.setdefault("accounts", {})[acc_id] = {"at": time.time(), "ok": not res["errors"] or bool(res["videos"]),
+                                                     "msg": f"{len(new)} novo(s) · {detail}"}
     _cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
     _state_path().write_text(json.dumps(st), encoding="utf-8")
     return lines
