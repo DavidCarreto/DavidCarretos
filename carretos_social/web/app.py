@@ -362,6 +362,10 @@ class _NoIndex:
                 ctype = next((v for k, v in headers if k.lower() == b"content-type"), b"")
                 if ctype.lower().startswith(b"text/html"):
                     headers.append((b"x-robots-tag", NOINDEX.encode()))
+                    if not any(k.lower() == b"permissions-policy" for k, _ in headers):
+                        # Ditado por voz: o microfone fica explicitamente autorizado para o próprio Studio
+                        # (e só para ele), para nenhum proxy/predefinição o bloquear.
+                        headers.append((b"permissions-policy", b"microphone=(self)"))
                     state["html"] = True
                     state["start"] = {**message, "headers": headers}
                     return                                   # envia-se com o corpo (o tamanho pode mudar)

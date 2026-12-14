@@ -8,8 +8,41 @@
   const PREVIEW_EVERY_MS = 3000;
   const supported = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
 
+  // Mensagem clara para cada motivo de falha (antes aparecia sempre a mesma).
+  function unsupportedMsg() {
+    if (!window.isSecureContext) return 'O Studio tem de abrir em https:// para usar o microfone.';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+      return 'Este browser não deixa usar o microfone aqui. Abre o Studio no Safari, no Chrome ou no Edge ' +
+             '(não dentro do Instagram, do WhatsApp ou de outra app).';
+    return 'Este browser não consegue gravar áudio. Atualiza-o ou usa o Safari, o Chrome ou o Edge.';
+  }
+
+  function isIOS() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function isAndroid() { return /Android/i.test(navigator.userAgent); }
+
+  function micErrorMsg(e) {
+    const name = (e && e.name) || '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      if (isIOS()) return 'O microfone está bloqueado. No iPhone: toca em «aA» na barra do endereço → Definições do site → Microfone → Permitir. ' +
+                          'Se não aparecer, vai a Definições → Safari → Microfone → Perguntar ou Permitir.';
+      if (isAndroid()) return 'O microfone está bloqueado. No Chrome: toca no cadeado ao lado do endereço → Permissões → Microfone → Permitir. ' +
+                              'Confirma também em Definições do telemóvel → Apps → Chrome → Permissões → Microfone.';
+      return 'O microfone está bloqueado para o Studio. Clica no cadeado ao lado do endereço → Microfone → Permitir e recarrega a página. ' +
+             'No Windows confirma também em Definições → Privacidade e segurança → Microfone (acesso ligado para o browser).';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return 'Não foi encontrado nenhum microfone. Liga um microfone ou uns auscultadores com microfone.';
+    if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError')
+      return 'O microfone está a ser usado por outra aplicação (ex.: Teams, Zoom, WhatsApp). Fecha-a e tenta outra vez.';
+    if (name === 'SecurityError') return 'O browser bloqueou o microfone por segurança. Confirma que o Studio abre em https:// e não dentro de outra página.';
+    if (name === 'OverconstrainedError') return 'O microfone não aceitou as definições pedidas. Tenta outra vez.';
+    return 'Não foi possível usar o microfone (' + (name || 'erro desconhecido') + '). Recarrega a página e tenta outra vez.';
+  }
+
   function pickType() {
-    const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+    // Safari (iPhone/iPad/Mac) grava em mp4; Chrome/Edge/Android em webm.
+    const types = isIOS() || (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent))
+      ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
+      : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
     for (const t of types) { if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) return t; }
     return '';
   }
@@ -53,7 +86,12 @@
       row.appendChild(btn);
       row.appendChild(panel);
     }
-    if (!supported) { btn.disabled = true; btn.title = 'Este browser não permite gravar áudio'; return; }
+    if (!supported) {                                        // não desativar em silêncio: explicar o motivo ao tocar
+      btn.classList.add('off');
+      btn.title = unsupportedMsg();
+      btn.addEventListener('click', () => { panel.hidden = false; status.textContent = unsupportedMsg(); });
+      return;
+    }
 
     let rec = null, chunks = [], type = '', stream = null, started = 0, clock = null;
     let audioCtx = null, raf = null, previewTimer = null, previewBusy = false, finished = false;
@@ -98,14 +136,33 @@
     }
 
     async function start() {
+      // O AudioContext cria-se já, dentro do toque (o Safari do iPhone só o deixa arrancar assim).
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        } catch (e) {
+          if (e && (e.name === 'OverconstrainedError' || e.name === 'TypeError')) stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          else throw e;
+        }
       } catch (e) {
-        show('Sem acesso ao microfone (autoriza nas definições do browser).');
+        if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+        console.warn('[mic] getUserMedia falhou:', e && e.name, e && e.message);
+        show(micErrorMsg(e));
         return;
       }
       type = pickType();
-      rec = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
+      try {
+        rec = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
+      } catch (e) {
+        try { rec = new MediaRecorder(stream); type = ''; }   // formato não suportado: deixa o browser escolher
+        catch (e2) {
+          stream.getTracks().forEach(t => t.stop());
+          if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+          show('Este browser não consegue gravar áudio neste formato. Atualiza-o ou usa o Safari, o Chrome ou o Edge.');
+          return;
+        }
+      }
       type = rec.mimeType || type || 'audio/webm';
       chunks = []; finished = false; preview.textContent = '';
       rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
@@ -118,7 +175,7 @@
       show('⏺ a ouvir 0:00 · toca ⏹ para parar');
       clock = setInterval(tick, 500);
       previewTimer = setInterval(livePreview, PREVIEW_EVERY_MS);
-      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); meter(); } catch (e) { /* sem barras */ }
+      try { if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {}); meter(); } } catch (e) { /* sem barras */ }
     }
 
     function stop() {
