@@ -3380,12 +3380,19 @@ async def cut_plan_music_set(request: Request, pid: int):
 
 
 @app.get("/musica/ouvir/{tid}")
-def music_listen(request: Request, tid: str):
+def music_listen(request: Request, tid: str, segundos: int = 0):
+    """A faixa inteira, ou (com ?segundos=N) o TRECHO que vai para a story/vídeo: começa perto do momento forte,
+    com entrada e saída suaves — é o que se ouve no leitor ao lado do Aprovar e no «Criar»."""
     from ..media import music_library as ml
     t = ml.get_track(tid)
     if not t or not Path(t["file"]).exists():
         return PlainTextResponse("faixa desconhecida", status_code=404)
-    return FileResponse(t["file"], media_type="audio/mpeg" if t["file"].endswith(".mp3") else None)
+    if segundos <= 0:
+        return FileResponse(t["file"], media_type="audio/mpeg" if t["file"].endswith(".mp3") else None)
+    try:
+        return FileResponse(ml.excerpt(t, max(5, min(60, segundos))), media_type="audio/mpeg")
+    except Exception as exc:  # noqa: BLE001
+        return PlainTextResponse(f"não consegui preparar o trecho: {exc}", status_code=500)
 
 
 @app.get("/musica", response_class=HTMLResponse)

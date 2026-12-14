@@ -650,3 +650,24 @@ def story_start(t: dict | None, seconds: float) -> float:
     if dur and start + seconds > dur:
         start = max(0.0, dur - seconds)
     return round(start, 2)
+
+
+def excerpt(t: dict, seconds: int) -> Path:
+    """MP3 do trecho que vai para a story/vídeo (mesmo início de story_start, entrada e saída suaves).
+    Fica em cache (data/cache/trechos) para tocar logo à segunda vez."""
+    from ..config import DATA_DIR
+    start = story_start(t, seconds)
+    d = DATA_DIR / "cache" / "trechos"
+    d.mkdir(parents=True, exist_ok=True)
+    out = d / f"{t['id']}_{int(start * 100)}_{seconds}.mp3"
+    if out.exists() and out.stat().st_size > 1000:
+        return out
+    fade = min(1.5, seconds / 6)
+    tmp = out.with_suffix(".tmp.mp3")
+    res = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-t", str(seconds), "-i", t["file"],
+                          "-af", f"afade=t=in:d=0.4,afade=t=out:st={max(0.0, seconds - fade):.2f}:d={fade:.2f}",
+                          "-c:a", "libmp3lame", "-b:a", "160k", str(tmp)], capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(res.stderr[-200:])
+    tmp.replace(out)
+    return out

@@ -364,3 +364,28 @@ def test_agente_lista_musicas_e_valida_a_escolha(monkeypatch, tmp_path):
     assert opts[0]["id"] == "faixa1" and opts[0]["ouvir"] == "/musica/ouvir/faixa1"
     assert a._music_ok("faixa1") is None and a._music_ok("impacto") is None and a._music_ok("nenhuma") is None
     assert "Não encontrei" in a._music_ok("nao-existe")
+
+
+def test_ouvir_toca_o_trecho_da_story(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from carretos_social.media.video_editor import probe
+    _faixa(tmp_path, monkeypatch)
+    monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
+    monkeypatch.setenv("SETUP_CODE", "codigo-teste")
+    monkeypatch.setenv("DICTATION_PRELOAD", "0")
+    import carretos_social.config as cfg
+    import carretos_social.web.app as app_mod
+    monkeypatch.setattr(app_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(app_mod, "ROOT", tmp_path)
+    monkeypatch.setattr(app_mod.jobs, "start_worker", lambda: None)
+    c = TestClient(app_mod.app)
+    c.post("/configurar", data={"codigo": "codigo-teste", "admin_password": "segredo123", "admin_email": "d@e.pt"})
+    c.post("/login", data={"username": "david", "password": "segredo123"})
+    r = c.get("/musica/ouvir/faixa1?segundos=10")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("audio/mpeg")
+    f = tmp_path / "t.mp3"
+    f.write_bytes(r.content)
+    assert 9.5 <= probe(f, allow_audio_only=True).duration <= 10.6
+    page = c.get("/criar").text
+    assert 'class="musica-audio"' in page and "musica_sel.js" in page

@@ -48,14 +48,14 @@
     <label style="display:block;font-size:13px;margin:2px 0;overflow-wrap:anywhere"><input type="checkbox" name="existentes" value="{{ u.ficheiro }}" {{ 'checked' if u.ficheiro in (form.existentes or []) }} style="width:auto"> 🖼 {{ u.ficheiro }} <span class="muted">· {{ u.mb }} MB</span> <span class="ord muted"></span></label>{% endfor %}</div>
    <input type="hidden" name="ordem" id="ordem" value="">
   </details>{% endif %}</div>
- <div id="musbox" style="margin:6px 0"><label>🎵 Música <a id="mus-ouvir" class="muted" href="#" target="_blank" rel="noopener" hidden style="font-size:13px;font-weight:400">▶ ouvir</a></label>
-  <select name="musica" id="musica">{% set mv = form.musica or '' %}
+ <div id="musbox" class="musica-box" data-seg="30" style="margin:6px 0"><label>🎵 Música</label>
+  <select name="musica" id="musica" class="musica-sel">{% set mv = form.musica or '' %}
    <option value="" {{ 'selected' if mv == '' }}>Automática</option>
    <option value="impacto" {{ 'selected' if mv == 'impacto' }}>Impacto (batida forte, escolha automática)</option>
    <option value="calma" {{ 'selected' if mv == 'calma' }}>Calma (escolha automática)</option>
    <option value="nenhuma" {{ 'selected' if mv == 'nenhuma' }}>Sem música (pergunta outra vez ao aprovar)</option>
    {% for t in music_opts %}<option value="{{ t.id }}" data-ouvir="{{ t.ouvir }}" {{ 'selected' if mv == t.id }}>{{ t.titulo }} · {{ t.categoria }}{% if t.bpm %} · {{ t.bpm }} BPM{% endif %}</option>{% endfor %}
-  </select></div>
+  </select><audio class="musica-audio" controls preload="none" hidden style="height:34px;width:100%;margin-top:6px"></audio></div>
  <div class="row"><div style="flex:1;min-width:0" id="dur"><label>Duração (s)</label><input type="number" name="segundos" value="{{ form.segundos or 35 }}" min="10" max="90"></div>
  <div style="flex:2;min-width:0" id="diabox"><label>A partir do dia (opcional)</label><input type="date" id="dia"></div></div>
  <div id="horas" class="kb-form" style="display:none;margin-top:8px"><b>Hora de cada rede</b>
@@ -116,11 +116,8 @@ async function horas(){
 f.querySelectorAll('input[name=contas]').forEach(c=>c.onchange=horas);
 f.querySelectorAll('input.allg').forEach(g=>g.onchange=()=>{g.closest('[data-grupo]').querySelectorAll('input[name=contas]').forEach(c=>c.checked=g.checked);horas();});
 document.getElementById('dia').onchange=horas;upd();
-const mus=document.getElementById('musica'),musO=document.getElementById('mus-ouvir');
-function musUpd(){const o=mus.selectedOptions[0];musO.hidden=!(o&&o.dataset.ouvir);if(!musO.hidden)musO.href=o.dataset.ouvir;}
-mus.onchange=musUpd;musUpd();
 const aoAg=document.getElementById('ao-agente');
 if(aoAg)aoAg.onclick=()=>{const t=f.tema.value.trim();if(!t)return;const af=document.querySelector('#agbox form'),ta=af.querySelector('textarea');
  ta.value=t;f.tema.value='';document.getElementById('pedido').remove();tab('agente');history.replaceState(null,'','#agente');af.requestSubmit();};
 f.addEventListener('submit',()=>{const b=f.querySelector('button.gold,button.primary');if(b){b.disabled=true;b.textContent='A enviar…';}});
-</script><script src="/static/mic.js?v={{ asset_v }}"></script>{% endblock %}
+</script><script src="/static/mic.js?v={{ asset_v }}"></script><script src="/static/musica_sel.js?v={{ asset_v }}"></script>{% endblock %}
