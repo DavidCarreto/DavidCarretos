@@ -454,3 +454,26 @@ def test_welcome_mentions_amg_and_smart():
     for acc_id in ("fb_carretosgroup", "ig_carretosgroup", "li_carretosgroup", "yt_carretosgroup"):
         assert pc.greeting(accounts()[acc_id], "João", "novo") == \
             "Olá João, bem-vindo à Carretos Group, especialistas em Mercedes-Benz, AMG e Smart!"
+
+
+def test_interesse_para_mais_tarde_vai_para_privado_com_proposta():
+    """Decisão do David (15/12/2026): «não é para já», matrícula, «até breve»… → privada a perguntar se quer já o
+    preço e a dizer que pode marcar já para garantir a data e a hora; em público só uma frase curta."""
+    from carretos_social import comment_rule as cr
+    from carretos_social.config import accounts
+    acc = accounts()["fb_carretosgroup"]
+    res = {"intent": "outro", "categoria": "elogio", "reply": "Obrigado!", "confianca": "alta"}
+    casos = {"José Nicolau": "Não é para já que preciso de fazer a revisão, mas quando for vou guardar o vosso contacto",
+             "Victor Ramalho": "AI 15 RP CLA 2016 MERCEDES Victor Ramalho",
+             "Joao Pereira": "Espero essa oferta para o ano 😅😅"}
+    for autor, texto in casos.items():
+        p = cr.plan(acc, dict(res), text=texto, author=autor)
+        assert p["kind"] == "interesse", (autor, p)
+        assert "mensagem privada" in p["public"] and p["public"].count("Sr.") == 1
+        assert "preço da revisão" in p["private"] and "garantir a data e a hora" in p["private"]
+        assert "211 45 46 46" in p["private"] and "AI 15 RP" not in p["public"]
+        assert "€" not in p["private"]
+    p = cr.plan(acc, dict(res), text="Muito bom serviço, obrigado!", author="Ana Silva")
+    assert p["kind"] != "interesse"
+    p = cr.plan(acc, dict(res), text="Até breve", author="Rui", age_days=10)      # privada já não é possível
+    assert p["kind"] == "interesse" and not p["private"] and "WhatsApp 211 45 46 46" in p["public"]

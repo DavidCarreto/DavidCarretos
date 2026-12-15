@@ -673,7 +673,9 @@ Publicação onde foi feito (pode estar vazio): \"\"\"{(post_text or '')[:600]}\
 {voice}
 LÍNGUA: responde SEMPRE na língua do texto recebido (português de Portugal se for português). lang: o código (pt, en…).
 FACTOS: só afirmas factos que estejam nos FACTOS CONFIRMADOS. Nunca dês preços, prazos, disponibilidade nem
-diagnósticos. As oficinas são as dos FACTOS CONFIRMADOS.
+diagnósticos. As oficinas são as dos FACTOS CONFIRMADOS: se a pessoa falar de outro sítio (ex.: «Terrugem»), nunca
+confirmes que lá há oficina; indica as verdadeiras. Começa sempre pelo que TEMOS (ex.: «a nossa oficina mais próxima
+é…»), nunca por «não temos». Termina com UM passo fácil (enviar a matrícula pelo WhatsApp).
 
 categoria (escolhe UMA; na dúvida usa "incerto"):
 - elogio: elogio, agradecimento, "top", "boa" · neutro: marcar amigos, comentário neutro

@@ -65,6 +65,52 @@ COMPETITOR = re.compile(r"\bmahle\b|\bbosch\b|\blaunch\b|\bautel\b|\btexa\b|\bde
                         re.I)
 _SMART = re.compile(r"\bsmart\b|\bfortwo\b|\bforfour\b|\broadster\b(?=.*smart)", re.I)
 INFO_AFTER_NUMBER = ("Obrigado, {nome}! Para confirmarmos, fale connosco no WhatsApp " + NUMBER + ".",)
+# ------------------------------------------------------------------ interesse para mais tarde (decisão do David, 15/12/2026)
+# Quem diz «não é para já», «quando for…», «até breve», «para o ano» ou deixa a matrícula/modelo: leva-se para
+# mensagem privada e pergunta-se se quer saber JÁ o preço e deixar a marcação feita para GARANTIR a data e a hora
+# que lhe dão mais jeito (escassez verdadeira). Interessados, nunca interesseiros: uma proposta, sem insistir.
+# O preço e a marcação ficam com o WhatsApp/AURON (a IA nunca dá preços).
+_PLATE = re.compile(r"(?<![\w-])(?:[A-Z]{2}[- ]?\d{2}[- ]?[A-Z]{2}|\d{2}[- ]?[A-Z]{2}[- ]?\d{2}|\d{2}[- ]?\d{2}[- ]?[A-Z]{2}|"
+                    r"[A-Z]{2}[- ]?\d{2}[- ]?\d{2})(?![\w-])")
+_LATER = re.compile(r"n[ãa]o [ée] (para )?j[áa]|ainda n[ãa]o (preciso|[ée] (a|altura))|quando (for|precisar|chegar|"
+                    r"tiver de|tiver que|me tocar)|guardar o (vosso |seu )?(contacto|n[úu]mero)|vou guardar|"
+                    r"(para|no) (o )?(pr[óo]ximo )?ano|pr[óo]xima revis[ãa]o|at[ée] breve|vou marcar|vou passar|"
+                    r"entrarei em contacto|entro em contacto|depois (eu )?(contacto|ligo|falo)|mais para a frente|"
+                    r"daqui a (uns|alguns|um|dois|tr[êe]s)|na altura (certa|da revis[ãa]o)|espero (essa|esta) (oferta|campanha)",
+                    re.I)
+_MODEL_YEAR = re.compile(r"\b(classe [a-z]|cla|cls|glc|gle|gla|glb|gls|[abcegs] ?\d{3}d?|e\d{3}|c\d{3}|amg|"
+                         r"sprinter|vito|viano)\b[^\n]{0,25}\b(19|20)\d{2}\b", re.I)
+
+
+def is_future_interest(text: str) -> bool:
+    """Interesse para mais tarde ou pedido sem pergunta: matrícula, modelo+ano ou «não é para já», «até breve»…"""
+    t = text or ""
+    return bool(_LATER.search(t) or _PLATE.search(t.upper()) or _MODEL_YEAR.search(t))
+
+
+LEAD_PUBLIC = ("Obrigado, {nome}! Enviámos-lhe mensagem privada 🙂",
+               "{nome}, obrigado pelo contacto! Enviámos-lhe mensagem privada 🙂",
+               "Obrigado pela confiança, {nome}! Já lhe enviámos mensagem privada 🙂")
+# sem mensagem privada possível (Instagram, mais de 7 dias, limite do dia): a mesma proposta em público, com o número
+LEAD_PUBLIC_BODY = ("Quando quiser, dizemos-lhe já o preço da revisão e pode deixar a marcação feita para garantir a "
+                    "data e a hora que lhe dão mais jeito.")
+LEAD_PRIVATE = ("Obrigado pelo interesse 🙂 Quer saber já o preço da revisão? Basta enviar-nos a matrícula. E, se "
+                "preferir, pode deixar já a marcação feita para a altura em que precisar, para garantir a data e a hora "
+                "que lhe dão mais jeito.")
+LEAD_PRIVATE_PLATE = ("Obrigado pelo contacto 🙂 Quer que lhe digamos já o preço da revisão? E, se preferir, pode "
+                      "deixar já a marcação feita, para garantir a data e a hora que lhe dão mais jeito.")
+
+
+def lead_private_text(acc: Account, author: str, text: str, mode: str = "novo") -> str:
+    from . import poucos_canais as pc
+    name = pc.honorific(acc, pc.customer_name(author))
+    who = f"Olá {name}!" if name else "Olá!"
+    if mode == "volta":
+        who = f"Olá {name}, que bom voltar a falar consigo!" if name else "Olá, que bom voltar a falar consigo!"
+    body = LEAD_PRIVATE_PLATE if _PLATE.search((text or "").upper()) else LEAD_PRIVATE
+    return f"{who} {body}\n{pc.wa_line(acc)}\n{pc.signature(acc)}"
+
+
 SECOND_HEADS = ("Olá {nome}!", "{nome}, sobre esta pergunta:", "De novo olá, {nome}!")
 SECOND_WA = ("WhatsApp {numero} 👉 {link}", "Fale connosco no WhatsApp {numero} 👉 {link}")
 
@@ -177,6 +223,11 @@ _COMPARISON = re.compile(r"\bmelhor\b|\bpior\b|mais barat|mais car[oa]|do que|qu
                          r"prefiro|preferi|lá é|l[áa] fazem|cobram", re.I)
 _SAFE_CATS = {"elogio", "emoji_positivo", "emoji_ambiguo", "neutro", "pergunta_simples", "duvida_tecnica",
               "politica_pergunta", "incerto", "elogio_equipa"}
+
+
+def looks_complaint(text: str) -> bool:
+    from .poucos_canais import looks_like_complaint
+    return bool(looks_like_complaint(text or ""))
 
 
 def adjust_for_auto(res: dict, p: dict, text: str) -> None:
@@ -313,6 +364,19 @@ def _plan(acc: Account, res: dict, *, text: str, author: str = "", private_today
         opts = SPECIALIZED_AURON if pc_brand(acc) == "AURON" else SPECIALIZED
         out.update(fixed=True, kind="outra_marca", public=_pick(opts, name, at, avoid, rnd, li),
                    private_why=f"outra marca ({brand_other}): só resposta pública, sem mensagem privada nem contacto")
+        return out
+    if cat not in SENSITIVE_CATS and not li and not is_smart(text) and is_future_interest(text) \
+            and not looks_complaint(text):
+        can, why = private_possible(acc, age_days, private_setting)
+        public_number = _join_public(at, name, LEAD_PUBLIC_BODY, number=True)
+        if can and private_today < MAX_PRIVATE_PER_DAY:
+            out.update(fixed=True, kind="interesse", public=_pick(LEAD_PUBLIC, name, at, avoid, rnd, li),
+                       private=lead_private_text(acc, author, text, mode), fallback=public_number,
+                       private_why="interesse para mais tarde/matrícula: proposta em privado (preço já e marcação "
+                                   "para garantir a data)")
+        else:
+            out.update(fixed=True, kind="interesse", public=public_number,
+                       private_why=f"interesse para mais tarde: proposta em público com o número ({why or 'limite do dia'})")
         return out
     if cat in SENSITIVE_CATS:
         body = answer or "Lamentamos a situação."
