@@ -574,6 +574,22 @@ def _visible_clause(user: users.User) -> tuple[str, list]:
 # ------------------------------------------------------------------ páginas
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
+    me = request.state.user
+    if request.query_params.get("perfil") == "1" and getattr(me, "is_owner", False):   # diagnóstico de lentidão
+        import cProfile
+        import io
+        import pstats
+        prof = cProfile.Profile()
+        prof.enable()
+        _home(request)
+        prof.disable()
+        out = io.StringIO()
+        pstats.Stats(prof, stream=out).sort_stats("cumulative").print_stats(45)
+        return PlainTextResponse(out.getvalue()[-12000:])
+    return _home(request)
+
+
+def _home(request: Request):
     from ..analytics.analyzer import summary_cached as summary
     me = request.state.user
     if me.team_mode:                       # espaço da equipa (Fase 1): o ecrã principal é «Publicar»
