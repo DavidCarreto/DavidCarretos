@@ -118,6 +118,15 @@ def overlay(conn, post_id: int, text: str, style: dict, start=None, end=None) ->
     return {"post_id": pid, "video": str(out), "inicio": a, "fim": b, "total": total}
 
 
+def _sample_time(a: float, b: float, style: dict) -> float:
+    """Fotograma da pré-visualização: a meio do intervalo (fora do início/fim, que às vezes já têm título ou
+    «Segue para mais»), e depois de as palavras aparecerem todas na animação «palavra a palavra»."""
+    at = a + (b - a) * 0.45
+    if style.get("animacao") == "palavra":
+        at = max(at, a + 2.2)
+    return max(0.0, min(b - 0.05, at))
+
+
 def overlay_preview(conn, post_id: int, text: str, style: dict, start=None, end=None, clip: bool = False) -> Path:
     _row, _mid, src = post_video(conn, post_id)
     total = duration(src)
@@ -126,7 +135,7 @@ def overlay_preview(conn, post_id: int, text: str, style: dict, start=None, end=
     b = total if b is None else b
     w, h = size(src)
     ass = ts.overlay_ass(style, text, w, h, a, b)
-    at = min(b - 0.05, a + (2.2 if style.get("animacao") == "palavra" else 0.6))
+    at = _sample_time(a, b, style)
     return ts.preview_clip(src, ass, a, min(3.0, b - a)) if clip else ts.preview_frame(src, ass, max(0.0, at))
 
 
@@ -317,7 +326,7 @@ def styles_sheet(conn, post_id: int, text: str = "", kind: str = "texto") -> Pat
         else:
             sample = text or (row.get("hook") or row.get("title") or "O teu texto aqui")
             ass = ts.overlay_ass(st, sample, w, h, 0, total)
-            at = min(total - 0.05, 2.2 if st["animacao"] == "palavra" else 1.0)
+            at = _sample_time(0, total, st)
         label = ts.CURTO.get(item["id"], item["nome"]) if item["tipo"] == "pronto" else item["nome"]
         frames.append((label, ts.preview_frame(src, ass, max(0.0, at))))
     return ts.contact_sheet(frames, f"estilos_{post_id}_{kind}_{datetime.now():%H%M%S}.jpg")

@@ -61,7 +61,11 @@ class Overlay:
         self.silver, self.dark = _hex(v["secondary"]), _hex(v["primary"])
         self.margin = int(W * 0.08)
         self.base = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        if has_media:  # escurece o fundo para o texto se ler bem
+        # «Escuro premium»: SEM texto por cima no feed (nem título de gancho nem «Segue para mais»); texto ou
+        # legendas só quando o David pede, depois, com texto_em_video / legendas_em_video (15/12/2026)
+        from .. import style
+        self.no_text = style.is_dark()
+        if has_media and not self.no_text:  # escurece o fundo para o texto se ler bem
             shade = 0 if scene["type"] == "media" else (35 if face_low else 110)
             self.base.alpha_composite(Image.new("RGBA", (W, H), (*self.dark[:3], shade)))
             self.base.alpha_composite(_gradient((W, H), start=0.42 if face_low else 0.5,
@@ -96,6 +100,8 @@ class Overlay:
 
     def _draw(self, t: float) -> Image.Image:
         img = self.base.copy()
+        if self.no_text:
+            return img
         layer = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
         getattr(self, f"_{self.s['type']}", self._text)(ImageDraw.Draw(layer), t, layer)
         img.alpha_composite(layer)

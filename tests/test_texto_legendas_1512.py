@@ -219,3 +219,18 @@ def test_previa_route_so_serve_ficheiros_da_pasta(tmp_path, monkeypatch):
     c = TestClient(app_mod.app)
     r = c.get("/texto/previa/..%2F..%2Fsegredo.jpg", follow_redirects=False)
     assert r.status_code in (404, 401, 303, 307)
+
+
+def test_video_do_zero_no_estilo_escuro_sem_titulo_nem_segue(monkeypatch):
+    """A #139 saiu com «COMO É QUE VAI ESTAR…» e «Segue para mais» por cima: no escuro não há texto por omissão."""
+    from carretos_social import config
+    from carretos_social.media.creator import Overlay
+    config.account("ig_davidcarreto")                         # conta «Escuro premium»
+    for kind in ("hook", "cta", "text"):
+        ov = Overlay({"type": kind, "title": "Como é que vai estar o tempo amanhã?", "voiceover": "x"},
+                     270, 480, 3.0, "@davidcarretos", True)
+        frame = ov._draw(1.5)
+        assert frame.getextrema()[3] == (0, 0)                # camada toda transparente
+    config.account("ig_carretosgroup")
+    ov = Overlay({"type": "hook", "title": "Olá"}, 270, 480, 3.0, "@carretos_group", True)
+    assert ov._draw(1.5).getextrema()[3][1] > 0
