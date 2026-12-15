@@ -1,11 +1,12 @@
 // Ditado por microfone: acrescenta um botão 🎤 a cada <textarea data-mic>.
 // - Barras que mexem com a voz (nível do microfone), para se ver que está a captar.
-// - Pré-visualização do texto enquanto se fala (a cada ~3 s o servidor transcreve o que já foi dito).
+// - O texto vai sendo escrito enquanto se fala (a cada ~2,5 s). O servidor guarda as frases já acabadas e só volta a
+//   ouvir o resto, por isso ao parar só faltam os últimos segundos (antes voltava a ouvir tudo: 10–15 s de espera).
 // - Ao parar, o texto final é acrescentado à caixa para se corrigir antes de enviar.
 // A transcrição é feita no próprio servidor (faster-whisper); nada vai para serviços externos.
 (function () {
   const MAX_MS = 3 * 60 * 1000;
-  const PREVIEW_EVERY_MS = 3000;
+  const PREVIEW_EVERY_MS = 2500;
   const supported = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
 
   // Mensagem clara para cada motivo de falha (antes aparecia sempre a mesma).
@@ -49,9 +50,16 @@
 
   function extFor(type) { return type.includes('mp4') ? '.m4a' : type.includes('ogg') ? '.ogg' : '.webm'; }
 
-  async function transcribe(blob, type) {
+  function newSession() {
+    const a = new Uint8Array(12);
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function transcribe(blob, type, session, isFinal) {
     const fd = new FormData();
     fd.append('audio', blob, 'voz' + extFor(type));
+    if (session) { fd.append('sessao', session); fd.append('final', isFinal ? '1' : '0'); }
     const r = await fetch('/transcrever', { method: 'POST', body: fd });
     return r.json();
   }
@@ -94,7 +102,7 @@
     }
 
     let rec = null, chunks = [], type = '', stream = null, started = 0, clock = null;
-    let audioCtx = null, raf = null, previewTimer = null, previewBusy = false, finished = false;
+    let audioCtx = null, raf = null, previewTimer = null, previewBusy = false, finished = false, session = '';
 
     function show(msg) { panel.hidden = false; status.textContent = msg; }
 
@@ -129,7 +137,7 @@
       if (previewBusy || finished || !chunks.length) return;
       previewBusy = true;
       try {
-        const j = await transcribe(new Blob(chunks, { type }), type);
+        const j = await transcribe(new Blob(chunks, { type }), type, session, false);
         if (!finished && j.texto) preview.textContent = '“' + j.texto + '”';
       } catch (e) { /* a pré-visualização é opcional */ }
       previewBusy = false;
@@ -164,7 +172,7 @@
         }
       }
       type = rec.mimeType || type || 'audio/webm';
-      chunks = []; finished = false; preview.textContent = '';
+      chunks = []; finished = false; preview.textContent = ''; session = newSession();
       rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
       rec.onstop = finish;
       rec.start(1000);                                       // um pedaço por segundo (para a pré-visualização)
@@ -197,10 +205,11 @@
       btn.disabled = true;
       const t0 = Date.now();
       panel.classList.add('busy');
-      show('⏳ a escrever o texto… 0s');
-      const wait = setInterval(() => { status.textContent = '⏳ a escrever o texto… ' + Math.round((Date.now() - t0) / 1000) + 's'; }, 500);
+      const label = preview.textContent ? '⏳ a acabar as últimas palavras… ' : '⏳ a escrever o texto… ';
+      show(label + '0s');
+      const wait = setInterval(() => { status.textContent = label + Math.round((Date.now() - t0) / 1000) + 's'; }, 500);
       try {
-        const j = await transcribe(blob, type);
+        const j = await transcribe(blob, type, session, true);
         if (j.texto) {
           area.value = (area.value ? area.value.replace(/\s*$/, ' ') : '') + j.texto;
           area.dispatchEvent(new Event('input'));

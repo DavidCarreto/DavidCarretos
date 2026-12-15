@@ -57,6 +57,7 @@ window.Progresso = (function () {
       const outra = f.querySelector(".pg-outra");
       if (outra) outra.onclick = async () => {
         if (outra.dataset.aviso && !outra.dataset.armed) { outra.dataset.armed = "1"; msg.textContent = "⚠ " + outra.dataset.aviso + " Carrega outra vez."; return; }
+        outra.disabled = true; outra.textContent = "⏳ A pedir outra versão…";
         await fetch(outra.dataset.url, { method: "POST", headers: { accept: "application/json" } }); reload();
       };
       const agora = f.querySelector(".pg-agora");

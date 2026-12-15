@@ -574,7 +574,7 @@ def _visible_clause(user: users.User) -> tuple[str, list]:
 # ------------------------------------------------------------------ páginas
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
-    from ..analytics.analyzer import summary
+    from ..analytics.analyzer import summary_cached as summary
     me = request.state.user
     if me.team_mode:                       # espaço da equipa (Fase 1): o ecrã principal é «Publicar»
         return RedirectResponse("/publicar", 303)
@@ -3266,11 +3266,15 @@ MAX_AUDIO_BYTES = 25 * 1024 * 1024  # ~3 minutos de voz chegam e sobram
 
 
 @app.post("/transcrever")
-def transcribe_audio(request: Request, audio: UploadFile = File(...)):
+def transcribe_audio(request: Request, audio: UploadFile = File(...), sessao: str = Form(""),
+                     final: str = Form("1")):
     """Ditado por microfone (Assistente e Criar): o áudio é transcrito NO SERVIDOR (faster-whisper),
-    não é enviado a serviços externos e é apagado logo a seguir."""
+    não é enviado a serviços externos e é apagado logo a seguir.
+    Com `sessao`, o texto vai sendo escrito enquanto se fala e as frases acabadas ficam guardadas: ao parar
+    (`final=1`) só se transcrevem os últimos segundos, em vez da gravação inteira."""
     import tempfile
-    from ..media.video_editor import dictate
+    from .. import dictation
+    from ..media.video_editor import dictate, dictate_segments, load_audio
     data = audio.file.read(MAX_AUDIO_BYTES + 1)
     if not data:
         return JSONResponse({"erro": "Não recebi áudio."}, 400)
@@ -3281,10 +3285,15 @@ def transcribe_audio(request: Request, audio: UploadFile = File(...)):
         tmp.write(data)
         tmp.flush()
         try:
+            if dictation.valid_id(sessao):
+                r = dictation.step(sessao, load_audio(tmp.name), final != "0", dictate_segments)
+                return JSONResponse({"texto": r["texto"], "final": r["final"]})
             texto = dictate(tmp.name)
         except Exception as exc:  # noqa: BLE001
+            if final == "0":
+                return JSONResponse({"texto": "", "final": False})
             return JSONResponse({"erro": f"Não consegui transcrever: {exc}"}, 500)
-    return JSONResponse({"texto": texto})
+    return JSONResponse({"texto": texto, "final": True})
 
 
 @app.get("/tarefas", response_class=HTMLResponse)

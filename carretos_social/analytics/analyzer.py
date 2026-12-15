@@ -1,6 +1,8 @@
 """Análise de desempenho: taxa de envolvimento, melhores horas, melhores temas e formatos."""
 from __future__ import annotations
 
+from functools import lru_cache
+
 import statistics
 from collections import defaultdict
 from datetime import datetime
@@ -98,11 +100,17 @@ def _rows(conn, account_id: str) -> list[dict]:
 
 
 def _local(ts: str) -> datetime | None:
+    return _local_cached(ts, strategy().get("timezone", "Europe/Lisbon"))
+
+
+@lru_cache(maxsize=20000)
+def _local_cached(ts: str, tzname: str) -> datetime | None:
+    """A Visão lê milhares de datas várias vezes por pedido: cada uma só se converte uma vez."""
     try:
         dt = datetime.fromisoformat(ts.replace("Z", "+00:00").replace("+0000", "+00:00"))
     except (ValueError, AttributeError):
         return None
-    tz = ZoneInfo(strategy().get("timezone", "Europe/Lisbon"))
+    tz = ZoneInfo(tzname)
     return dt.astimezone(tz) if dt.tzinfo else dt.replace(tzinfo=tz)
 
 
@@ -190,6 +198,27 @@ def summary(conn, account_id: str, days: int = 30) -> dict:
         "top_posts": [{"caption": (r["caption"] or "")[:90], "views": r["views"],
                        "engagement_pct": round(engagement(r) * 100, 2)} for r in top],
     }
+
+
+_SUMMARY_CACHE: dict = {}
+
+
+def summary_cached(conn, account_id: str, days: int = 30) -> dict:
+    """summary() guardado por 10 minutos (Visão): as métricas só mudam quando há recolha, e uma recolha nova
+    (o ficheiro de estado muda) invalida logo a cópia guardada."""
+    import time
+    try:
+        stamp = _status_path().stat().st_mtime_ns
+    except OSError:
+        stamp = 0
+    key = (account_id, days)
+    tag = (stamp, int(time.time() // 600))
+    hit = _SUMMARY_CACHE.get(key)
+    if hit and hit[0] == tag:
+        return dict(hit[1])
+    r = summary(conn, account_id, days)
+    _SUMMARY_CACHE[key] = (tag, r)
+    return dict(r)
 
 
 def full_report(conn, days: int = 30) -> list[dict]:

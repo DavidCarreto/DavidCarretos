@@ -246,3 +246,10 @@ nav.tabs .badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:
 .ca-tabs{display:flex;gap:0;margin:0 0 12px;border:1px solid var(--border)}
 .ca-tabs a{flex:1;min-height:42px;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--surface);font-size:15px;color:var(--text-muted);text-decoration:none}
 .ca-tabs a.on{background:var(--primary-gradient);color:#fff}
+
+/* Resposta imediata ao toque (base.html) */
+.load-bar{position:fixed;top:0;left:0;height:3px;width:0;background:var(--gold,#c9a24a);z-index:9999;opacity:0;pointer-events:none}
+.load-bar.on{opacity:1;animation:loadbar 8s cubic-bezier(.1,.7,.3,1) forwards}
+@keyframes loadbar{0%{width:0}10%{width:35%}100%{width:92%}}
+button.is-busy{opacity:.65;cursor:progress}
+button.is-busy::before{content:"⏳ "}

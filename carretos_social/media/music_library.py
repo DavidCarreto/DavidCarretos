@@ -621,13 +621,35 @@ def resolve(choice: str, seed: str | None = None) -> tuple[str | None, dict | No
     return t["file"], t
 
 
-def options(category: str = "", n: int = 6) -> list[dict]:
-    """Faixas para escolher (formulário e agente): id, título, categoria, BPM, duração e o link para ouvir."""
-    if category in ("", "impacto"):
+_IMPACT_THREAD = None
+
+
+def _ensure_impact_background() -> None:
+    """Gera as faixas «Impacto» que faltem numa tarefa à parte (uma de cada vez); a lista mostra as que já existem."""
+    global _IMPACT_THREAD
+    import threading
+    if _IMPACT_THREAD is not None and _IMPACT_THREAD.is_alive():
+        return
+    try:
+        have = [t for t in load_index() if t.get("category") == "impacto" and Path(t["file"]).exists()]
+    except Exception:  # noqa: BLE001
+        have = []
+    if len(have) >= len(IMPACT_SET):
+        return
+
+    def run():
         try:
             ensure_impact()
         except Exception:  # noqa: BLE001 — sem gerar não há faixas «Impacto», mas as outras continuam
             pass
+    _IMPACT_THREAD = threading.Thread(target=run, daemon=True, name="musica-impacto")
+    _IMPACT_THREAD.start()
+
+
+def options(category: str = "", n: int = 6) -> list[dict]:
+    """Faixas para escolher (formulário e agente): id, título, categoria, BPM, duração e o link para ouvir."""
+    if category in ("", "impacto"):
+        _ensure_impact_background()      # nunca gera música dentro de um pedido: a página abria a demorar minutos
     tracks = [t for t in all_tracks() if not category or t.get("category") == category]
     out = []
     for t in tracks[: max(1, n)] if n else tracks:

@@ -172,6 +172,18 @@ def dictate(path: str | Path, language: str = "pt") -> str:
     return fix_words(text).strip()
 
 
+def dictate_segments(audio, language: str = "pt") -> list[tuple[float, float, str]]:
+    """Ditado por partes (enquanto se fala): [(início, fim, texto)] em segundos, relativos ao áudio dado.
+    Os tempos servem para guardar as frases já acabadas e só voltar a ouvir o resto."""
+    import os
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    model = _whisper(os.environ.get("WHISPER_MODEL", "small"))
+    with _WHISPER_LOCK:
+        segments, _ = model.transcribe(audio, language=language, beam_size=1, vad_filter=True,
+                                       condition_on_previous_text=False)
+        return [(float(s.start), float(s.end), fix_words(s.text.strip())) for s in segments if s.text.strip()]
+
+
 def preload_dictation() -> None:
     """Carrega o modelo de voz em memória (no arranque do dashboard), para o 1.º ditado não esperar."""
     import os

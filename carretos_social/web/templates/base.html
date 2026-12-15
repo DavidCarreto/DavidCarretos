@@ -45,4 +45,39 @@
     }
   }, true);
 })();
+/* Resposta imediata ao toque: barra no topo + botão «a trabalhar» logo ao carregar (antes não mudava nada até o
+   servidor responder e parecia que o toque não tinha pegado). Não muda nada nos formulários tratados por JS. */
+(function () {
+  const bar = document.createElement("div");
+  bar.className = "load-bar";
+  document.body.appendChild(bar);
+  let undo = null;
+  function busy(btn) {
+    bar.classList.add("on");
+    if (btn && btn.tagName === "BUTTON") {
+      btn.classList.add("is-busy");
+      setTimeout(() => { btn.disabled = true; }, 0);   // depois do envio, para não perder o valor do botão
+    }
+    clearTimeout(undo);
+    undo = setTimeout(reset, 20000);                     // ex.: um descarregamento, em que a página não muda
+  }
+  function reset() {
+    bar.classList.remove("on");
+    document.querySelectorAll(".is-busy").forEach(b => { b.classList.remove("is-busy"); b.disabled = false; });
+  }
+  document.addEventListener("submit", e => {
+    const f = e.target;
+    if (e.defaultPrevented || f.target === "_blank" || f.hasAttribute("data-no-busy")) return;
+    busy(e.submitter);
+  });
+  document.addEventListener("click", e => {
+    const a = e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (a.target === "_blank" || a.hasAttribute("download") || a.origin !== location.origin) return;
+    if (a.getAttribute("href").startsWith("#") || (a.pathname === location.pathname && a.hash)) return;
+    if (/\/(descarregar|download|exportar|media|musica\/ouvir)/.test(a.pathname)) return;
+    busy(null);
+  });
+  window.addEventListener("pageshow", reset);           // ao voltar atrás, nada fica «preso»
+})();
 </script></body></html>
