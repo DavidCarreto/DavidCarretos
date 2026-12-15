@@ -69,6 +69,16 @@ CURTO = {"sobrio": "Sóbrio", "palavra": "Palavra a palavra", "caixa": "Caixa de
 CAMPOS = ("fonte", "tamanho", "cor", "destaque", "contorno", "sombra", "caixa", "caixa_cor", "caixa_opacidade",
           "posicao", "palavras", "linhas", "animacao", "maiusculas")
 
+# outros nomes que o agente (ou o David) usam para os campos
+ALIASES = {"letra": "fonte", "tipodeletra": "fonte", "font": "fonte", "corletra": "cor", "cordotexto": "cor",
+           "cordestaque": "destaque", "destaquecor": "destaque", "realce": "destaque", "corcaixa": "caixa_cor",
+           "cordacaixa": "caixa_cor", "caixacor": "caixa_cor", "transparencia": "caixa_opacidade",
+           "opacidade": "caixa_opacidade", "caixaopacidade": "caixa_opacidade", "posicao": "posicao",
+           "palavrasporlinha": "palavras", "palavras": "palavras", "numerodelinhas": "linhas",
+           "animacao": "animacao", "maiusculas": "maiusculas", "caixaalta": "maiusculas", "tamanho": "tamanho",
+           "contorno": "contorno", "sombra": "sombra", "caixa": "caixa", "cor": "cor", "destaque": "destaque",
+           "linhas": "linhas", "fonte": "fonte", "nome": "nome"}
+
 _SAVED_KEY = "estilos_texto"
 _PREF_KEY = "estilo_texto_preferido:"
 
@@ -256,7 +266,14 @@ def resolve(conn, spec, ajustes: dict | None = None) -> dict:
             ajustes = json.loads(ajustes) if ajustes.strip() else {}
         except ValueError:
             raise StyleError("Os ajustes têm de vir em JSON (ex.: {\"cor\": \"#FFD400\"}).") from None
-    merged = {**base, **{k: v for k, v in (ajustes or {}).items() if k in CAMPOS or k == "nome"}}
+    fixed = {}
+    for k, v in (ajustes or {}).items():
+        key = ALIASES.get(_norm_word(k), k)
+        if key not in CAMPOS and key != "nome":
+            raise StyleError(f"Não conheço o ajuste «{k}». Campos: {', '.join(CAMPOS)}.")
+        fixed[key] = v
+    ajustes = fixed
+    merged = {**base, **ajustes}
     if ajustes and "nome" not in (ajustes or {}):
         merged["nome"] = f"{base.get('nome', 'Estilo')} (ajustado)"
     return normalize(merged)
@@ -336,7 +353,7 @@ def _words_line(style: dict, words: list[str], current: int | None = None, shown
         w = _esc(_case(style, w))
         if not w:
             continue
-        if i and i % per == 0 and style["linhas"] > 1:
+        if i and i == per and style["linhas"] > 1:          # no máximo 2 linhas
             out.append("\\N")
         elif i:
             out.append(" ")
@@ -383,7 +400,13 @@ def chunk_words(style: dict, words: list[dict]) -> list[list[dict]]:
         nxt = words[i + 1] if i + 1 < len(words) else None
         pause = nxt is not None and nxt["start"] - w["end"] > 0.45
         punct = bool(re.search(r"[.!?…:;]$", w["word"]))
-        if len(cur) >= cap or pause or (punct and len(cur) >= max(2, cap // 2)) or nxt is None:
+        # não deixa uma palavra sozinha no fim da frase (ex.: «NINGUÉM SABE AO» + «CERTO.»)
+        orphan = (nxt is not None and len(cur) == cap and re.search(r"[.!?…]$", nxt["word"])
+                  and nxt["start"] - w["end"] <= 0.45 and not punct)
+        if orphan:
+            continue
+        if len(cur) >= cap + 1 or (len(cur) >= cap and not orphan) or pause or \
+                (punct and len(cur) >= max(2, cap // 2)) or nxt is None:
             chunks.append(cur)
             cur = []
     return chunks
