@@ -1277,13 +1277,74 @@ def estilo_preferido(conta: str, nome: str = "") -> str:
             f"{accounts()[conta].name} fica sem estilo preferido.")
 
 
+@beta_tool
+def refazer_com_rosto(publicacao: int, confirmado: bool = False, tom: str = "", textos: list[str] | None = None,
+                      estilo_texto: str = "", ajustes_texto: str = "") -> str:
+    """Gera DE NOVO as imagens de uma publicação feita com o rosto (imagem/carrossel), com AS MESMAS CENAS
+    (o mesmo pedido ao fal.ai) e as regras atuais (sem estrela da Mercedes nem logótipos), para corrigir imagens
+    que saíram mal. Opcional: o texto de cada slide por cima, alinhado, no estilo que o David escolheu. Cria um
+    RASCUNHO NOVO (o original fica igual). PAGO (fal.ai): primeiro sem confirmado para mostrar o custo; só com
+    «sim» do David chama com confirmado=true.
+
+    Args:
+        publicacao: número da publicação a refazer (ex.: 145).
+        confirmado: true só depois de o David aceitar o custo.
+        tom: escuro | claro (vazio = o da conta).
+        textos: o texto de cada imagem, pela ordem (vazio = sem texto por cima, salvo se houver estilo_texto:
+            então as frases guardadas da publicação).
+        estilo_texto: o estilo ESCOLHIDO pelo David para o texto por cima; vazio = sem texto.
+        ajustes_texto: opcional, JSON com campos a mudar.
+    """
+    import json as _j
+    from ..cli import _scenes_of
+    from ..media import fal, rosto
+    with connect() as conn:
+        try:
+            row = get_post(conn, int(publicacao))
+        except Exception:  # noqa: BLE001
+            return f"A publicação #{publicacao} não existe."
+        if (err := _deny(row["account_id"], "criar")):
+            return err
+        scenes = _scenes_of(conn, row)
+        style = None
+        if estilo_texto or textos:
+            style, err = _style_or_ask(conn, estilo_texto, ajustes_texto, row["account_id"])
+            if err:
+                return err
+    if not scenes:
+        return f"Não encontrei as cenas com que a #{publicacao} foi gerada: não a consigo refazer igual."
+    if not rosto.ready() or not fal.configured():
+        return "O rosto/fal.ai não está pronto (⚙ Definições → Voz e rosto)."
+    usd = rosto.image_estimate(len(scenes))
+    try:
+        fal.check_budget(usd)
+    except fal.FalError as exc:
+        return str(exc)
+    if not confirmado:
+        st = fal.status()
+        return (f"Custo estimado: {usd:.2f} USD ({len(scenes)} imagem(ns) com o rosto, as mesmas cenas da "
+                f"#{publicacao}). Gasto do fal.ai este mês: {st['spent']:.2f} de {st['cap']:.2f} USD. Mostra o custo e "
+                f"pergunta; só com «sim» chama outra vez com confirmado=true.")
+    args = ["--post", str(int(publicacao))]
+    if (tom or "").strip().lower() in ("escuro", "claro"):
+        args += ["--tone", tom.strip().lower()]
+    if style:
+        args += ["--text-style", _j.dumps(style, ensure_ascii=False)]
+    if textos:
+        args += ["--texts", _j.dumps(list(textos), ensure_ascii=False)]
+    job = jobs.enqueue("rosto-refazer", args, f"Refazer as imagens da #{publicacao}", user_id=_me().id)
+    return (f"Tarefa #{job} (custo estimado {usd:.2f} USD): imagens novas com as mesmas cenas da #{publicacao}"
+            f"{', com o texto por cima' if style else ''}. Rascunho novo no cartão desta janela; a original fica igual.")
+
+
 # `aprovar` fica de fora: o agente nunca aprova nem publica sozinho (aprovar é um clique do David)
 TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, rejeitar, criar_video,
          planear_semana, relatorio, estado_tarefas, analisar_conta, criar_carrossel, criar_com_rosto,
          listar_videos_gravados, editar_video_gravado, montar_clips, planear_cortes, ver_plano_cortes,
          criar_video_do_plano, trocar_musica_plano, criar_story, por_texto_em_imagem, listar_musicas,
          estilos_texto, previa_texto_video, texto_em_video, preparar_legendas, corrigir_legendas, previa_legendas,
-         legendas_em_video, guardar_estilo, estilo_preferido, texto_em_imagens, previa_texto_imagens]
+         legendas_em_video, guardar_estilo, estilo_preferido, texto_em_imagens, previa_texto_imagens,
+         refazer_com_rosto]
 
 WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -1359,6 +1420,8 @@ O que fazes e quanto custa (aproximado):
   gerada por IA). Rascunho NOVO, original igual, sem custo. Antes: estilos_texto com a publicação (comparação na
   1.ª imagem) → previa_texto_imagens (todas as imagens numa folha) → só depois de ele dizer que está bem gera.
   A cor adapta-se a cada imagem (letra escura em fundos claros); com adaptar=não fica sempre a cor escolhida.
+- REFAZER IMAGENS COM O ROSTO que saíram mal (ex.: estrela da Mercedes visível): refazer_com_rosto — mesmas
+  cenas, regras atuais, tom e texto por cima opcionais, rascunho novo; pago (mostra o custo e espera por «sim»).
 - CARROSSÉIS/IMAGENS NOVOS COM O ROSTO: «com texto» (criar_com_rosto / criar_carrossel com com_texto=true e o
   estilo escolhido) põe a frase de cada slide por cima; tom=escuro|claro escolhe as imagens escuras ou claras
   (nas contas «Escuro premium» escuro por omissão; claro só se ele pedir). Pergunta o estilo antes, como abaixo.

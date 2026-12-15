@@ -136,3 +136,40 @@ def test_tom_escuro_ou_claro(tmp_path, monkeypatch):
     with_text = _toned_slide(src, "Frase", tmp_path / "t.jpg", (1080, 1350), "claro",
                              ts.resolve(None, "sobrio", {"posicao": "meio"}))
     assert np.asarray(Image.open(with_text).convert("L")).min() < 60    # letra escura (fundo claro)
+
+
+def test_refazer_com_as_mesmas_cenas_e_texto(tmp_path, monkeypatch, capsys):
+    """#145: refazer as imagens (mesmas cenas, sem estrela) com as frases alinhadas por cima."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from carretos_social import cli
+    from carretos_social.db import connect, get_post
+    from carretos_social.media import rosto
+    pid, _ = _carousel(tmp_path)
+    with connect() as conn:
+        row = get_post(conn, pid)
+        conn.execute("UPDATE posts SET script=? WHERE id=?", (json.dumps({"slides": ["", "", ""], "framing": "corpo"}), pid))
+        at = datetime.fromisoformat(row["created_at"]).astimezone(ZoneInfo("Europe/Lisbon"))
+        for i in range(3):
+            conn.execute("INSERT INTO fal_costs (at, month, kind, model, usd, ref, note) VALUES (?,?,?,?,?,?,?)",
+                         (at.isoformat(timespec="seconds"), at.strftime("%Y-%m"), "carrossel", "m", 0.05,
+                          "ig_davidcarreto", f"cena {i} na oficina ao lado de um carro"))
+        assert cli._scenes_of(conn, get_post(conn, pid)) == [f"cena {i} na oficina ao lado de um carro" for i in range(3)]
+    seen = {}
+
+    def fake_generate(scenes, out_dir, **kw):
+        seen.update(scenes=scenes, **kw)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return [_img(out_dir / f"r{i}.jpg", (30, 30, 30), (1080, 1350)) for i in range(len(scenes))], [], 0.15
+    monkeypatch.setattr(rosto, "generate", fake_generate)
+    args = cli.build_parser().parse_args(["rosto-refazer", "--post", str(pid), "--text-style", "sobrio",
+                                          "--texts", json.dumps(["Um.", "Dois.", "Três."])])
+    args.fn(args)
+    out = capsys.readouterr().out
+    assert "Criada publicação #" in out and seen["scenes"][0].startswith("cena 0") and seen["framing"] == "corpo"
+    new_id = int(out.split("Criada publicação #")[1].split()[0])
+    with connect() as conn:
+        new = get_post(conn, new_id)
+    sc = json.loads(new["script"])
+    assert sc["refeito_de"] == pid and sc["slides"] == ["Um.", "Dois.", "Três."] and new["status"] == "draft"
+    assert "debadged" in rosto.prompt_for("standing next to a car in a garage")

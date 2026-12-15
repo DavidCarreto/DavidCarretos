@@ -230,7 +230,12 @@ def prompt_for(scene: str, framing: str | None = None, tone: str = "") -> str:
     # tom à escolha do David (15/12/2026): «escuro», «claro» ou, sem pedido, o da conta («Escuro premium» = escuro)
     t = style.tone_of(tone)
     look = f", {style.DARK_PROMPT}" if t == "escuro" else (f", {style.LIGHT_PROMPT}" if t == "claro" else "")
-    return f"{frame}photo of {TRIGGER}, a portuguese man, {scene}, {safe_text()}{look}"
+    # carros na cena: reforço logo a seguir à cena (o FLUX ignorava às vezes o «sem estrela» do fim do pedido)
+    cars = ""
+    if re.search(r"\b(car|cars|mercedes|vehicle|vehicles|garage|workshop|grille|suv|sedan|coupe)\b", scene, re.I):
+        cars = ("all cars are completely debadged with plain grilles and no emblem, star, logo or lettering "
+                "anywhere, ")
+    return f"{frame}photo of {TRIGGER}, a portuguese man, {scene}, {cars}{safe_text()}{look}"
 
 
 # ------------------------------------------------------------------ treino

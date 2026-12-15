@@ -1779,6 +1779,78 @@ def _toned_slide(photo, text: str, out: Path, size, tone: str, text_style: dict 
     return base
 
 
+def _scenes_of(conn, row) -> list[str]:
+    """As cenas (pedidos ao fal.ai) com que as imagens de uma publicação foram geradas: guardadas na publicação
+    ou, nas antigas, as notas do registo de custos do fal.ai feitas nesse momento (primeiros 120 caracteres)."""
+    from datetime import timedelta
+    sc = json.loads(row["script"] or "{}") or {}
+    if sc.get("cenas"):
+        return list(sc["cenas"])
+    made = datetime.fromisoformat(row["created_at"]).astimezone()
+    n = len(json.loads(row["media_ids"] or "[]"))
+    rows = conn.execute("SELECT at, note FROM fal_costs WHERE ref=? AND kind IN ('carrossel','imagem') ORDER BY id",
+                        (row["account_id"],)).fetchall()
+    hits = []
+    for r in rows:
+        try:
+            at = datetime.fromisoformat(r["at"])
+        except ValueError:
+            continue
+        if at.tzinfo is None:
+            at = at.astimezone()
+        if made - timedelta(minutes=20) <= at <= made + timedelta(minutes=1) and r["note"]:
+            hits.append(r["note"])
+    return hits[-n:] if len(hits) >= n else []
+
+
+def cmd_rosto_refazer(a):
+    """Gera de novo as imagens de uma publicação com o rosto (mesmas cenas, regras atuais: sem estrela nem
+    logótipos), com o tom pedido e, com estilo, o texto de cada slide por cima. Rascunho NOVO; original igual."""
+    from .media import rosto
+    from .media import text_styles as ts
+    from .progress import stage
+    stage("rosto")
+    with connect() as conn:
+        row = get_post(conn, a.post)
+        acc = account(row["account_id"])
+        sc = json.loads(row["script"] or "{}") or {}
+        scenes = _scenes_of(conn, row)
+        if not scenes:
+            raise SystemExit(f"Não encontrei as cenas com que a #{a.post} foi gerada: não a consigo refazer igual.")
+        text_style = None
+        if a.text_style:
+            try:
+                text_style = ts.resolve(conn, a.text_style)
+            except ts.StyleError as exc:
+                raise SystemExit(str(exc)) from exc
+    texts = json.loads(a.texts) if a.texts else (sc.get("slides") or [])
+    texts = [str(t or "") for t in texts] + [""] * max(0, len(scenes) - len(texts))
+    size = _render_size(acc, "image")
+    out = _out_dir(acc.id, "rosto")
+    kind = "carrossel" if len(scenes) > 1 else "imagem"
+    est = rosto.image_estimate(len(scenes), *size)
+    print(f"Custo estimado: {est:.3f} USD ({len(scenes)} imagem(ns) com o rosto, as mesmas cenas da #{a.post})")
+    raw, _, cost = rosto.generate(scenes, out / "fotos", width=size[0], height=size[1], kind=kind, ref=acc.id,
+                                  framing=sc.get("framing") or rosto.DEFAULT_FRAMING, tone=a.tone or "")
+    stamp = f"{datetime.now():%Y%m%d%H%M%S}"
+    paths = [_toned_slide(p, t, out / f"refeito_{stamp}_{i + 1}.jpg", size, a.tone or "", text_style if t.strip() else None)
+             for i, (p, t) in enumerate(zip(raw, texts))]
+    with connect() as conn:
+        ids = [add_media(conn, "image", str(p), None, {"account": acc.id, "ai_generated": True}) for p in paths]
+        extra = {**sc, "cenas": scenes, "slides": texts, "refeito_de": a.post, "ai_generated": True,
+                 "fal": {"estimate": est, "cost": cost}}
+        if text_style:
+            extra["texto_nas_imagens"] = {"textos": texts, "estilo": text_style}
+        if a.tone:
+            extra["tom"] = a.tone
+        tags = json.loads(row["hashtags"] or "[]")
+        pid = add_post(conn, account_id=acc.id, format=row["format"] or kind, pillar=row["pillar"],
+                       title=f"{row['title'] or 'Imagens'} · refeito"[:80], hook=row["hook"] or "",
+                       caption=row["caption"] or "", hashtags=tags, media_ids=ids, cover_id=ids[0],
+                       script=json.dumps(extra, ensure_ascii=False), scheduled_at=None, status="draft")
+    print(f"Criada publicação #{pid} ({len(ids)} imagem(ns) refeitas da #{a.post}). Custo real: {cost:.4f} USD")
+
+
 def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, slides: int = 6, phrase: str = "",
                      schedule: str | None = None, explicit: bool = False, mode: str = "",
                      framing: str = "", movimento: str = "misto", tone: str = "",
@@ -1821,6 +1893,7 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
                                           size=size) for i, (p, sl) in enumerate(zip(raw, plan["slides"]))]
         ids = [add_media(conn, "image", str(p), None, {"account": acc.id, "ai_generated": True}) for p in paths]
         extra.update(slides=[sl["texto"] for sl in plan["slides"]], cover_text=plan.get("cover_text"),
+                     cenas=[sl["cena"] for sl in plan["slides"]],          # para refazer as mesmas imagens
                      fal={"estimate": est, "cost": cost})
         post_id = add_post(conn, account_id=acc.id, format="carousel" if kind == "carrossel" else "image",
                            title=plan.get("title") or topic[:80], hook=plan["slides"][0]["texto"],
@@ -2104,6 +2177,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--style", required=True, help="id de um estilo pronto, nome de um guardado ou JSON")
     s.add_argument("--adjust", default="", help="ajustes ao estilo, em JSON (ex.: {\"cor\": \"#FFD400\"})")
     s.add_argument("--start", default=""); s.add_argument("--end", default="")
+
+    s = add("rosto-refazer", cmd_rosto_refazer, "refaz as imagens com o rosto de uma publicação (mesmas cenas)")
+    s.add_argument("--post", type=int, required=True)
+    s.add_argument("--tone", choices=["", "escuro", "claro"], default="")
+    s.add_argument("--text-style", default=""); s.add_argument("--texts", default="")
 
     s = add("texto-imagens", cmd_texto_imagens, "texto por cima de cada imagem/slide (rascunho novo)")
     s.add_argument("--post", type=int, required=True)
