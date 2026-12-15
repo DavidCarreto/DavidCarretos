@@ -248,7 +248,8 @@ def caption_rules() -> str:
             f"ação comerciais; no máximo {s['hashtags_max']} hashtags (a assinatura pessoal {SIGNATURE_TAG} quando "
             f"fizer sentido); no máximo 1 emoji (de preferência nenhum). Nunca inventes o local, a atividade nem "
             f"números. Usa como base o ritmo destes modelos: {models}. Imagens e capas SEM texto por cima "
-            f"(cover_text e textos no ecrã vazios).")
+            f"por omissão (cover_text vazio), MAS as frases de cada slide/cena (campo «texto») escreve-as SEMPRE: "
+            f"ficam guardadas e só vão para cima da imagem se o David pedir.")
 
 
 def model_caption(index: int = 0) -> str:
