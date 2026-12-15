@@ -156,7 +156,7 @@ def normalize(style: dict) -> dict:
     if a not in ANIMACOES:
         raise StyleError("Animação: nenhuma, aparecer ou palavra (palavra a palavra).")
     out["animacao"] = a
-    out["nome"] = str(out.get("nome") or "Personalizado")[:40]
+    out["nome"] = str(out.get("nome") or "Personalizado")[:60]
     return {k: out[k] for k in ("nome", *CAMPOS)}
 
 
