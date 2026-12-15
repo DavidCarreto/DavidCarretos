@@ -497,14 +497,19 @@ def listar_videos_gravados(dias: int = 30, tipo: str = "todos") -> str:
 
 
 @beta_tool
-def editar_video_gravado(conta: str, ficheiro: str, segundos: int = 45) -> str:
+def editar_video_gravado(conta: str, ficheiro: str, segundos: int = 45, estilo_legendas: str = "",
+                         ajustes_legendas: str = "", sem_legendas: bool = False) -> str:
     """Monta um vídeo gravado pelo David como Reel/Short/TikTok: mantém o SOM ORIGINAL (a voz real dele, sem
-    locução por cima), legendas automáticas em português e corta o início/fim mortos e as pausas.
+    locução por cima), legendas automáticas em português NO ESTILO QUE ELE ESCOLHER e corta o início/fim mortos
+    e as pausas.
 
     Args:
         conta: id da conta.
         ficheiro: o ficheiro como aparece em listar_videos_gravados (pasta/nome.mp4).
         segundos: duração máxima aproximada.
+        estilo_legendas: o estilo ESCOLHIDO pelo David (estilos_texto); vazio = devolve a pergunta.
+        ajustes_legendas: opcional, JSON com campos a mudar.
+        sem_legendas: true se o David não quiser legendas.
     """
     from ..config import DATA_DIR
     if conta not in accounts():
@@ -515,7 +520,14 @@ def editar_video_gravado(conta: str, ficheiro: str, segundos: int = 45) -> str:
     path = DATA_DIR / "uploads" / "/".join(parts)
     if len(parts) != 2 or not path.is_file():
         return "Não encontrei esse vídeo (usa listar_videos_gravados; carrega-o em Criar → «Editar o meu vídeo»)."
-    job = jobs.enqueue("edit-video", [str(path), "--account", conta, "--seconds", str(segundos)],
+    extra_args = ["--no-subs"]
+    if not sem_legendas:
+        with connect() as conn:
+            style, err = _style_or_ask(conn, estilo_legendas, ajustes_legendas, conta)
+        if err:
+            return err
+        extra_args = ["--text-style", json.dumps(style, ensure_ascii=False)]
+    job = jobs.enqueue("edit-video", [str(path), "--account", conta, "--seconds", str(segundos), *extra_args],
                        f"Montar vídeo gravado: {parts[1][:40]}", user_id=_me().id)
     return f"Tarefa #{job} criada: o vídeo montado (som original + legendas) aparece no cartão desta janela (e em «Pendentes»)."
 
@@ -824,11 +836,324 @@ def por_texto_em_imagem(publicacao: int, texto: str, posicao: str = "baixo", com
                          feed=(como or "").strip().lower() == "feed", musica=musica, segundos=segundos)
 
 
+# ------------------------------------------------------------------ texto por cima e legendas em vídeos prontos
+def _ajustes(ajustes) -> dict:
+    if not ajustes:
+        return {}
+    if isinstance(ajustes, dict):
+        return ajustes
+    try:
+        v = json.loads(str(ajustes))
+        return v if isinstance(v, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _video_post(publicacao: int):
+    """(linha, erro) da publicação com vídeo, já com a permissão de criar na conta."""
+    from ..media import video_text as vt
+    try:
+        with connect() as conn:
+            row, _mid, _src = vt.post_video(conn, int(publicacao))
+    except (vt.VideoTextError, ValueError, TypeError) as exc:
+        return None, str(exc)
+    if (err := _deny(row["account_id"], "criar")):
+        return None, err
+    return row, None
+
+
+def _style_or_ask(conn, estilo: str, ajustes, conta: str):
+    """(estilo, erro): sem estilo escolhido NÃO se aplica nenhum: devolve a pergunta a fazer ao David."""
+    from ..media import text_styles as ts
+    if not str(estilo or "").strip():
+        pref = ts.preferred(conn, conta)
+        extra = f" O preferido desta conta é «{pref}»: pergunta se é esse." if pref else ""
+        return None, ("FALTA O ESTILO: não aplico nenhum sem o David escolher. Mostra-lhe as opções com "
+                      "estilos_texto (com a imagem de comparação) e pergunta qual quer e se quer ajustar algo." + extra)
+    try:
+        return ts.resolve(conn, estilo, _ajustes(ajustes)), None
+    except ts.StyleError as exc:
+        return None, str(exc)
+
+
+@beta_tool
+def estilos_texto(publicacao: int = 0, texto: str = "", para: str = "texto") -> str:
+    """Mostra os ESTILOS de texto/legendas para o David escolher (prontos + guardados por ele) e, com
+    `publicacao`, uma IMAGEM de comparação com todos aplicados num fotograma desse vídeo (numerados).
+    Usa SEMPRE antes de pôr texto por cima ou legendas num vídeo, se o David ainda não escolheu o estilo.
+
+    Args:
+        publicacao: opcional, o vídeo onde se vê a comparação (ex.: 139).
+        texto: com para=texto, o texto a mostrar na comparação (o que ele quer pôr por cima).
+        para: texto (texto por cima) | legendas (precisa de preparar_legendas antes, para mostrar as frases).
+    """
+    from ..media import text_styles as ts
+    from ..media import video_text as vt
+    with connect() as conn:
+        cat = ts.catalogue(conn)
+        out = {"estilos": [{"n": i + 1, "id": c["id"], "tipo": c["tipo"], "descricao": c["descricao"]}
+                           for i, c in enumerate(cat)],
+               "campos_ajustaveis": {"fonte": list(ts.FONTES), "tamanho": "pequeno|medio|grande|enorme ou px (em 1080)",
+                                     "cor/destaque/caixa_cor": "#RRGGBB ou branco, prata, amarelo, dourado…",
+                                     "contorno": "0–12", "sombra": "0–8", "caixa": "sim/não",
+                                     "caixa_opacidade": "0–100", "posicao": "cima|meio|baixo",
+                                     "palavras": "1–8 por linha", "linhas": "1–2",
+                                     "animacao": "nenhuma|aparecer|palavra", "maiusculas": "sim/não"}}
+        if publicacao:
+            row, err = _video_post(publicacao)
+            if err:
+                return err
+            out["preferido_da_conta"] = ts.preferred(conn, row["account_id"]) or None
+            try:
+                if para == "legendas" and not vt.load(conn, int(publicacao)):
+                    return "Para comparar estilos de legendas, primeiro preparar_legendas desta publicação."
+                sheet = vt.styles_sheet(conn, int(publicacao), texto, "legendas" if para == "legendas" else "texto")
+                out["imagem"] = f"![estilos]({ts.preview_url(sheet)})"
+                out["nota"] = "Mostra a imagem tal e qual (markdown ![…](…)): o Studio desenha-a na conversa."
+            except (vt.VideoTextError, ts.StyleError) as exc:
+                out["imagem_erro"] = str(exc)
+    return json.dumps(out, ensure_ascii=False)
+
+
+@beta_tool
+def previa_texto_video(publicacao: int, texto: str, estilo: str, ajustes: str = "", inicio: str = "",
+                       fim: str = "", video: bool = False) -> str:
+    """Pré-visualização RÁPIDA (um fotograma, ou 3 s com som se video=true) do texto por cima de um vídeo, com o
+    estilo escolhido. Não cria nada. Mostra o resultado tal e qual (markdown) ao David antes de gerar.
+
+    Args:
+        publicacao: número da publicação com o vídeo.
+        texto: o texto exato.
+        estilo: id de um pronto (sobrio, palavra, caixa, tiktok, minimal) ou nome de um guardado.
+        ajustes: opcional, JSON com campos a mudar (ex.: {"cor": "#FFD400", "posicao": "cima"}).
+        inicio: opcional, segundo em que o texto aparece.
+        fim: opcional, segundo em que desaparece (vazio = até ao fim).
+        video: true = 3 s com som; false = um fotograma.
+    """
+    from ..media import text_styles as ts
+    from ..media import video_text as vt
+    row, err = _video_post(publicacao)
+    if err:
+        return err
+    with connect() as conn:
+        style, err = _style_or_ask(conn, estilo, ajustes, row["account_id"])
+        if err:
+            return err
+        try:
+            p = vt.overlay_preview(conn, int(publicacao), texto, style, inicio, fim, clip=video)
+        except (vt.VideoTextError, ts.StyleError) as exc:
+            return str(exc)
+    return json.dumps({"previa": f"![pré-visualização]({ts.preview_url(p)})", "estilo": ts.describe(style)},
+                      ensure_ascii=False)
+
+
+@beta_tool
+def texto_em_video(publicacao: int, texto: str, estilo: str, ajustes: str = "", inicio: str = "", fim: str = "") -> str:
+    """Põe TEXTO POR CIMA de um VÍDEO que já existe (ex.: #139) e cria um RASCUNHO NOVO (o original não muda):
+    texto exato, no vídeo todo ou entre `inicio` e `fim` (segundos), fora das zonas tapadas do 9:16, som original
+    (voz e música) intacto, com o estilo que o David escolheu. Sem custo externo.
+
+    Args:
+        publicacao: número da publicação com o vídeo.
+        texto: o texto exato que o David disse (as quebras de linha mantêm-se).
+        estilo: o estilo ESCOLHIDO pelo David (id pronto ou nome guardado); vazio = devolve a pergunta.
+        ajustes: opcional, JSON com campos a mudar.
+        inicio: opcional, segundo em que aparece (ex.: 2).
+        fim: opcional, segundo em que desaparece (vazio = até ao fim).
+    """
+    import json as _j
+    from ..media import video_text as vt
+    row, err = _video_post(publicacao)
+    if err:
+        return err
+    if not str(texto or "").strip():
+        return "Falta o texto exato que vai por cima do vídeo."
+    with connect() as conn:
+        style, err = _style_or_ask(conn, estilo, ajustes, row["account_id"])
+        if err:
+            return err
+        try:
+            src = vt.post_video(conn, int(publicacao))[2]
+            total = vt.duration(src)
+            vt.parse_time(inicio, total, "início"), vt.parse_time(fim, total, "fim")
+        except vt.VideoTextError as exc:
+            return str(exc)
+    args = ["--post", str(int(publicacao)), "--text", texto, "--style", _j.dumps(style, ensure_ascii=False)]
+    if str(inicio).strip():
+        args += ["--start", str(inicio)]
+    if str(fim).strip():
+        args += ["--end", str(fim)]
+    job = jobs.enqueue("texto-video", args, f"Texto por cima da #{publicacao}", user_id=_me().id)
+    from .. import style as st
+    dark = " A capa fica a mesma (no estilo escuro: fotograma escuro sem título)." if st.is_dark(row["account_id"]) else ""
+    return (f"Tarefa #{job}: rascunho novo com o texto por cima da #{publicacao} (a original não muda), som original, "
+            f"estilo «{style['nome']}». Aparece no cartão desta janela.{dark}")
+
+
+@beta_tool
+def preparar_legendas(publicacao: int) -> str:
+    """LEGENDAS num vídeo que já existe, passo 1: ouve a fala em português (no servidor, sem custo) com os tempos
+    de cada palavra; nos vídeos com a voz clonada usa o GUIÃO para as palavras ficarem certas. Devolve as frases
+    numeradas com os tempos: mostra-as ao David para ele CORRIGIR antes de gravar (corrigir_legendas). Demora
+    cerca de 10–40 s.
+
+    Args:
+        publicacao: número da publicação com o vídeo (vídeo gravado pelo David ou feito com a voz clonada).
+    """
+    from ..media import video_text as vt
+    row, err = _video_post(publicacao)
+    if err:
+        return err
+    try:
+        with connect() as conn:
+            d = vt.prepare(conn, int(publicacao))
+    except vt.VideoTextError as exc:
+        return str(exc)
+    except Exception as exc:  # noqa: BLE001
+        return f"Não consegui ouvir a fala do vídeo: {str(exc)[:200]}"
+    return json.dumps(_frases_view(d), ensure_ascii=False)
+
+
+def _frases_view(d: dict) -> dict:
+    return {"fonte": d["fonte"] + (" (palavras do guião, tempos da voz)" if d["fonte"] == "guião" else
+                                   " (o que se ouve; corrige nomes e termos técnicos)"),
+            "frases": [{"n": i + 1, "de": f"{f['inicio']:.1f}", "ate": f"{f['fim']:.1f}", "texto": f["texto"]}
+                       for i, f in enumerate(d["frases"])],
+            "proximo": "Mostra as frases (n, tempos, texto) e pergunta se há correções; depois o estilo."}
+
+
+@beta_tool
+def corrigir_legendas(publicacao: int, correcoes: list[dict]) -> str:
+    """LEGENDAS, passo 2: aplica as correções do David ao texto das frases (antes de gravar). Texto vazio = tira
+    essa frase. Devolve as frases atualizadas.
+
+    Args:
+        publicacao: número da publicação.
+        correcoes: lista de {"n": número da frase, "texto": "texto corrigido"}.
+    """
+    from ..media import video_text as vt
+    row, err = _video_post(publicacao)
+    if err:
+        return err
+    try:
+        with connect() as conn:
+            d = vt.correct(conn, int(publicacao), correcoes)
+    except vt.VideoTextError as exc:
+        return str(exc)
+    return json.dumps(_frases_view(d), ensure_ascii=False)
+
+
+@beta_tool
+def previa_legendas(publicacao: int, estilo: str, ajustes: str = "", video: bool = False) -> str:
+    """Pré-visualização RÁPIDA das legendas (um fotograma, ou 3 s com som) com o estilo escolhido. Não cria nada.
+
+    Args:
+        publicacao: número da publicação (já com preparar_legendas).
+        estilo: id pronto ou nome guardado.
+        ajustes: opcional, JSON com campos a mudar.
+        video: true = 3 s com som; false = um fotograma.
+    """
+    from ..media import text_styles as ts
+    from ..media import video_text as vt
+    row, err = _video_post(publicacao)
+    if err:
+        return err
+    with connect() as conn:
+        style, err = _style_or_ask(conn, estilo, ajustes, row["account_id"])
+        if err:
+            return err
+        try:
+            p = vt.subtitle_preview(conn, int(publicacao), style, clip=video)
+        except (vt.VideoTextError, ts.StyleError) as exc:
+            return str(exc)
+    return json.dumps({"previa": f"![pré-visualização]({ts.preview_url(p)})", "estilo": ts.describe(style)},
+                      ensure_ascii=False)
+
+
+@beta_tool
+def legendas_em_video(publicacao: int, estilo: str, ajustes: str = "") -> str:
+    """LEGENDAS, último passo (só depois de o David rever o texto e escolher o estilo): grava as legendas
+    sincronizadas num RASCUNHO NOVO (o original não muda), som original intacto, fora das zonas tapadas do 9:16.
+    Sem custo externo.
+
+    Args:
+        publicacao: número da publicação (já com preparar_legendas e correções).
+        estilo: o estilo ESCOLHIDO pelo David; vazio = devolve a pergunta.
+        ajustes: opcional, JSON com campos a mudar.
+    """
+    import json as _j
+    from ..media import video_text as vt
+    row, err = _video_post(publicacao)
+    if err:
+        return err
+    with connect() as conn:
+        style, err = _style_or_ask(conn, estilo, ajustes, row["account_id"])
+        if err:
+            return err
+        if not vt.load(conn, int(publicacao)):
+            return "Primeiro preparar_legendas e mostrar as frases ao David para ele rever."
+    job = jobs.enqueue("legendas-video", ["--post", str(int(publicacao)), "--style", _j.dumps(style, ensure_ascii=False)],
+                       f"Legendas na #{publicacao}", user_id=_me().id)
+    return (f"Tarefa #{job}: rascunho novo com as legendas revistas na #{publicacao} (a original não muda), som "
+            f"original, estilo «{style['nome']}». Aparece no cartão desta janela.")
+
+
+@beta_tool
+def guardar_estilo(nome: str, estilo: str, ajustes: str = "", preferido_da_conta: str = "") -> str:
+    """Guarda um estilo de texto/legendas com nome (ex.: «Meu estilo Reels»), a partir de um pronto/guardado
+    com ajustes; opcionalmente fica como o PREFERIDO de uma conta (só se o David pedir).
+
+    Args:
+        nome: o nome que o David der.
+        estilo: estilo de partida (id pronto ou nome guardado).
+        ajustes: opcional, JSON com os campos mudados.
+        preferido_da_conta: opcional, id da conta onde fica como preferido.
+    """
+    from ..media import text_styles as ts
+    with connect() as conn:
+        try:
+            s = ts.save(conn, nome, ts.resolve(conn, estilo, _ajustes(ajustes)))
+            msg = f"Estilo guardado: {ts.describe(s)}."
+            if preferido_da_conta:
+                if preferido_da_conta not in accounts() or _deny(preferido_da_conta, "criar"):
+                    return msg + " (Não o pus como preferido: conta desconhecida ou sem permissão.)"
+                ts.set_preferred(conn, preferido_da_conta, s["nome"])
+                msg += f" Fica como preferido de {accounts()[preferido_da_conta].name}."
+        except ts.StyleError as exc:
+            return str(exc)
+    return msg
+
+
+@beta_tool
+def estilo_preferido(conta: str, nome: str = "") -> str:
+    """Define (ou, com nome vazio, tira) o estilo de texto/legendas preferido de uma conta. O preferido só se
+    propõe ao David; nunca se aplica sem ele confirmar.
+
+    Args:
+        conta: id da conta.
+        nome: nome de um estilo guardado ou id de um pronto; vazio = sem preferido.
+    """
+    from ..media import text_styles as ts
+    if conta not in accounts():
+        return "Conta desconhecida."
+    if (err := _deny(conta, "criar")):
+        return err
+    with connect() as conn:
+        try:
+            ts.set_preferred(conn, conta, nome)
+        except ts.StyleError as exc:
+            return str(exc)
+    return (f"Preferido de {accounts()[conta].name}: «{nome}»." if nome else
+            f"{accounts()[conta].name} fica sem estilo preferido.")
+
+
 # `aprovar` fica de fora: o agente nunca aprova nem publica sozinho (aprovar é um clique do David)
 TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, rejeitar, criar_video,
          planear_semana, relatorio, estado_tarefas, analisar_conta, criar_carrossel, criar_com_rosto,
          listar_videos_gravados, editar_video_gravado, montar_clips, planear_cortes, ver_plano_cortes,
-         criar_video_do_plano, trocar_musica_plano, criar_story, por_texto_em_imagem, listar_musicas]
+         criar_video_do_plano, trocar_musica_plano, criar_story, por_texto_em_imagem, listar_musicas,
+         estilos_texto, previa_texto_video, texto_em_video, preparar_legendas, corrigir_legendas, previa_legendas,
+         legendas_em_video, guardar_estilo, estilo_preferido]
 
 WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -843,7 +1168,8 @@ O que fazes e quanto custa (aproximado):
   + narração com a VOZ CLONADA do David na ElevenLabs (a voz definida para
   a conta em Contas; ex.: «David Carreto (ElevenLabs)») + legendas e música: custo só dos caracteres da ElevenLabs
   (incluídos no plano) e da IA de texto (cêntimos). Ferramenta criar_video.
-- Vídeos gravados pelo David: som original (voz real, sem locução por cima), legendas automáticas em português,
+- Vídeos gravados pelo David: som original (voz real, sem locução por cima), legendas automáticas em português
+  NO ESTILO QUE ELE ESCOLHER (pergunta antes, como em «ESTILOS DE TEXTO» abaixo; ou sem legendas, se ele disser),
   cortes do início/fim mortos, formato Reel/Short/TikTok: sem custo externo. Ferramenta editar_video_gravado
   (um vídeo). Vídeos sem som (ex.: clipes de fotos animadas do telemóvel) também servem: entram sem legendas.
 - EDIÇÃO COM CORTES NA BATIDA (o normal quando o David pede para juntar vários vídeos/fotos, «com cortes»,
@@ -896,11 +1222,33 @@ O que fazes e quanto custa (aproximado):
   aceita, mas a publicação automática (API) só até 4:5: por isso o feed sai em 4:5. 1:1 e 1,91:1 só a pedido.
 - TEXTO NUMA IMAGEM QUE JÁ EXISTE (ex.: «põe esta frase na #127»): por_texto_em_imagem. Cria um rascunho novo,
   sem custo; como=story por omissão; como=feed só nas contas sem o estilo «Escuro premium».
+- TEXTO POR CIMA DE UM VÍDEO QUE JÁ EXISTE (ex.: «põe esta frase por cima da #139»): texto_em_video. Rascunho
+  NOVO (a original não muda), o texto EXATO que o David disser, no vídeo todo ou só entre os segundos que ele
+  indicar (inicio/fim), fora das zonas tapadas do 9:16, som original (voz e música) intacto. Sem custo externo.
+- LEGENDAS NUM VÍDEO QUE JÁ EXISTE (gravado por ele ou feito com a voz clonada): 1) preparar_legendas (ouve a
+  fala em português; nos vídeos com a voz clonada usa o guião, por isso as palavras saem certas) → mostra as
+  frases numeradas com os tempos e pergunta se há correções → 2) corrigir_legendas com o que ele mudar → 3)
+  estilo (abaixo) → 4) legendas_em_video. Rascunho NOVO, som original, zonas livres do 9:16. Sem custo externo.
+  Nunca grave as legendas sem ele ter visto o texto.
+- ESTILOS DE TEXTO (texto por cima, legendas, e legendas da edição de vídeos gravados): SEMPRE à escolha do
+  David; nunca apliques um estilo sem ele escolher (nem o preferido da conta: propõe-o e espera pelo «sim»).
+  Antes de criar: estilos_texto com a publicação (e o texto) → mostra a IMAGEM de comparação tal e qual (o
+  markdown ![…](…) aparece como imagem na conversa) + a lista numerada (Sóbrio branco/prata, Palavra a palavra
+  com destaque, Com caixa de fundo, Grande e forte tipo TikTok, Minimalista pequeno, e os guardados dele) e
+  diz que pode ajustar: letra, tamanho, cor, cor de destaque, contorno, sombra, caixa de fundo (sim/não, cor,
+  transparência), posição (cima/meio/baixo), palavras por linha, 1 ou 2 linhas, animação (nenhuma, aparecer,
+  palavra a palavra), maiúsculas. Depois da escolha: previa_texto_video / previa_legendas (um fotograma; 3 s
+  com som se ele quiser ver a animação) e mostra-a; só gera o vídeo final quando ele disser que está bem.
+  Estilos com nome e preferido por conta: guardar_estilo / estilo_preferido (só quando ele pedir).
+  Quando o David pedir «texto por cima» ou «legendas» num vídeo que já existe, oferece ESTAS ferramentas
+  (nunca digas que não dá).
 - Planos semanais ou de 4–5 semanas (vídeos, imagens e carrosséis), legendas, análise de métricas (top por
   visualizações e por envolvimento), relatórios.
 ESTILO «ESCURO PREMIUM» (só no Instagram pessoal @davidcarretos e na Página «David Carreto Especialista Mercedes»):
   imagens e vídeos escuros (preto, cinzento, prata, luz branca dirigida), um só tema, SEM texto por cima no FEED
-  (exceção: as STORIES levam texto, em letra branca/prata, sóbria, fundo escuro, sem logótipos nem molduras), sem
+  por omissão (exceções: as STORIES levam texto, em letra branca/prata, sóbria, fundo escuro, sem logótipos nem
+  molduras; e quando o DAVID PEDIR texto ou legendas num Reel/vídeo, podes pô-los com texto_em_video /
+  legendas_em_video / editar_video_gravado, no estilo que ELE escolher — nunca por iniciativa tua), sem
   molduras nem logótipos; fotos/carrosséis 4:5, vídeos 9:16; capa do reel = fotograma escuro sem título. Nestas
   contas não há imagens nem carrosséis só com texto: pede uma fotografia (ou propõe «🧑 O meu rosto»). Legendas de
   1–2 linhas, ≤150 caracteres, sem venda nem preços, ≤3 hashtags (#Continue quando fizer sentido), ≤1 emoji;

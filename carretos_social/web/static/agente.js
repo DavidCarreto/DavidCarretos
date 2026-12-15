@@ -2,7 +2,15 @@
    Agente.init(caixa, {url, extra: () => FormData|null, onReply: resposta => …}) */
 window.Agente = (function () {
   const esc = t => t.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-  const inline = t => t.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^#+ (.*)$/, "<b>$1</b>");
+  // só caminhos do próprio Studio («/…»): imagens (pré-visualizações), vídeos curtos e links (ex.: ▶ ouvir)
+  const URL = "(\\/[A-Za-z0-9_\\-\\/.?=%;&]+)";
+  const media = t => t
+    .replace(new RegExp("!\\[([^\\]]*)\\]\\(" + URL + "\\.mp4\\)", "g"),
+      '<video class="ag-media" src="$2.mp4" controls playsinline preload="metadata"></video>')
+    .replace(new RegExp("!\\[([^\\]]*)\\]\\(" + URL + "\\)", "g"),
+      '<a href="$2" target="_blank" rel="noopener"><img class="ag-media" src="$2" alt="" loading="lazy"></a>')
+    .replace(new RegExp("\\[([^\\]]+)\\]\\(" + URL + "\\)", "g"), '<a class="gold" href="$2" target="_blank" rel="noopener">$1</a>');
+  const inline = t => media(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^#+ (.*)$/, "<b>$1</b>");
   const isRow = l => /^\s*\|.*\|\s*$/.test(l);
   const isSep = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
   const cells = l => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => inline(c.trim()));

@@ -220,9 +220,16 @@ def cmd_edit_video(a):
             cover_text = cover_text or extra.get("cover_text")
             goal = goal or f"Tema: {r['title']}. {r['hook']}"
         out_dir = _out_dir(acc.id)
+        text_style = None
+        if getattr(a, "text_style", ""):                 # estilo das legendas escolhido pelo David
+            from .media import text_styles as ts
+            try:
+                text_style = ts.resolve(conn, a.text_style, getattr(a, "text_adjust", "") or None)
+            except ts.StyleError as exc:
+                raise SystemExit(str(exc)) from exc
         res = auto_edit(a.file, out_dir, width=w, height=h, target_seconds=a.seconds, max_seconds=max_s,
                         hook_text=hook, use_transcription=not a.no_subs, use_ai=not a.no_ai, goal=goal,
-                        fill=a.fill, music=None if a.no_music else "auto", speed=a.speed)
+                        fill=a.fill, music=None if a.no_music else "auto", speed=a.speed, text_style=text_style)
         cover_text = cover_text or res.get("cover_text") or hook or acc.name
         cover_path = image_gen.cover(res["cover_frame"], cover_text, out_dir / f"{Path(a.file).stem}_capa.jpg",
                                      size=(w, h))
@@ -471,6 +478,43 @@ def cmd_musica_post(a):
                 update_post(conn, a.post, status="approved", error=None, approved_by=uid,
                             _note="aprovada com música («Para aprovar»)")
                 print(f"Publicação #{a.post} aprovada")
+
+
+def cmd_texto_video(a):
+    """Texto exato por cima de um vídeo que já existe (rascunho novo; som original; estilo escolhido pelo David)."""
+    from .media import text_styles as ts
+    from .media import video_text as vt
+    from .progress import stage
+    stage("montagem")
+    with connect() as conn:
+        try:
+            style = ts.resolve(conn, a.style, a.adjust)
+            res = vt.overlay(conn, a.post, a.text, style, a.start, a.end)
+        except (ts.StyleError, vt.VideoTextError) as exc:
+            raise SystemExit(str(exc)) from exc
+    quando = "no vídeo todo" if res["inicio"] == 0 and abs(res["fim"] - res["total"]) < 0.05 else \
+        f"dos {res['inicio']:g} s aos {res['fim']:g} s"
+    print(f"Criada publicação #{res['post_id']} (texto por cima da #{a.post}, {quando}, estilo «{style['nome']}»)")
+    print(res["video"])
+
+
+def cmd_legendas_video(a):
+    """Legendas sincronizadas num vídeo que já existe, com o texto revisto pelo David (rascunho novo)."""
+    from .media import text_styles as ts
+    from .media import video_text as vt
+    from .progress import stage
+    stage("montagem")
+    with connect() as conn:
+        try:
+            style = ts.resolve(conn, a.style, a.adjust)
+            if a.prepare and not vt.load(conn, a.post):
+                vt.prepare(conn, a.post)
+            res = vt.subtitle(conn, a.post, style)
+        except (ts.StyleError, vt.VideoTextError) as exc:
+            raise SystemExit(str(exc)) from exc
+    print(f"Criada publicação #{res['post_id']} (legendas na #{a.post}, {res['frases']} frases, "
+          f"estilo «{style['nome']}»)")
+    print(res["video"])
 
 
 def _maybe_attach(a, paths, cover=False):
@@ -1968,6 +2012,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--hook"); s.add_argument("--goal"); s.add_argument("--cover-text")
     s.add_argument("--fill", choices=["blur", "crop"], default="blur")
     s.add_argument("--speed", type=float, default=1.0)
+    s.add_argument("--text-style", default="", help="estilo das legendas (id pronto, nome guardado ou JSON)")
+    s.add_argument("--text-adjust", default="", help="ajustes ao estilo das legendas, em JSON")
     s.add_argument("--no-ai", action="store_true"); s.add_argument("--no-subs", action="store_true")
     s.add_argument("--no-music", action="store_true")
 
@@ -2000,6 +2046,18 @@ def build_parser() -> argparse.ArgumentParser:
     s = add("musica-post", cmd_musica_post, "junta música a uma story de imagem ou a um vídeo sem música")
     s.add_argument("--post", type=int, required=True); s.add_argument("--music", default="impacto")
     s.add_argument("--seconds", type=int, default=15); s.add_argument("--approve", action="store_true")
+
+    s = add("texto-video", cmd_texto_video, "texto por cima de um vídeo que já existe (rascunho novo)")
+    s.add_argument("--post", type=int, required=True); s.add_argument("--text", required=True)
+    s.add_argument("--style", required=True, help="id de um estilo pronto, nome de um guardado ou JSON")
+    s.add_argument("--adjust", default="", help="ajustes ao estilo, em JSON (ex.: {\"cor\": \"#FFD400\"})")
+    s.add_argument("--start", default=""); s.add_argument("--end", default="")
+
+    s = add("legendas-video", cmd_legendas_video, "legendas num vídeo que já existe (rascunho novo)")
+    s.add_argument("--post", type=int, required=True)
+    s.add_argument("--style", required=True, help="id de um estilo pronto, nome de um guardado ou JSON")
+    s.add_argument("--adjust", default="")
+    s.add_argument("--prepare", action="store_true", help="transcreve primeiro se ainda não houver legendas revistas")
 
     s = add("attach", cmd_attach, "associa ficheiros a uma publicação")
     s.add_argument("post", type=int); s.add_argument("files", nargs="+"); s.add_argument("--cover")

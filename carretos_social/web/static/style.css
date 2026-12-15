@@ -253,3 +253,6 @@ nav.tabs .badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:
 @keyframes loadbar{0%{width:0}10%{width:35%}100%{width:92%}}
 button.is-busy{opacity:.65;cursor:progress}
 button.is-busy::before{content:"⏳ "}
+
+/* Agente: pré-visualizações (texto/legendas por cima dos vídeos) dentro da conversa */
+.ag-media{display:block;max-width:100%;width:340px;border-radius:10px;margin:6px 0;background:#000}

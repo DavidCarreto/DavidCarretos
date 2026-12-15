@@ -439,10 +439,13 @@ def render(src: str | Path, out: str | Path, opt: EditOptions) -> Path:
     info = probe(src)
     W, H = opt.width, opt.height
     dark = style.is_dark()
+    text_style = opt.extra.get("estilo_texto")         # estilo escolhido pelo David (media/text_styles.py)
     if dark:
         from dataclasses import replace
         H = int(round(W * 16 / 9 / 2)) * 2            # vídeos sempre em 9:16
-        opt = replace(opt, height=H, hook_text="", subtitles=None, logo=False, intro_outro=False)
+        # exceção (15/12/2026): legendas só quando o David as pede, com o estilo que ele escolheu
+        opt = replace(opt, height=H, hook_text="", subtitles=opt.subtitles if text_style else None, logo=False,
+                      intro_outro=False)
     tmp = Path(tempfile.mkdtemp(prefix="carretos_"))
     inputs = ["-i", str(src)]
     idx = 1
@@ -468,11 +471,23 @@ def render(src: str | Path, out: str | Path, opt: EditOptions) -> Path:
                      "words": [{**w, "start": w["start"] / opt.speed, "end": w["end"] / opt.speed}
                                for w in s.get("words", [])]} for s in segs]
         ass = tmp / "subs.ass"
-        ass.write_text(build_ass(segs, W, H, opt.hook_text, duration=info.duration / opt.speed,
-                                 top=bool(opt.extra.get("subs_top"))),
-                       encoding="utf-8")
-        fontsdir = str(Path(brand()["visual"]["font_bold"]).parent)
-        vchain += f",subtitles='{_ff_path(ass)}':fontsdir='{_ff_path(fontsdir)}'"
+        if text_style:
+            from . import text_styles as ts
+            if opt.hook_text or (themed_frame and not dark):   # gancho/assinatura da marca, sem as legendas antigas
+                ass.write_text(build_ass([], W, H, opt.hook_text, duration=info.duration / opt.speed),
+                               encoding="utf-8")
+                fontsdir = str(Path(brand()["visual"]["font_bold"]).parent)
+                vchain += f",subtitles='{_ff_path(ass)}':fontsdir='{_ff_path(fontsdir)}'"
+            if segs:
+                styled = tmp / "legendas.ass"
+                styled.write_text(ts.subtitles_ass(text_style, segs, W, H), encoding="utf-8")
+                vchain += "," + ts.subs_filter(styled)
+        else:
+            ass.write_text(build_ass(segs, W, H, opt.hook_text, duration=info.duration / opt.speed,
+                                     top=bool(opt.extra.get("subs_top"))),
+                           encoding="utf-8")
+            fontsdir = str(Path(brand()["visual"]["font_bold"]).parent)
+            vchain += f",subtitles='{_ff_path(ass)}':fontsdir='{_ff_path(fontsdir)}'"
     vchain += "[base]"
     graph = [vchain]
     last_v = "[base]"
@@ -593,7 +608,8 @@ def best_frame(path: str | Path, out: str | Path, samples: int = 24) -> Path:
 def auto_edit(src: str | Path, out_dir: str | Path, *, width: int = 1080, height: int = 1920,
               target_seconds: int | None = 45, max_seconds: float | None = 90, hook_text: str = "",
               use_transcription: bool = True, use_ai: bool = True, goal: str = "",
-              fill: str = "blur", music: str | None = "auto", speed: float = 1.0) -> dict:
+              fill: str = "blur", music: str | None = "auto", speed: float = 1.0,
+              text_style: dict | None = None) -> dict:
     """Edita automaticamente um vídeo bruto. Devolve caminhos e metadados gerados."""
     require_ffmpeg()
     original, out_dir = Path(src), Path(out_dir)
@@ -649,7 +665,8 @@ def auto_edit(src: str | Path, out_dir: str | Path, *, width: int = 1080, height
 
     final = out_dir / f"{stem}_{width}x{height}.mp4"
     render(cut_path, final, EditOptions(width=width, height=height, fill=fill, max_seconds=max_seconds,
-                                        hook_text=hook_text, subtitles=subs, music=music, speed=speed))
+                                        hook_text=hook_text, subtitles=subs, music=music, speed=speed,
+                                        extra={"estilo_texto": text_style} if text_style else {}))
     result["video"] = str(final)
     # frame da capa tirado do vídeo sem legendas/logótipo
     frame = best_frame(cut_path, out_dir / f"{stem}_frame.jpg")

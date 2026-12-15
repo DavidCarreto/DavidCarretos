@@ -15,12 +15,13 @@ NAMES = {"guiao": "Guião", "voz": "Voz", "rosto": "Rosto (fal.ai)", "montagem":
 
 # criações que mostram cartão (as tarefas de edição e de manutenção não têm etapas)
 CREATION_KINDS = ("create-video", "rosto-criar", "carrossel-tema", "carrossel-frases", "image", "story",
-                  "musica-post")
+                  "musica-post", "texto-video", "legendas-video")
 
 # primeira vez (sem histórico): minutos por tipo, a partir do que estas criações costumam levar
 DEFAULT_MIN = {"create-video": 6, "rosto-criar:video": 12, "rosto-criar:imagem": 3, "rosto-criar:carrossel": 5,
                "carrossel-tema": 2, "carrossel-frases": 2, "image": 1,
-               "story": 1, "story:ia": 3, "musica-post": 1}
+               "story": 1, "story:ia": 3, "musica-post": 1,
+               "texto-video": 2, "legendas-video": 2}
 
 _current: str | None = None
 

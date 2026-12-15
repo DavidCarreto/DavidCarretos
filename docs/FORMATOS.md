@@ -40,3 +40,15 @@ Notas: a API do TikTok também aceita posts de fotos (até 35); não está ativo
 Stories (tipo «Story (9:16)», sem legenda): Instagram por `media_type=STORIES` (imagem ou vídeo) e Páginas de
 Facebook por `/photo_stories` e `/video_stories`. Vídeo de story: até 60 s. O perfil pessoal do Facebook, o TikTok
 e o LinkedIn não têm stories por API.
+
+## Texto por cima e legendas em vídeos que já existem (15/12/2026)
+
+- Agente: `texto_em_video` (texto exato, vídeo todo ou entre dois segundos) e `preparar_legendas` →
+  `corrigir_legendas` → `legendas_em_video` (fala em português com tempos por palavra; nos vídeos com a voz
+  clonada usa o guião). Criam sempre um rascunho novo; o som original é copiado; zonas livres 250/340 px.
+- Estilos (media/text_styles.py): Sóbrio, Palavra a palavra, Caixa de fundo, Grande TikTok, Minimalista, e os
+  guardados com nome; preferido por conta. O agente mostra a comparação (`estilos_texto`) e a pré-visualização
+  (fotograma ou 3 s) e nunca aplica um estilo sem o David escolher.
+- «Escuro premium»: sem texto no feed por omissão; com texto/legendas só quando o David pede, no estilo dele;
+  a capa fica a original (fotograma escuro sem título).
+- Letras com licença livre em assets/fonts (Anton, Archivo Black, Poppins); a Inter vem do sistema.

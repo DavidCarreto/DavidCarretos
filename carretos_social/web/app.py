@@ -3456,6 +3456,18 @@ def music_listen(request: Request, tid: str, segundos: int = 0):
         return PlainTextResponse(f"não consegui preparar o trecho: {exc}", status_code=500)
 
 
+@app.get("/texto/previa/{name}")
+def text_preview(request: Request, name: str):
+    """Pré-visualização do texto/legendas por cima de um vídeo (fotograma .jpg ou 3 s .mp4), feita pelo agente."""
+    from ..media import text_styles as ts
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{1,80}\.(jpg|mp4)", name):
+        return PlainTextResponse("pré-visualização desconhecida", status_code=404)
+    f = ts.preview_dir() / name
+    if not f.is_file():
+        return PlainTextResponse("pré-visualização desconhecida (faz outra)", status_code=404)
+    return FileResponse(f, media_type="image/jpeg" if name.endswith(".jpg") else "video/mp4")
+
+
 @app.get("/musica", response_class=HTMLResponse)
 def music_page(request: Request, msg: str = ""):
     from ..media import music_library as ml
