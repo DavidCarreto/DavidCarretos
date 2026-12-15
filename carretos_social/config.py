@@ -26,8 +26,24 @@ def load_env(path: Path | None = None) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+_YAML_CACHE: dict = {}
+
+
 def _yaml(name: str) -> dict:
-    return yaml.safe_load((CONFIG_DIR / name).read_text(encoding="utf-8")) or {}
+    """Ficheiro de configuração lido uma vez e guardado; volta a ler só se o ficheiro mudar.
+    (accounts() é chamado dezenas de vezes por página: ler o YAML de cada vez tornava a Visão ~1,5 s mais lenta.)"""
+    import copy
+    path = CONFIG_DIR / name
+    try:
+        st = path.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = None
+    hit = _YAML_CACHE.get(path)
+    if hit is None or hit[0] != stamp or stamp is None:
+        hit = (stamp, yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+        _YAML_CACHE[path] = hit
+    return copy.deepcopy(hit[1])
 
 
 @dataclass
