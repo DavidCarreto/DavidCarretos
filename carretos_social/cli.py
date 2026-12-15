@@ -498,6 +498,22 @@ def cmd_texto_video(a):
     print(res["video"])
 
 
+def cmd_texto_imagens(a):
+    """Texto por cima de cada imagem de uma publicação (imagem do feed ou slides de um carrossel): rascunho novo."""
+    from .media import image_text as it
+    from .media import text_styles as ts
+    from .progress import stage
+    stage("montagem")
+    with connect() as conn:
+        try:
+            style = ts.resolve(conn, a.style, a.adjust)
+            res = it.apply(conn, a.post, style, a.texts or None)
+        except (ts.StyleError, it.ImageTextError) as exc:
+            raise SystemExit(str(exc)) from exc
+    print(f"Criada publicação #{res['post_id']} (texto em {res['com_texto']} de {res['imagens']} imagem(ns) da "
+          f"#{a.post}, estilo «{style['nome']}»)")
+
+
 def cmd_legendas_video(a):
     """Legendas sincronizadas num vídeo que já existe, com o texto revisto pelo David (rascunho novo)."""
     from .media import text_styles as ts
@@ -1744,10 +1760,32 @@ def default_face_mode(account_id: str, mode: str = "") -> str:
     return "falar" if account_id in PERSONAL else "narracao"
 
 
+def _toned_slide(photo, text: str, out: Path, size, tone: str, text_style: dict | None) -> Path:
+    """Slide/imagem com o tom pedido (escuro = tratamento «Escuro premium»; claro = a foto tal como saiu, em 4:5)
+    e, com estilo, o texto do slide por cima."""
+    from PIL import Image
+    from . import style as st
+    from .media import image_text
+    t = st.tone_of(tone)
+    if t == "escuro":
+        base = st.photo(photo, out, size)
+    else:
+        img = st.fit_45(Image.open(photo).convert("RGB"), size)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out, quality=95, subsampling=0)
+        base = out
+    if text_style and text.strip():
+        return image_text.render(base, text, text_style, out)
+    return base
+
+
 def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, slides: int = 6, phrase: str = "",
                      schedule: str | None = None, explicit: bool = False, mode: str = "",
-                     framing: str = "", movimento: str = "misto") -> dict:
-    """Cria um rascunho em «Para aprovar» com o rosto do David: imagem, carrossel ou vídeo (narração/lip-sync)."""
+                     framing: str = "", movimento: str = "misto", tone: str = "",
+                     text_style: dict | None = None) -> dict:
+    """Cria um rascunho em «Para aprovar» com o rosto do David: imagem, carrossel ou vídeo (narração/lip-sync).
+    tone: «escuro» | «claro» (vazio = o da conta). text_style: imagens/carrossel COM o texto de cada slide por cima,
+    no estilo escolhido pelo David (também nas contas «Escuro premium», quando ele pede)."""
     from .media import fal_video, image_gen, rosto
     from .progress import stage
     stage("guiao")
@@ -1772,9 +1810,15 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
         est = rosto.image_estimate(n, *size)
         print(f"Custo estimado: {est:.3f} USD ({n} imagem(ns) com o rosto)")
         raw, _, cost = rosto.generate([sl["cena"] for sl in plan["slides"]], out / "fotos", width=size[0],
-                                      height=size[1], kind=kind, ref=acc.id, framing=framing)
-        paths = [image_gen.photo_post(p, sl["texto"], out / f"{kind}_{datetime.now():%Y%m%d%H%M%S}_{i + 1}.jpg",
-                                      size=size) for i, (p, sl) in enumerate(zip(raw, plan["slides"]))]
+                                      height=size[1], kind=kind, ref=acc.id, framing=framing, tone=tone)
+        stamp = f"{datetime.now():%Y%m%d%H%M%S}"
+        if text_style or tone:
+            paths = [_toned_slide(p, sl["texto"], out / f"{kind}_{stamp}_{i + 1}.jpg", size, tone, text_style)
+                     for i, (p, sl) in enumerate(zip(raw, plan["slides"]))]
+            extra.update(tom=tone or None, estilo_texto=text_style)
+        else:
+            paths = [image_gen.photo_post(p, sl["texto"], out / f"{kind}_{stamp}_{i + 1}.jpg",
+                                          size=size) for i, (p, sl) in enumerate(zip(raw, plan["slides"]))]
         ids = [add_media(conn, "image", str(p), None, {"account": acc.id, "ai_generated": True}) for p in paths]
         extra.update(slides=[sl["texto"] for sl in plan["slides"]], cover_text=plan.get("cover_text"),
                      fal={"estimate": est, "cost": cost})
@@ -1923,10 +1967,18 @@ def cmd_rosto_base_analisar(a):
 def cmd_rosto_criar(a):
     acc = account(a.account)
     with connect() as conn:
+        text_style = None
+        if getattr(a, "text_style", ""):
+            from .media import text_styles as ts
+            try:
+                text_style = ts.resolve(conn, a.text_style)
+            except ts.StyleError as exc:
+                raise SystemExit(str(exc)) from exc
         res = create_face_post(conn, acc, a.kind, a.topic or "", seconds=a.seconds, slides=a.slides,
                                phrase=a.phrase or "", schedule=None if a.para_equipa else a.schedule,
                                explicit=a.explicit, mode=a.mode or "", framing=a.framing or "",
-                               movimento=getattr(a, "movimento", "misto") or "misto")
+                               movimento=getattr(a, "movimento", "misto") or "misto",
+                               tone=getattr(a, "tone", "") or "", text_style=text_style)
     if a.para_equipa:
         _to_team_publish(res["post_id"], a.topic or a.phrase or "")
 
@@ -2053,6 +2105,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--adjust", default="", help="ajustes ao estilo, em JSON (ex.: {\"cor\": \"#FFD400\"})")
     s.add_argument("--start", default=""); s.add_argument("--end", default="")
 
+    s = add("texto-imagens", cmd_texto_imagens, "texto por cima de cada imagem/slide (rascunho novo)")
+    s.add_argument("--post", type=int, required=True)
+    s.add_argument("--texts", default="", help="JSON: lista com o texto de cada imagem (vazio = os do Studio)")
+    s.add_argument("--style", required=True); s.add_argument("--adjust", default="")
+
     s = add("legendas-video", cmd_legendas_video, "legendas num vídeo que já existe (rascunho novo)")
     s.add_argument("--post", type=int, required=True)
     s.add_argument("--style", required=True, help="id de um estilo pronto, nome de um guardado ou JSON")
@@ -2151,6 +2208,8 @@ def build_parser() -> argparse.ArgumentParser:
     s2.add_argument("--models", nargs="*")
     s.add_argument("--schedule")
     s.add_argument("--explicit", action="store_true", help="contas que não são pessoais do David (só se ele pedir)")
+    s.add_argument("--tone", choices=["", "escuro", "claro"], default="", help="tom das imagens (vazio = o da conta)")
+    s.add_argument("--text-style", default="", help="imagens/carrossel com o texto de cada slide por cima (estilo)")
     s.add_argument("--para-equipa", action="store_true",
                    help="pedido pelo agente do «Publicar»: o resultado vai para o Publicar de quem pediu")
     s.add_argument("--framing", choices=["rosto", "meio", "americano", "corpo"], default="",

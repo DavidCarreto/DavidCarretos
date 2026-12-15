@@ -67,7 +67,7 @@ CURTO = {"sobrio": "Sóbrio", "palavra": "Palavra a palavra", "caixa": "Caixa de
          "minimal": "Minimalista"}
 
 CAMPOS = ("fonte", "tamanho", "cor", "destaque", "contorno", "sombra", "caixa", "caixa_cor", "caixa_opacidade",
-          "posicao", "palavras", "linhas", "animacao", "maiusculas")
+          "posicao", "palavras", "linhas", "animacao", "maiusculas", "adaptar")
 
 # outros nomes que o agente (ou o David) usam para os campos
 ALIASES = {"letra": "fonte", "tipodeletra": "fonte", "font": "fonte", "corletra": "cor", "cordotexto": "cor",
@@ -77,7 +77,8 @@ ALIASES = {"letra": "fonte", "tipodeletra": "fonte", "font": "fonte", "corletra"
            "palavrasporlinha": "palavras", "palavras": "palavras", "numerodelinhas": "linhas",
            "animacao": "animacao", "maiusculas": "maiusculas", "caixaalta": "maiusculas", "tamanho": "tamanho",
            "contorno": "contorno", "sombra": "sombra", "caixa": "caixa", "cor": "cor", "destaque": "destaque",
-           "linhas": "linhas", "fonte": "fonte", "nome": "nome"}
+           "linhas": "linhas", "fonte": "fonte", "nome": "nome", "adaptar": "adaptar",
+           "adaptarcor": "adaptar", "coradaptada": "adaptar", "corautomatica": "adaptar"}
 
 _SAVED_KEY = "estilos_texto"
 _PREF_KEY = "estilo_texto_preferido:"
@@ -143,6 +144,7 @@ def normalize(style: dict) -> dict:
     out["caixa_opacidade"] = _int(out["caixa_opacidade"], 0, 100, "caixa_opacidade")
     out["caixa"] = _bool(out["caixa"])
     out["maiusculas"] = _bool(out["maiusculas"])
+    out["adaptar"] = _bool(out.get("adaptar", True))      # nas imagens: letra escura se o fundo for claro
     p = _norm_word(out["posicao"])
     p = {"topo": "cima", "top": "cima", "centro": "meio", "middle": "meio", "fundo": "baixo", "bottom": "baixo"}.get(p, p)
     if p not in POSICOES:
@@ -176,6 +178,8 @@ def describe(style: dict) -> str:
              f"animação: {ANIMACOES[s['animacao']]}"]
     if s["maiusculas"]:
         bits.append("MAIÚSCULAS")
+    if not s["adaptar"]:
+        bits.append("cor fixa (não se adapta ao fundo nas imagens)")
     return f"{s['nome']}: " + ", ".join(bits)
 
 
@@ -306,17 +310,24 @@ def font_px(style: dict, width: int) -> int:
     return max(12, int(round(px * width / 1080)))
 
 
-def safe_margins(width: int, height: int) -> tuple[int, int, int]:
-    """(lateral, cima, baixo) em px do vídeo, com as zonas livres do 9:16 (250/340 em 1920)."""
+FEED_MARGIN = 80                                     # imagens do feed (4:5): margem em cima e em baixo, em 1350
+
+
+def safe_margins(width: int, height: int, zones: str = "story") -> tuple[int, int, int]:
+    """(lateral, cima, baixo) em px: no 9:16 as zonas livres (250/340 em 1920); no feed 80 px (em 1350).
+    A lateral fica sempre acima dos 35 px pedidos para o feed."""
+    if zones == "feed":
+        k = height / 1350
+        return int(round(SIDE * width / 1080)), int(round(FEED_MARGIN * k)), int(round(FEED_MARGIN * k))
     k = height / 1920
     return int(round(SIDE * width / 1080)), int(round((SAFE_TOP + GAP) * k)), int(round((SAFE_BOTTOM + GAP) * k))
 
 
-def header(style: dict, width: int, height: int) -> str:
+def header(style: dict, width: int, height: int, zones: str = "story", light_bg: bool = False) -> str:
     s = style
     fam, bold = FONTES[s["fonte"]][1], FONTES[s["fonte"]][2]
     size = font_px(s, width)
-    side, top, bottom = safe_margins(width, height)
+    side, top, bottom = safe_margins(width, height, zones)
     align, margin_v = {"cima": (8, top), "meio": (5, 0), "baixo": (2, bottom)}[s["posicao"]]
     k = width / 1080
     if s["caixa"]:
@@ -325,8 +336,9 @@ def header(style: dict, width: int, height: int) -> str:
         outline_col = back_col = _ass_color(s["caixa_cor"], alpha)
     else:
         border_style, outline, shadow = 1, round(s["contorno"] * k, 1), round(s["sombra"] * k, 1)
-        outline_col = _ass_color("#000000")
-        back_col = _ass_color("#000000", 0x60)            # sombra suave (semitransparente)
+        shade = "#FFFFFF" if light_bg else "#000000"      # fundo claro: contorno/sombra claros à volta da letra escura
+        outline_col = _ass_color(shade)
+        back_col = _ass_color(shade, 0x60)                # sombra suave (semitransparente)
     return "\n".join([
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}", "WrapStyle: 0",
         "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
@@ -366,7 +378,8 @@ def _words_line(style: dict, words: list[str], current: int | None = None, shown
     return "".join(out).replace(" \\N", "\\N")
 
 
-def overlay_ass(style: dict, text: str, width: int, height: int, start: float, end: float) -> str:
+def overlay_ass(style: dict, text: str, width: int, height: int, start: float, end: float, zones: str = "story",
+                light_bg: bool = False) -> str:
     """Texto exato por cima (ferramenta 1) entre `start` e `end` (segundos). As quebras de linha do David ficam;
     o resto quebra sozinho dentro das margens."""
     s = normalize(style)
@@ -374,7 +387,7 @@ def overlay_ass(style: dict, text: str, width: int, height: int, start: float, e
     body = "\\N".join(_esc(_case(s, ln)) for ln in lines).strip()
     if not body:
         raise StyleError("O texto está vazio.")
-    ev = [header(s, width, height)]
+    ev = [header(s, width, height, zones, light_bg)]
     if s["animacao"] == "palavra":                 # as palavras vão aparecendo (no máx. 2 s), depois fica inteiro
         words = " ".join(lines).split()
         step = min(0.35, max(0.12, 2.0 / max(1, len(words))))

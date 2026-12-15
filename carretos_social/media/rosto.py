@@ -214,7 +214,7 @@ def strip_close(text: str) -> str:
     return re.sub(r"\s+,", ",", re.sub(r"\s{2,}", " ", CLOSE_WORDS.sub("", text))).strip(" ,")
 
 
-def prompt_for(scene: str, framing: str | None = None) -> str:
+def prompt_for(scene: str, framing: str | None = None, tone: str = "") -> str:
     check_request(scene)
     scene = scene.strip().rstrip(".")
     if (framing or DEFAULT_FRAMING) == "corpo":
@@ -227,7 +227,9 @@ def prompt_for(scene: str, framing: str | None = None) -> str:
                                                        "portrait")) else f"{framing_text(framing)}, "
     # o enquadramento vem ANTES da cena (o FLUX dá mais peso ao início do pedido)
     from .. import style
-    look = f", {style.DARK_PROMPT}" if style.is_dark() else ""     # «Escuro premium» (Instagram pessoal do David)
+    # tom à escolha do David (15/12/2026): «escuro», «claro» ou, sem pedido, o da conta («Escuro premium» = escuro)
+    t = style.tone_of(tone)
+    look = f", {style.DARK_PROMPT}" if t == "escuro" else (f", {style.LIGHT_PROMPT}" if t == "claro" else "")
     return f"{frame}photo of {TRIGGER}, a portuguese man, {scene}, {safe_text()}{look}"
 
 
@@ -302,14 +304,15 @@ def image_estimate(n: int, width: int = 1080, height: int = 1350) -> float:
 
 def generate(scenes: list[str], out_dir: Path, *, width: int = 1080, height: int = 1350, kind: str = "imagem",
              ref: str = "", session=None, download=None, framing: str | None = None,
-             scale: float | None = None) -> tuple[list[Path], list[str], float]:
-    """Gera uma imagem por cena com o rosto do David. Devolve (ficheiros, URLs do fal.ai, custo)."""
+             scale: float | None = None, tone: str = "") -> tuple[list[Path], list[str], float]:
+    """Gera uma imagem por cena com o rosto do David. Devolve (ficheiros, URLs do fal.ai, custo).
+    tone: «escuro» | «claro» | "" (o da conta)."""
     from ..progress import stage
     stage("rosto")
     st = state()
     if not st.get("lora_url"):
         raise RostoError("O rosto ainda não está treinado: abre «🧑 O meu rosto», carrega as fotos e treina.")
-    prompts = [prompt_for(s, framing) for s in scenes]
+    prompts = [prompt_for(s, framing, tone) for s in scenes]
     # o FLUX trabalha em múltiplos de 16
     w, h = (width // 16) * 16, (height // 16) * 16
     est = image_estimate(len(prompts), w, h)

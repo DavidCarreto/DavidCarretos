@@ -52,3 +52,13 @@ e o LinkedIn não têm stories por API.
 - «Escuro premium»: sem texto no feed por omissão; com texto/legendas só quando o David pede, no estilo dele;
   a capa fica a original (fotograma escuro sem título).
 - Letras com licença livre em assets/fonts (Anton, Archivo Black, Poppins); a Inter vem do sistema.
+
+## Texto por cima das imagens e dos slides; tom escuro ou claro (15/12/2026)
+
+- Agente: `texto_em_imagens` (cada imagem/slide com a sua frase; por omissão as frases guardadas dos slides),
+  `previa_texto_imagens` (todas as imagens numa folha) e `por_texto_em_imagem como=feed` — em TODAS as contas,
+  também «Escuro premium» quando o David pede. Rascunho novo; original igual; sem custo.
+- A cor adapta-se a cada imagem (campo «adaptar», ligado por omissão): letra escura com contorno claro em fundos
+  claros, medido na zona do texto. Feed 4:5: ≥70 px dos lados e 80 px em cima/em baixo.
+- Criar com o rosto: `tom` escuro/claro (escuro por omissão nas contas «Escuro premium») e `com_texto` + estilo
+  para as frases por cima de cada slide (rosto-criar --tone / --text-style).

@@ -320,7 +320,8 @@ def analisar_conta(conta: str, dias: int = 90) -> str:
 
 
 @beta_tool
-def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = False, confirmado: bool = False) -> str:
+def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = False, confirmado: bool = False,
+                    tom: str = "", com_texto: bool = False, estilo_texto: str = "", ajustes_texto: str = "") -> str:
     """Cria um carrossel de 5–7 slides em rascunho. Sem rosto: slides de texto com a identidade visual da conta
     (sem custo do fal.ai). Com rosto: fotos geradas do David (fal.ai, custo por imagem): só depois de mostrares o
     custo e o David confirmar (confirmado=true).
@@ -331,6 +332,10 @@ def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = Fa
         slides: número de slides (5 a 7).
         com_rosto: true para fotos do David geradas por IA (fal.ai).
         confirmado: true só depois de o David aceitar o custo estimado.
+        tom: com rosto: escuro | claro (vazio = o da conta; «Escuro premium» = escuro).
+        com_texto: com rosto: cada slide leva a sua frase POR CIMA (só se o David pedir; precisa de estilo_texto).
+        estilo_texto: o estilo ESCOLHIDO pelo David (estilos_texto).
+        ajustes_texto: opcional, JSON com campos a mudar.
     """
     if conta not in accounts():
         return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
@@ -338,7 +343,8 @@ def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = Fa
         return err
     slides = max(5, min(7, int(slides or 6)))
     if com_rosto:
-        return rosto_request(conta, "carrossel", tema, slides=slides, confirmado=confirmado)
+        return rosto_request(conta, "carrossel", tema, slides=slides, confirmado=confirmado, tom=tom,
+                             com_texto=com_texto, estilo_texto=estilo_texto, ajustes_texto=ajustes_texto)
     job = jobs.enqueue("carrossel-tema", ["--account", conta, "--topic", tema, "--slides", str(slides)],
                        f"Carrossel: {tema[:60]}", user_id=_me().id)
     return f"Tarefa #{job} criada: o carrossel de {slides} slides aparece no cartão desta janela (e em «Pendentes») dentro de 1–2 minutos."
@@ -349,7 +355,8 @@ class RostoRecusa(Exception):
 
 
 def rosto_quote(conta: str, tipo: str, tema: str = "", segundos: int = 20, slides: int = 6, modo: str = "",
-                frase: str = "", explicit: bool = False, enquadramento: str = "", movimento: str = "misto") -> dict:
+                frase: str = "", explicit: bool = False, enquadramento: str = "", movimento: str = "misto",
+                tom: str = "", estilo_json: str = "") -> dict:
     """Custo estimado e argumentos da tarefa «rosto-criar» (agente e formulário de «Criar com IA»).
     Devolve {"usd", "desc", "args", "label"}; levanta RostoRecusa com a explicação."""
     from ..media import fal, fal_video, rosto
@@ -412,6 +419,12 @@ def rosto_quote(conta: str, tipo: str, tema: str = "", segundos: int = 20, slide
     if enquadramento in rosto.FRAMING:
         args += ["--framing", "americano" if (modo in ("lipsync", "falar") and enquadramento == "corpo")
                  else enquadramento]
+    if tipo in ("imagem", "carrossel"):
+        t = (tom or "").strip().lower()
+        if t in ("escuro", "claro"):
+            args += ["--tone", t]
+        if estilo_json:
+            args += ["--text-style", estilo_json]
     st = fal.status()
     return {"usd": usd, "desc": desc, "args": args, "spent": st["spent"], "cap": st["cap"],
             "label": f"{tipo.capitalize()} com o rosto: {(tema or frase)[:50]}"}
@@ -420,14 +433,23 @@ def rosto_quote(conta: str, tipo: str, tema: str = "", segundos: int = 20, slide
 def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, slides: int = 6,
                   modo: str = "", frase: str = "", confirmado: bool = False,
                   outra_conta_pedida: bool = False, enquadramento: str = "", movimento: str = "misto",
-                  para_equipa: bool = False) -> str:
+                  para_equipa: bool = False, tom: str = "", com_texto: bool = False, estilo_texto: str = "",
+                  ajustes_texto: str = "") -> str:
     """Lógica de criar_com_rosto (também usada por criar_carrossel e pelo agente da equipa)."""
     if conta not in accounts():
         return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
     if (err := _deny(conta, "criar")):
         return err
+    estilo_json = ""
+    if com_texto and tipo in ("imagem", "carrossel"):
+        with connect() as conn:
+            style, err = _style_or_ask(conn, estilo_texto, ajustes_texto, conta)
+        if err:
+            return err
+        estilo_json = json.dumps(style, ensure_ascii=False)
     try:
-        q = rosto_quote(conta, tipo, tema, segundos, slides, modo, frase, outra_conta_pedida, enquadramento, movimento)
+        q = rosto_quote(conta, tipo, tema, segundos, slides, modo, frase, outra_conta_pedida, enquadramento, movimento,
+                        tom, estilo_json)
     except RostoRecusa as exc:
         return str(exc)
     if VOZ_DEFEITO in q["desc"]:
@@ -448,7 +470,8 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, sli
 @beta_tool
 def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 20, slides: int = 6,
                     modo: str = "", frase: str = "", confirmado: bool = False,
-                    outra_conta_pedida: bool = False, enquadramento: str = "", movimento: str = "misto") -> str:
+                    outra_conta_pedida: bool = False, enquadramento: str = "", movimento: str = "misto",
+                    tom: str = "", com_texto: bool = False, estilo_texto: str = "", ajustes_texto: str = "") -> str:
     """Imagem, carrossel ou vídeo com o ROSTO do David gerado no fal.ai (pago). Primeiro chama SEM confirmado para
     obter o custo estimado e mostra-o ao David; só com «sim» chama com confirmado=true.
 
@@ -467,9 +490,15 @@ def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 20, s
         outra_conta_pedida: true só se o David pediu explicitamente uma conta que não é pessoal.
         enquadramento: corpo | americano (por omissão a falar) | meio | rosto. A falar, corpo passa a americano.
         movimento: no modo falar: misto (planos parado e a caminhar alternados, por omissão) | parado | a caminhar.
+        tom: imagem/carrossel: escuro | claro (vazio = o da conta; «Escuro premium» = escuro por omissão).
+        com_texto: imagem/carrossel: cada imagem leva a sua frase POR CIMA (só se o David pedir; precisa de
+            estilo_texto escolhido por ele).
+        estilo_texto: o estilo ESCOLHIDO pelo David (estilos_texto); vazio com com_texto = devolve a pergunta.
+        ajustes_texto: opcional, JSON com campos a mudar.
     """
     return rosto_request(conta, tipo, tema, segundos, slides, modo, frase, confirmado, outra_conta_pedida,
-                         enquadramento, movimento)
+                         enquadramento, movimento, tom=tom, com_texto=com_texto, estilo_texto=estilo_texto,
+                         ajustes_texto=ajustes_texto)
 
 
 @beta_tool
@@ -814,26 +843,116 @@ def criar_story(conta: str, texto: str, fundo: str = "marca", posicao: str = "me
 
 @beta_tool
 def por_texto_em_imagem(publicacao: int, texto: str, posicao: str = "baixo", como: str = "story",
-                        conta: str = "", musica: str = "", segundos: int = 15) -> str:
+                        conta: str = "", musica: str = "", segundos: int = 15, estilo: str = "",
+                        ajustes: str = "") -> str:
     """Põe TEXTO por cima da imagem de uma publicação que já existe (ex.: #127) e cria um RASCUNHO NOVO (a
     publicação original não muda). como=story: story 9:16 (a imagem inteira ao centro, sem cortes). como=feed:
-    imagem do feed no mesmo tamanho (não nas contas «Escuro premium», onde só a story leva texto). Sem custo.
+    a mesma imagem do feed com o texto por cima, em TODAS as contas (também «Escuro premium», quando o David
+    pede), no estilo que ele escolher (é o mesmo que texto_em_imagens com um texto). Sem custo.
 
     Args:
         publicacao: número da publicação de onde vem a imagem.
         texto: o texto exato que vai na imagem.
         posicao: cima | meio | baixo.
         como: story | feed.
-        conta: opcional; por omissão a conta da publicação.
+        conta: opcional; por omissão a conta da publicação (só na story).
         musica: só na story: id de uma faixa (listar_musicas), categoria ou "auto"; vazio = sem som.
         segundos: duração da story com música (5–60 s).
+        estilo: como=feed: o estilo ESCOLHIDO pelo David (estilos_texto); vazio = devolve a pergunta.
+        ajustes: como=feed: opcional, JSON com campos a mudar.
     """
+    if (como or "").strip().lower() == "feed":
+        adj = _ajustes(ajustes)
+        if posicao and "posicao" not in adj:
+            adj["posicao"] = posicao
+        return _texto_imagens_request(publicacao, [texto], estilo, json.dumps(adj, ensure_ascii=False) if estilo else "")
     with connect() as conn:
         row = get_post(conn, int(publicacao))
     if not row:
         return f"A publicação #{publicacao} não existe."
     return story_request(conta or row["account_id"], texto, "publicacao", posicao, publicacao=int(publicacao),
-                         feed=(como or "").strip().lower() == "feed", musica=musica, segundos=segundos)
+                         musica=musica, segundos=segundos)
+
+
+def _image_post(publicacao: int):
+    from ..media import image_text as it
+    try:
+        with connect() as conn:
+            row, imgs = it.post_images(conn, int(publicacao))
+    except (it.ImageTextError, ValueError, TypeError) as exc:
+        return None, None, str(exc)
+    if (err := _deny(row["account_id"], "criar")):
+        return None, None, err
+    return row, imgs, None
+
+
+def _texto_imagens_request(publicacao: int, textos, estilo: str, ajustes: str = "") -> str:
+    import json as _j
+    from ..media import image_text as it
+    row, _imgs, err = _image_post(publicacao)
+    if err:
+        return err
+    with connect() as conn:
+        style, err = _style_or_ask(conn, estilo, ajustes, row["account_id"])
+        if err:
+            return err
+        try:
+            _r, imgs, texts = it.plan(conn, int(publicacao), list(textos or []) or None)
+        except it.ImageTextError as exc:
+            return str(exc)
+    args = ["--post", str(int(publicacao)), "--style", _j.dumps(style, ensure_ascii=False)]
+    if textos:
+        args += ["--texts", _j.dumps(list(textos), ensure_ascii=False)]
+    job = jobs.enqueue("texto-imagens", args, f"Texto nas imagens da #{publicacao}", user_id=_me().id)
+    n = sum(1 for t in texts if t.strip())
+    return (f"Tarefa #{job}: rascunho novo com texto em {n} de {len(imgs)} imagem(ns) da #{publicacao} (a original "
+            f"não muda), estilo «{style['nome']}». Aparece no cartão desta janela.")
+
+
+@beta_tool
+def texto_em_imagens(publicacao: int, estilo: str, textos: list[str] | None = None, ajustes: str = "") -> str:
+    """Põe TEXTO POR CIMA de CADA IMAGEM de uma publicação que já existe: imagem do feed ou TODOS os slides de um
+    carrossel (cada slide com a sua frase), em TODAS as contas e em qualquer imagem (escura, clara, foto real,
+    gerada por IA). Nas contas «Escuro premium» só quando o David pede. Cria um RASCUNHO NOVO (o original não
+    muda). A cor adapta-se à imagem (letra escura em fundos claros) salvo se o estilo tiver adaptar=não. Sem custo.
+
+    Args:
+        publicacao: número da publicação (ex.: 145).
+        estilo: o estilo ESCOLHIDO pelo David (estilos_texto); vazio = devolve a pergunta.
+        textos: o texto de cada imagem, pela ordem (vazio = as frases que o Studio guardou para os slides;
+            "" numa posição = esse slide fica sem texto).
+        ajustes: opcional, JSON com campos a mudar.
+    """
+    return _texto_imagens_request(publicacao, textos or [], estilo, ajustes)
+
+
+@beta_tool
+def previa_texto_imagens(publicacao: int, estilo: str, textos: list[str] | None = None, ajustes: str = "") -> str:
+    """Pré-visualização de TODAS as imagens/slides com o texto por cima (uma só imagem numerada), antes de gerar.
+    Não cria nada. Mostra-a tal e qual (markdown) e devolve também as frases usadas, para o David as rever.
+
+    Args:
+        publicacao: número da publicação.
+        estilo: id pronto ou nome guardado.
+        textos: o texto de cada imagem (vazio = as do Studio).
+        ajustes: opcional, JSON com campos a mudar.
+    """
+    from ..media import image_text as it
+    from ..media import text_styles as ts
+    row, _imgs, err = _image_post(publicacao)
+    if err:
+        return err
+    with connect() as conn:
+        style, err = _style_or_ask(conn, estilo, ajustes, row["account_id"])
+        if err:
+            return err
+        try:
+            _r, _i, texts = it.plan(conn, int(publicacao), list(textos or []) or None)
+            sheet = it.preview(conn, int(publicacao), style, list(textos or []) or None)
+        except (it.ImageTextError, ts.StyleError) as exc:
+            return str(exc)
+    return json.dumps({"previa": f"![pré-visualização]({ts.preview_url(sheet)})", "estilo": ts.describe(style),
+                       "textos": [{"slide": i + 1, "texto": t} for i, t in enumerate(texts)]}, ensure_ascii=False)
 
 
 # ------------------------------------------------------------------ texto por cima e legendas em vídeos prontos
@@ -902,7 +1021,18 @@ def estilos_texto(publicacao: int = 0, texto: str = "", para: str = "texto") -> 
         if publicacao:
             row, err = _video_post(publicacao)
             if err:
-                return err
+                irow, _imgs, ierr = _image_post(publicacao)
+                if ierr:
+                    return err
+                out["preferido_da_conta"] = ts.preferred(conn, irow["account_id"]) or None
+                from ..media import image_text as it
+                try:
+                    sheet = it.styles_sheet(conn, int(publicacao), texto)
+                    out["imagem"] = f"![estilos]({ts.preview_url(sheet)})"
+                    out["nota"] = "Mostra a imagem tal e qual (markdown ![…](…)): o Studio desenha-a na conversa."
+                except (it.ImageTextError, ts.StyleError) as exc:
+                    out["imagem_erro"] = str(exc)
+                return json.dumps(out, ensure_ascii=False)
             out["preferido_da_conta"] = ts.preferred(conn, row["account_id"]) or None
             try:
                 if para == "legendas" and not vt.load(conn, int(publicacao)):
@@ -1153,7 +1283,7 @@ TOOLS = [listar_publicacoes, ver_publicacao, reagendar, alterar_legenda, rejeita
          listar_videos_gravados, editar_video_gravado, montar_clips, planear_cortes, ver_plano_cortes,
          criar_video_do_plano, trocar_musica_plano, criar_story, por_texto_em_imagem, listar_musicas,
          estilos_texto, previa_texto_video, texto_em_video, preparar_legendas, corrigir_legendas, previa_legendas,
-         legendas_em_video, guardar_estilo, estilo_preferido]
+         legendas_em_video, guardar_estilo, estilo_preferido, texto_em_imagens, previa_texto_imagens]
 
 WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -1221,7 +1351,17 @@ O que fazes e quanto custa (aproximado):
   grelha do perfil mostra); feed 1080×1350 (4:5), texto a ≥35 px das margens laterais. O 3:4 (1080×1440) a app
   aceita, mas a publicação automática (API) só até 4:5: por isso o feed sai em 4:5. 1:1 e 1,91:1 só a pedido.
 - TEXTO NUMA IMAGEM QUE JÁ EXISTE (ex.: «põe esta frase na #127»): por_texto_em_imagem. Cria um rascunho novo,
-  sem custo; como=story por omissão; como=feed só nas contas sem o estilo «Escuro premium».
+  sem custo; como=story (story 9:16) ou como=feed (a mesma imagem do feed com texto, em qualquer conta, no estilo
+  que o David escolher).
+- TEXTO POR CIMA DE CADA IMAGEM / SLIDE DE UM CARROSSEL que já existe (ex.: «põe as frases por cima das #145 e
+  #146»): texto_em_imagens. Cada slide leva a sua frase (por omissão as frases que o Studio guardou para os
+  slides; mostra-as e pergunta se ficam assim), em TODAS as contas e em qualquer imagem (escura, clara, real,
+  gerada por IA). Rascunho NOVO, original igual, sem custo. Antes: estilos_texto com a publicação (comparação na
+  1.ª imagem) → previa_texto_imagens (todas as imagens numa folha) → só depois de ele dizer que está bem gera.
+  A cor adapta-se a cada imagem (letra escura em fundos claros); com adaptar=não fica sempre a cor escolhida.
+- CARROSSÉIS/IMAGENS NOVOS COM O ROSTO: «com texto» (criar_com_rosto / criar_carrossel com com_texto=true e o
+  estilo escolhido) põe a frase de cada slide por cima; tom=escuro|claro escolhe as imagens escuras ou claras
+  (nas contas «Escuro premium» escuro por omissão; claro só se ele pedir). Pergunta o estilo antes, como abaixo.
 - TEXTO POR CIMA DE UM VÍDEO QUE JÁ EXISTE (ex.: «põe esta frase por cima da #139»): texto_em_video. Rascunho
   NOVO (a original não muda), o texto EXATO que o David disser, no vídeo todo ou só entre os segundos que ele
   indicar (inicio/fim), fora das zonas tapadas do 9:16, som original (voz e música) intacto. Sem custo externo.
@@ -1250,9 +1390,10 @@ O que fazes e quanto custa (aproximado):
 ESTILO «ESCURO PREMIUM» (só no Instagram pessoal @davidcarretos e na Página «David Carreto Especialista Mercedes»):
   imagens e vídeos escuros (preto, cinzento, prata, luz branca dirigida), um só tema, SEM texto por cima no FEED
   por omissão (exceções: as STORIES levam texto, em letra branca/prata, sóbria, fundo escuro, sem logótipos nem
-  molduras; e quando o DAVID PEDIR texto ou legendas num Reel/vídeo, podes pô-los com texto_em_video /
-  legendas_em_video / editar_video_gravado, no estilo que ELE escolher — nunca por iniciativa tua), sem
-  molduras nem logótipos; fotos/carrosséis 4:5, vídeos 9:16; capa do reel = fotograma escuro sem título. Nestas
+  molduras; e quando o DAVID PEDIR texto ou legendas num Reel/vídeo, numa imagem ou nos slides de um carrossel,
+  podes pô-los com texto_em_video / legendas_em_video / editar_video_gravado / texto_em_imagens /
+  por_texto_em_imagem como=feed / com_texto ao criar, no estilo que ELE escolher — nunca por iniciativa tua;
+  e se ele pedir imagens CLARAS, tom=claro), sem molduras nem logótipos; fotos/carrosséis 4:5, vídeos 9:16; capa do reel = fotograma escuro sem título. Nestas
   contas não há imagens nem carrosséis só com texto: pede uma fotografia (ou propõe «🧑 O meu rosto»). Legendas de
   1–2 linhas, ≤150 caracteres, sem venda nem preços, ≤3 hashtags (#Continue quando fizer sentido), ≤1 emoji;
   modelos: «Sem atalhos. Só precisão.», «O problema raramente está onde parece.», «Ninguém chega longe sozinho.».

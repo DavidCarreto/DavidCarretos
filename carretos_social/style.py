@@ -61,6 +61,20 @@ GRID_SCENES = {
     "equipa": "a mechanic team working in a dim workshop, silhouettes, directional white light",
     "lideranca": "standing alone in an empty dark workshop, thinking, single beam of light",
 }
+LIGHT_PROMPT = ("bright editorial photo, soft natural daylight, light airy tones, clean high-key lighting, "
+                "natural colors, single subject, no text, no logo, no frame")
+
+
+def tone_of(tone: str | None, account_id: str | None = None) -> str:
+    """«escuro» | «claro»: o pedido do David manda; sem pedido, as contas «Escuro premium» ficam escuras."""
+    t = str(tone or "").strip().lower()
+    if t in ("escuro", "escura", "dark"):
+        return "escuro"
+    if t in ("claro", "clara", "light"):
+        return "claro"
+    return "escuro" if is_dark(account_id) else ""
+
+
 DARK_PROMPT = ("dark premium editorial photo, black and charcoal tones with silver highlights, low key lighting, "
                "high contrast, deep shadows, single subject, lots of negative space, muted desaturated colors, "
                "no text, no logo, no frame, no saturated colors, no red, no yellow, no gold")
