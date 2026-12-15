@@ -85,10 +85,10 @@ def test_facebook_question_public_short_and_private_with_link(env):
     assert r["status"] == "respondido"
     pub = sent[-1][1]
     _public_clean(pub)
-    assert pub.startswith(("Olá João!", "João,", "Obrigado pela pergunta, João!")) and "privada" in pub
+    assert pub.startswith(("Olá Sr. João!", "Sr. João,", "Obrigado pela pergunta, Sr. João!")) and "privada" in pub
     assert "211" not in pub
     priv = private[-1][1]
-    assert priv.startswith("Olá João, bem-vindo à Carretos Group")
+    assert priv.startswith("Olá Sr. João, bem-vindo à Carretos Group")
     assert "O intervalo depende do modelo e da caixa" in priv
     assert "Fale connosco no WhatsApp 211 45 46 46 👉 https://wa.me/message/DZWX5EZATYSWF1" in priv and "na hora" not in priv
     assert priv.endswith("Equipa Carretos Group")
@@ -144,8 +144,8 @@ def test_continuation_info_only_short_public(env):
     assert _row(b)["status"] == "respondido" and len(private) == 1
     pub = sent[-1][1]
     _public_clean(pub)
-    assert pub in ("Obrigado, António! Respondemos-lhe por mensagem privada 🙂",
-                   "António, respondemos-lhe por mensagem privada 🙂")
+    assert pub in ("Obrigado, Sr. António! Respondemos-lhe por mensagem privada 🙂",
+                   "Sr. António, respondemos-lhe por mensagem privada 🙂")
 
 
 def test_continuation_with_new_question_new_private(env):
@@ -211,7 +211,7 @@ def test_other_brand_private_message_without_whatsapp(env, monkeypatch):
                               "text": "Fazem revisão a um Audi A4?", "context": "", "own": "PAGE"}], background=False)[0]
     r = _row(m)
     assert r["status"] == "respondido"
-    assert r["reply"] == "Olá João! A Carretos é especializada em Mercedes-Benz, AMG e Smart 🙂\nEquipa Carretos Group"
+    assert r["reply"] == "Olá Sr. João! A Carretos é especializada em Mercedes-Benz, AMG e Smart 🙂\nEquipa Carretos Group"
     assert "wa.me" not in r["reply"] and "211" not in r["reply"]
     from carretos_social.config import accounts
     f = pc.compose_followup(accounts()["fb_carretosgroup"], "E um BMW X5?", "João Silva", [])
@@ -225,7 +225,7 @@ def test_linkedin_public_starts_with_name():
     for t in ("Quanto custa a revisão do C220?", "Já tenho há 6 anos marca MAHLE.", "Top!",
               "Na próxima revisão do Smart 453 vamos experimentar essa máquina"):
         p = cr.plan(li, _ai(t), text=t, author="João Silva")
-        assert p["public"].startswith("Olá João!"), p["public"]
+        assert p["public"].startswith("Olá Sr. João!"), p["public"]
         _public_clean(p["public"])
     assert cr.plan(li, _ai("Top!"), text="Top!", author="")["public"].startswith("Olá!")
 
@@ -319,7 +319,7 @@ def test_messenger_reply_after_private_is_followup(env, monkeypatch):
                               "text": "É um C220 de 2016", "context": "", "own": "PAGE"}], background=False)[0]
     r = _row(m)
     assert r["category"] == "seguinte_ia" and "bem-vindo" not in (r["reply"] or "")
-    assert r["reply"].startswith("Olá João!")
+    assert r["reply"].startswith("Olá Sr. João!")
 
 
 def test_simulator_shows_public_and_private_per_network():

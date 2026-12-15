@@ -603,7 +603,7 @@ def first_name(name: str) -> str:
 def personalize(acc: Account, kind: str, author: str, res: dict) -> dict:
     """Comentários: a resposta pública começa por @username (Instagram) ou "Olá {primeiro nome}!" (Facebook);
     a mensagem privada começa com a saudação. Spam/ofensas não têm resposta, logo nunca levam o nome.
-    (Facebook: a API deixa uma Página mencionar outras Páginas, não pessoas; por isso usa-se o primeiro nome.)"""
+    (Facebook: a resposta usa o primeiro nome; ao enviar, fb_mention troca-o pela menção à pessoa — @[PSID].)"""
     if res.get("intent") == "spam" or not res.get("reply"):
         return {**res, "reply": "", "private_reply": ""}
     at_handle = (author or "").strip().startswith("@")
@@ -624,7 +624,9 @@ def personalize(acc: Account, kind: str, author: str, res: dict) -> dict:
         body = _GREETING.sub("", body, count=1)
         res["reply"] = f"@{author} {body[:1].upper() + body[1:]}".strip()
     elif acc.platform in ("facebook_page", "youtube"):
-        name = first_name(author)
+        from .poucos_canais import honorific
+        pt = (res.get("lang") or "pt").lower()[:2] == "pt"       # «Sr./Sra.» só em português
+        name = honorific(acc, first_name(author)) if pt else first_name(author)
         hello = _hello(res.get("lang"), name)
         if kind == "comment":
             body = _GREETING.sub("", res["reply"], count=1)
@@ -632,7 +634,10 @@ def personalize(acc: Account, kind: str, author: str, res: dict) -> dict:
     else:
         hello = _hello(res.get("lang"))
     if kind == "message" and res.get("reply") and not acc.platform.startswith("linkedin"):
-        name = first_name(author) if acc.platform == "facebook_page" else author
+        from .poucos_canais import honorific
+        pt = (res.get("lang") or "pt").lower()[:2] == "pt"
+        name = (honorific(acc, first_name(author)) if pt else first_name(author)) \
+            if acc.platform == "facebook_page" else author
         body = _GREETING.sub("", res["reply"], count=1)
         res["reply"] = f"{_hello(res.get('lang'), name)} {body[:1].upper() + body[1:]}".strip()
     if res.get("private_reply"):
@@ -1237,7 +1242,24 @@ def _send(acc: Account, row, res: dict) -> str:
             return ""
     if row["kind"] == "comment":
         edge = "replies" if acc.platform == "instagram" else "comments"
-        r = request("POST", f"{graph()}/{row['external_id']}/{edge}", data={"message": res["reply"], "access_token": token})
+        tagged = fb_mention(acc, res["reply"], row["author"], row["author_id"])
+        r = None
+        if tagged != res["reply"]:
+            # Facebook: a Página identifica quem comentou (@[PSID] → o nome dele, com aviso); se a Meta não deixar,
+            # sai a resposta normal, com o nome escrito
+            try:
+                r = request("POST", f"{graph()}/{row['external_id']}/{edge}", retries=1,
+                            data={"message": tagged, "access_token": token})
+                rid = _id(r)
+                if rid:
+                    got = request("GET", f"{graph()}/{rid}", retries=1,
+                                  params={"fields": "message,message_tags", "access_token": token}).json()
+                    if not got.get("message_tags") and "@[" in (got.get("message") or ""):
+                        request("POST", f"{graph()}/{rid}", data={"message": res["reply"], "access_token": token})
+            except Exception:  # noqa: BLE001
+                r = None
+        if r is None:
+            r = request("POST", f"{graph()}/{row['external_id']}/{edge}", data={"message": res["reply"], "access_token": token})
         if res.get("private_reply") and account_settings(acc.id)["private"]:
             request("POST", f"{graph()}/me/messages", json={
                 "recipient": {"comment_id": row["external_id"]}, "message": {"text": res["private_reply"]}},
@@ -1247,6 +1269,20 @@ def _send(acc: Account, row, res: dict) -> str:
         "recipient": {"id": row["author_id"]}, "messaging_type": "RESPONSE", "message": {"text": res["reply"]}},
         params={"access_token": token})
     return _id(r)
+
+
+def fb_mention(acc: Account, reply: str, author: str, author_id: str) -> str:
+    """Facebook (Página): troca o primeiro nome da saudação pela menção à pessoa (@[PSID]), que aparece com o nome
+    dela e lhe chega como aviso (a Meta deixa a Página mencionar quem comentou nas suas publicações).
+    «Olá Sr. Armindo! …» → «Olá Sr. @[123]! …» (aparece «Olá Sr. Armindo Pereira! …»)."""
+    if acc.platform != "facebook_page" or not author_id or not reply or is_own(author_id, author):
+        return reply
+    name = first_name(author)
+    if not name:
+        return reply
+    head, rest = reply[:60], reply[60:]
+    new_head, n = _re.subn(rf"\b{_re.escape(name)}\b", f"@[{author_id}]", head, count=1)
+    return new_head + rest if n else reply
 
 
 def delete_reply(item_id: int, user_name: str = "") -> None:

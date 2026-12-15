@@ -1339,7 +1339,7 @@ def test_inbox_webhook_auto_replies_and_safeguards(client, monkeypatch):
     assert priv["recipient"] == {"comment_id": "222_1_c2"}
     assert "https://wa.me/message/DZWX5EZATYSWF1" in priv["message"]["text"] and "?text=" not in priv["message"]["text"]
     reply = next(k["data"]["message"] for u, k in sent if u.endswith("/222_1_c2/comments"))
-    assert "Cliente" in reply and "privada" in reply and "wa.me" not in reply and "211" not in reply
+    assert ("Cliente" in reply or "@[u9]" in reply) and "privada" in reply and "wa.me" not in reply and "211" not in reply
     assert "Respondido sozinho" in alerts[-1] and "Apagar" not in alerts[-1] or True
     # o mesmo evento reenviado pela Meta não responde duas vezes
     n = len(sent)
@@ -1399,7 +1399,7 @@ def test_inbox_replies_identify_commenter(client, monkeypatch):
     assert ig["reply"].startswith("@cliente_x Para saber o preço") and "Olá!" not in ig["reply"]
     assert ig["private_reply"] == ""                                     # já não há mensagem privada extra
     fb = inbox.compose(accounts()["fb_carretosgroup"], "comment", "Preço?", "joão SILVA")
-    assert fb["reply"].startswith("Olá João! Para saber o preço") and fb["private_reply"] == ""
+    assert fb["reply"].startswith("Olá Sr. João! Para saber o preço") and fb["private_reply"] == ""
     assert inbox.compose(accounts()["fb_carretosgroup"], "comment", "Preço?", "")["reply"].startswith("Olá! Para saber")
     assert inbox.first_name("Oficina 24h") == "Oficina" and inbox.first_name("123abc") == ""
     # @ já escrito pela IA não fica repetido
@@ -2653,7 +2653,7 @@ def test_autoreply_compose_rules(monkeypatch, tmp_path):
     # elogio: nunca leva o WhatsApp (mesmo que a IA o ponha)
     out.update(intent="elogio", categoria="elogio", confianca="alta", reply="Obrigado! https://wa.me/351211454646")
     r = inbox.compose(acc["fb_carretosgroup"], "comment", "Top!", "Ana Costa")
-    assert r["reply"] == "Olá Ana! Obrigado!" and "wa.me" not in r["reply"]
+    assert r["reply"] == "Olá Sra. Ana! Obrigado!" and "wa.me" not in r["reply"]
     # dúvida técnica no Instagram: número com «diga que vem do Instagram»
     out.update(categoria="duvida_tecnica", reply="Depende do motor e do historial. Fale com o assistente.")
     r = inbox.compose(acc["ig_carretosgroup"], "comment", "O meu GLC dá erro na caixa", "rui_m")
@@ -2665,7 +2665,7 @@ def test_autoreply_compose_rules(monkeypatch, tmp_path):
     # Messenger: nome + link com a origem
     out.update(categoria="pergunta_simples", reply="Obrigado pela mensagem! Fale connosco no WhatsApp.")
     r = inbox.compose(acc["fb_carretosgroup"], "message", "Quero marcar", "Joana Lopes")
-    assert r["reply"].startswith("Olá Joana!") and "wa.me/message/" in r["reply"]
+    assert r["reply"].startswith("Olá Sra. Joana!") and "wa.me/message/" in r["reply"]
 
 
 def test_autoreply_tests_page_and_delete_reply(client, monkeypatch, tmp_path):

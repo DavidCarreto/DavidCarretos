@@ -232,7 +232,12 @@ def prompt_for(scene: str, framing: str | None = None, tone: str = "") -> str:
     look = f", {style.DARK_PROMPT}" if t == "escuro" else (f", {style.LIGHT_PROMPT}" if t == "claro" else "")
     # carros na cena: reforço logo a seguir à cena (o FLUX ignorava às vezes o «sem estrela» do fim do pedido)
     cars = ""
-    if re.search(r"\b(car|cars|mercedes|vehicle|vehicles|garage|workshop|grille|suv|sedan|coupe)\b", scene, re.I):
+    no_cars = re.search(r"\b(no|without)\s+(cars?|vehicles?)\b|sem\s+carros", scene, re.I)
+    if no_cars:      # «sem carros»: o pedido nem fala de carros (falar deles, mesmo a negar, fazia-os aparecer)
+        scene = re.sub(r",?\s*\b(no|without)\s+(cars?|vehicles?)\b[^,]*|,?\s*sem\s+carros[^,]*", "", scene,
+                       flags=re.I).strip(" ,")
+        cars = "completely empty surroundings, bare walls and an empty floor, nothing parked around him, "
+    elif re.search(r"\b(car|cars|mercedes|vehicle|vehicles|garage|workshop|grille|suv|sedan|coupe)\b", scene, re.I):
         cars = ("all cars are completely debadged with plain grilles and no emblem, star, logo or lettering "
                 "anywhere, ")
     return f"{frame}photo of {TRIGGER}, a portuguese man, {scene}, {cars}{safe_text()}{look}"

@@ -122,7 +122,8 @@ def public_name(acc: Account, author: str) -> tuple[str, str]:
         handle = a.lstrip("@").split()[0] if a.lstrip("@") else ""
         return (f"@{handle}" if handle else ""), ""
     from .inbox import first_name
-    return "", first_name(a)
+    from .poucos_canais import honorific
+    return "", honorific(acc, first_name(a))
 
 
 def _fill(template: str, name: str) -> str:
@@ -257,7 +258,7 @@ def private_text(acc: Account, author: str, answer: str, nth: int, mode: str = "
     """nth = n.º desta privada à pessoa hoje (1 = a primeira: com boas-vindas; seguintes: mais curtas)."""
     from . import poucos_canais as pc
     rnd = rnd or random
-    name = pc.customer_name(author)
+    name = pc.honorific(acc, pc.customer_name(author))
     line = answer.strip() or "Obrigado pela sua pergunta 🙂"
     if nth <= 1:
         head = pc.greeting(acc, name, mode)

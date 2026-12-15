@@ -639,9 +639,20 @@ def customer_name(author: str) -> str:
     return first[:1].upper() + first[1:].lower()
 
 
+def honorific(acc: Account, name: str) -> str:
+    """Contas das marcas (Carretos Group, AURON, Carreto Clips): os seguidores são tratados por «Sr./Sra.» + primeiro
+    nome (decisão do David, 15/12/2026). Nome a acabar em «a» → «Sra.» (o David aceita errar o género). As contas
+    pessoais do David tratam por «tu»: fica só o primeiro nome."""
+    n = (name or "").strip()
+    if not n or getattr(acc, "voice", "") == "pessoal" or n.lower().startswith(("sr.", "sra.")):
+        return n
+    low = n.lower()
+    return f"Sra. {n}" if low.endswith("a") and low not in _MASC_A else f"Sr. {n}"
+
+
 def welcome_word(name: str) -> str:
     """«bem-vinda» se o nome parecer feminino (acaba em «a»), senão «bem-vindo» (o David aceita errar o género)."""
-    n = (name or "").lower()
+    n = re.sub(r"^sra?\.\s*", "", (name or "").lower())
     return "bem-vinda" if n.endswith("a") and n not in _MASC_A else "bem-vindo"
 
 
@@ -772,7 +783,7 @@ def other_brand_dm(acc: Account, text: str, author: str) -> dict | None:
     b = other_brand(text)
     if not b or brand(acc) == "AURON":
         return None
-    name = customer_name(author)
+    name = honorific(acc, customer_name(author))
     return {"reply": f"{'Olá ' + name if name else 'Olá'}! {SPECIALIZED_DM}\n{signature(acc)}", "via": "outra_marca",
             "why": f"outra marca ({b}): sem WhatsApp nem link", "urgente": False, "ai_error": "", "outra_marca": b}
 
@@ -783,7 +794,7 @@ def compose_first(acc: Account, text: str, author: str, mode: str) -> dict:
     ob = other_brand_dm(acc, text, author)
     if ob:
         return ob
-    name = customer_name(author)
+    name = honorific(acc, customer_name(author))
     if is_trivial(text) or empty_text(re.sub(r"\b(ol[áa]|bom dia|boa tarde|boa noite|boas)\b", "", text or "", flags=re.I)):
         return {"reply": _assemble(acc, greeting(acc, name, mode), "Obrigado pela mensagem 🙂"), "via": "simples",
                 "why": "mensagem sem pergunta", "urgente": False, "ai_error": ""}
@@ -802,5 +813,5 @@ def compose_followup(acc: Account, text: str, author: str, previous: list[str]) 
     r = _ai_line(acc, text, previous)
     if not r["line"]:
         return {"reply": reminder_text(acc), "via": "lembrete", "why": r["why"], "urgente": r["urgente"], "ai_error": r["error"]}
-    return {"reply": _assemble(acc, greeting(acc, customer_name(author), "seguinte"), r["line"]), "via": "ia", "why": "",
+    return {"reply": _assemble(acc, greeting(acc, honorific(acc, customer_name(author)), "seguinte"), r["line"]), "via": "ia", "why": "",
             "urgente": r["urgente"], "ai_error": ""}

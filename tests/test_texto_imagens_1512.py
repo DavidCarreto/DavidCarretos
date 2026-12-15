@@ -202,3 +202,10 @@ def test_refazer_so_um_slide_com_cena_nova(tmp_path, monkeypatch, capsys):
     assert seen["scenes"] == ["empty workshop corridor, no cars"]
     assert files[0] == str(paths[0]) and files[2] == str(paths[2]) and files[1] != str(paths[1])
     assert json.loads(new["script"])["cenas"][1] == "empty workshop corridor, no cars"
+
+
+def test_cena_sem_carros_nao_fala_de_carros(monkeypatch):
+    from carretos_social.media import rosto
+    monkeypatch.setattr(rosto, "safe_text", lambda: "")
+    p = rosto.prompt_for("walking in an empty workshop corridor, no cars")
+    assert "debadged" not in p and "car" not in p.split("a portuguese man,")[1].lower() and "empty floor" in p

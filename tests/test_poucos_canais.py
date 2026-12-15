@@ -51,7 +51,7 @@ def test_messenger_first_photo_second_and_instagram(rule):
     a = _item("fb_carretosgroup", "facebook", "message", "Bom dia, quanto custa a revisão?", author_id="p1")
     r = _row(a)
     assert r["status"] == "respondido" and r["category"] == "primeira_mensagem" and r["approved_via"] == "ia"
-    assert sent[-1][2] == ("Olá Eurico, bem-vindo à Carretos Group, especialistas em Mercedes-Benz, AMG e Smart! Percebemos o seu pedido, "
+    assert sent[-1][2] == ("Olá Sr. Eurico, bem-vindo à Carretos Group, especialistas em Mercedes-Benz, AMG e Smart! Percebemos o seu pedido, "
                            "vemos isso com os dados do seu carro.\nFale connosco no WhatsApp 211 45 46 46 👉 https://wa.me/message/DZWX5EZATYSWF1\nEquipa Carretos Group")
     # 2.ª mensagem da mesma pessoa: a IA encaminha para o WhatsApp (02/12/2026)
     n = len(sent)
@@ -151,15 +151,15 @@ def test_simulator(rule):
     from carretos_social import inbox
     from carretos_social.config import accounts
     s = inbox.simulate(accounts()["fb_auron"], "message", "[📷 foto]", "Jorge Alberto", "primeira")
-    assert "saudação simples" in s["action"] and s["reply"].startswith("Olá Jorge, bem-vindo à AURON, a plataforma tecnológica")
+    assert "saudação simples" in s["action"] and s["reply"].startswith("Olá Sr. Jorge, bem-vindo à AURON, a plataforma tecnológica")
     assert "Obrigado pela mensagem 🙂" in s["reply"] and "NGDIGOBTYOLQC1" in s["reply"] and s["reply"].endswith("Equipa AURON")
     s = inbox.simulate(accounts()["fb_carretoclips"], "message", "Quanto custa a revisão?", "Marta Reis", "repetir")
-    assert s["reply"].startswith("Olá Marta, que bom voltar a falar consigo! Percebemos") and s["reply"].endswith("Equipa Carreto Clips")
+    assert s["reply"].startswith("Olá Sra. Marta, que bom voltar a falar consigo! Percebemos") and s["reply"].endswith("Equipa Carreto Clips")
     s = inbox.simulate(accounts()["fb_carretoclips"], "message", "Olá, tenho uma dúvida sobre o GLA", "Rui", "regresso")
-    assert s["reply"].startswith("Olá Rui, obrigado por acompanhar o Carreto Clips!")
+    assert s["reply"].startswith("Olá Sr. Rui, obrigado por acompanhar o Carreto Clips!")
     assert "sem resposta" in inbox.simulate(accounts()["fb_auron"], "message", "ok", "J", "seg2")["action"]
     s2 = inbox.simulate(accounts()["fb_auron"], "message", "E o preço?", "Joana", "seg2")
-    assert "resposta da IA" in s2["action"] and s2["reply"].startswith("Olá Joana! Percebemos") and "NGDIGOBTYOLQC1" in s2["reply"]
+    assert "resposta da IA" in s2["action"] and s2["reply"].startswith("Olá Sra. Joana! Percebemos") and "NGDIGOBTYOLQC1" in s2["reply"]
     assert "só aviso" in inbox.simulate(accounts()["fb_auron"], "message", "E o preço?", "J", "seg5")["action"]
     assert "nada enviado" in inbox.simulate(accounts()["ig_auron"], "message", "olá", "j", "primeira")["action"]
     assert "Grupo" in inbox.simulate(accounts()["fb_carretosgroup"], "comment", "x", "R", "grupo")["why"]
@@ -349,7 +349,7 @@ def test_followup_no_reply_cases_and_fallbacks(rule, monkeypatch):
     # reclamação: a IA pede desculpa, sem boas-vindas, e o aviso toca
     monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "Lamentamos muito o sucedido.", "urgente": True})
     r = _row(_item("fb_carretosgroup", "facebook", "message", "Quero reclamar do serviço!", author_id="g4", author="Rita Gomes"))
-    assert r["reply"].startswith("Olá Rita! Lamentamos muito") and "bem-vind" not in r["reply"]
+    assert r["reply"].startswith("Olá Sra. Rita! Lamentamos muito") and "bem-vind" not in r["reply"]
 
 
 def test_ai_reply_checks():
@@ -376,7 +376,7 @@ def test_ai_never_apologizes(rule, monkeypatch):
     assert r["approved_via"] == "lembrete" and "desculpa" in r["note"] and "desculpa" not in r["reply"].lower()
     monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "Lamentamos a situação e, para vermos o seu caso, fale connosco pelo WhatsApp.", "urgente": True})
     r = _row(_item("fb_carretosgroup", "facebook", "message", "Continuo à espera!", author_id="z1", author="Rui"))
-    assert r["approved_via"] == "ia" and r["reply"].startswith("Olá Rui! Lamentamos a situação e, para vermos o seu caso")
+    assert r["approved_via"] == "ia" and r["reply"].startswith("Olá Sr. Rui! Lamentamos a situação e, para vermos o seu caso")
     assert pc.check_ai_reply(accounts()["fb_carretosgroup"], f"As nossas desculpas {pc.whatsapp_link(accounts()['fb_carretosgroup'])}")
 
 
@@ -399,7 +399,7 @@ def test_no_promises_retry_and_complaint_sound(rule, monkeypatch):
                    author_id="y1", author="Rita Gomes"))
     first = r["reply"].split("\n")[0]
     assert len(calls) == 2 and "ATENÇÃO" in calls[1] and r["approved_via"] == "ia"
-    assert first == "Olá Rita! Lamentamos a situação, falamos consigo pelo WhatsApp." and not pc.PROMISES.search(first)
+    assert first == "Olá Sra. Rita! Lamentamos a situação, falamos consigo pelo WhatsApp." and not pc.PROMISES.search(first)
     assert silent_log[-1] is False and "Reclamação/urgência na 1.ª mensagem" in tg[-1]
     # 2.ª mensagem: promete prazo duas vezes → lembrete fixo
     monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: {"line": "Tratamos disso de imediato.", "urgente": True})
@@ -432,7 +432,7 @@ def test_complaint_no_action_promises(rule, monkeypatch):
     monkeypatch.setattr("carretos_social.content.ai.dm_line", lambda *a: next(seq))
     r = _row(_item("fb_carretosgroup", "facebook", "message", "Estou muito insatisfeita com o serviço, ninguém me responde!",
                    author_id="x9", author="Rita Gomes"))
-    assert "pessoalmente" not in r["reply"] and r["reply"].startswith("Olá Rita! Lamentamos a situação e, para vermos")
+    assert "pessoalmente" not in r["reply"] and r["reply"].startswith("Olá Sra. Rita! Lamentamos a situação e, para vermos")
 
 
 def test_story_reply_is_labelled_and_still_only_a_warning(rule):
@@ -462,3 +462,54 @@ def test_previous_approved_text_saved_in_config_moves_to_new(monkeypatch, tmp_pa
     assert "Para tratarmos do seu pedido" in (tmp_path / ".env").read_text(encoding="utf-8")
     monkeypatch.setenv("POUCOS_CANAIS_TEXTO", "Texto próprio do David {link}\\n{marca}")   # outro texto: não mexe
     assert not pc.migrate_old_text(root=tmp_path)
+
+
+def test_seguidores_tratados_por_sr_nas_marcas():
+    """Decisão do David (15/12/2026): nas marcas, «Sr./Sra.» + primeiro nome; nas contas pessoais, só o nome."""
+    from carretos_social import poucos_canais as pc
+    from carretos_social.config import accounts
+    acc = accounts()
+    assert pc.honorific(acc["fb_carretosgroup"], "Armindo") == "Sr. Armindo"
+    assert pc.honorific(acc["fb_carretosgroup"], "Maria") == "Sra. Maria"
+    assert pc.honorific(acc["fb_carretosgroup"], "") == ""
+    assert pc.honorific(acc["fb_davidpagina"], "Armindo") == "Armindo"
+    assert pc.welcome_word("Sra. Maria") == "bem-vinda" and pc.welcome_word("Sr. Armindo") == "bem-vindo"
+
+
+def test_facebook_identifica_quem_comentou():
+    """A resposta da Página menciona a pessoa (@[PSID]); se a Meta não aceitar a menção, sai com o nome escrito."""
+    from carretos_social import inbox
+    from carretos_social.config import accounts
+    acc = accounts()
+    t = "Olá Sr. Armindo! Muito obrigado pela confiança."
+    assert inbox.fb_mention(acc["fb_carretosgroup"], t, "Armindo Pereira", "123") == \
+        "Olá Sr. @[123]! Muito obrigado pela confiança."
+    assert inbox.fb_mention(acc["ig_carretosgroup"], t, "armindo", "123") == t           # Instagram: já leva @
+    assert inbox.fb_mention(acc["fb_carretosgroup"], t, "Armindo Pereira", "") == t
+    assert inbox.fb_mention(acc["fb_carretosgroup"], "Olá! Obrigado.", "Armindo Pereira", "123") == "Olá! Obrigado."
+
+
+def test_envio_com_mencao_e_recuo(monkeypatch):
+    from carretos_social import inbox, http
+    from carretos_social.config import accounts
+    acc = accounts()["fb_carretosgroup"]
+    monkeypatch.setattr(type(acc), "secret", lambda self, k: "tok")
+    calls = []
+
+    class R:
+        def __init__(self, d):
+            self.d = d
+
+        def json(self):
+            return self.d
+
+    def fake(method, url, **kw):
+        calls.append((method, url, (kw.get("data") or {}).get("message")))
+        if method == "GET":
+            return R({"message": "Olá Sr. @[99]! Obrigado.", "message_tags": []})   # a Meta não ligou a menção
+        return R({"id": "r1"})
+    monkeypatch.setattr(http, "request", fake)
+    row = {"kind": "comment", "external_id": "c1", "author": "Armindo Pereira", "author_id": "99"}
+    assert inbox._send(acc, row, {"reply": "Olá Sr. Armindo! Obrigado."}) == "r1"
+    assert calls[0][2] == "Olá Sr. @[99]! Obrigado."
+    assert calls[-1] == ("POST", calls[-1][1], "Olá Sr. Armindo! Obrigado.") and calls[-1][1].endswith("/r1")
