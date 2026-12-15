@@ -103,9 +103,16 @@ def plan(conn, post_id: int, textos=None) -> tuple[dict, list[tuple[int, Path]],
             textos = json.loads(textos)
         except ValueError:
             textos = [textos]
-    texts = [str(t or "") for t in (textos or [])] or slide_texts(row)
+    texts = [str(t or "") for t in (textos or [])]
+    if not any(t.strip() for t in texts):              # nada dado (ou só vazios): as frases que o Studio guardou
+        texts = slide_texts(row)
     if not any(t.strip() for t in texts):
-        raise ImageTextError(f"Não tenho as frases da #{post_id}: diz-me o texto de cada imagem.")
+        try:
+            keys = sorted((json.loads(row.get("script") or "{}") or {}).keys())
+        except (ValueError, AttributeError):
+            keys = []
+        raise ImageTextError(f"Não tenho as frases da #{post_id} guardadas (dados da publicação: "
+                             f"{', '.join(keys) or 'nenhuns'}): diz-me o texto de cada imagem.")
     if len(texts) > len(imgs):
         raise ImageTextError(f"A #{post_id} tem {len(imgs)} imagem(ns) e vieram {len(texts)} textos.")
     texts += [""] * (len(imgs) - len(texts))
