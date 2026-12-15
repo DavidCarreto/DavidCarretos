@@ -1825,16 +1825,34 @@ def cmd_rosto_refazer(a):
                 raise SystemExit(str(exc)) from exc
     texts = json.loads(a.texts) if a.texts else (sc.get("slides") or [])
     texts = [str(t or "") for t in texts] + [""] * max(0, len(scenes) - len(texts))
+    if not text_style and (sc.get("texto_nas_imagens") or {}).get("estilo"):
+        text_style = sc["texto_nas_imagens"]["estilo"]        # só alguns slides: o mesmo estilo dos outros
+    only = sorted({int(x) for x in str(a.only or "").replace(" ", "").split(",") if x})
+    if any(i < 1 or i > len(scenes) for i in only):
+        raise SystemExit(f"A #{a.post} tem {len(scenes)} imagens: não há o slide {only}.")
+    redo = [i - 1 for i in only] or list(range(len(scenes)))
+    new_scenes = list(scenes)
+    if a.scene:
+        for i in redo:
+            new_scenes[i] = a.scene
     size = _render_size(acc, "image")
     out = _out_dir(acc.id, "rosto")
     kind = "carrossel" if len(scenes) > 1 else "imagem"
-    est = rosto.image_estimate(len(scenes), *size)
-    print(f"Custo estimado: {est:.3f} USD ({len(scenes)} imagem(ns) com o rosto, as mesmas cenas da #{a.post})")
-    raw, _, cost = rosto.generate(scenes, out / "fotos", width=size[0], height=size[1], kind=kind, ref=acc.id,
-                                  framing=sc.get("framing") or rosto.DEFAULT_FRAMING, tone=a.tone or "")
+    est = rosto.image_estimate(len(redo), *size)
+    what = f"slide(s) {', '.join(str(i + 1) for i in redo)}" if only else f"as mesmas cenas da #{a.post}"
+    print(f"Custo estimado: {est:.3f} USD ({len(redo)} imagem(ns) com o rosto, {what})")
+    raw, _, cost = rosto.generate([new_scenes[i] for i in redo], out / "fotos", width=size[0], height=size[1],
+                                  kind=kind, ref=acc.id, framing=sc.get("framing") or rosto.DEFAULT_FRAMING,
+                                  tone=a.tone or "")
     stamp = f"{datetime.now():%Y%m%d%H%M%S}"
-    paths = [_toned_slide(p, t, out / f"refeito_{stamp}_{i + 1}.jpg", size, a.tone or "", text_style if t.strip() else None)
-             for i, (p, t) in enumerate(zip(raw, texts))]
+    with connect() as conn:
+        old_paths = media_paths(conn, json.loads(row["media_ids"] or "[]"))
+    paths = list(old_paths) if only else [None] * len(scenes)
+    for i, p in zip(redo, raw):
+        t = texts[i]
+        paths[i] = _toned_slide(p, t, out / f"refeito_{stamp}_{i + 1}.jpg", size, a.tone or "",
+                                text_style if t.strip() else None)
+    scenes = new_scenes
     with connect() as conn:
         ids = [add_media(conn, "image", str(p), None, {"account": acc.id, "ai_generated": True}) for p in paths]
         extra = {**sc, "cenas": scenes, "slides": texts, "refeito_de": a.post, "ai_generated": True,
@@ -1848,7 +1866,7 @@ def cmd_rosto_refazer(a):
                        title=f"{row['title'] or 'Imagens'} · refeito"[:80], hook=row["hook"] or "",
                        caption=row["caption"] or "", hashtags=tags, media_ids=ids, cover_id=ids[0],
                        script=json.dumps(extra, ensure_ascii=False), scheduled_at=None, status="draft")
-    print(f"Criada publicação #{pid} ({len(ids)} imagem(ns) refeitas da #{a.post}). Custo real: {cost:.4f} USD")
+    print(f"Criada publicação #{pid} ({len(redo)} imagem(ns) refeitas da #{a.post}). Custo real: {cost:.4f} USD")
 
 
 def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, slides: int = 6, phrase: str = "",
@@ -2182,6 +2200,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--post", type=int, required=True)
     s.add_argument("--tone", choices=["", "escuro", "claro"], default="")
     s.add_argument("--text-style", default=""); s.add_argument("--texts", default="")
+    s.add_argument("--only", default="", help="só estes slides (ex.: 2 ou 2,5); os outros ficam iguais")
+    s.add_argument("--scene", default="", help="cena nova (em inglês) para os slides refeitos")
 
     s = add("texto-imagens", cmd_texto_imagens, "texto por cima de cada imagem/slide (rascunho novo)")
     s.add_argument("--post", type=int, required=True)

@@ -1279,7 +1279,8 @@ def estilo_preferido(conta: str, nome: str = "") -> str:
 
 @beta_tool
 def refazer_com_rosto(publicacao: int, confirmado: bool = False, tom: str = "", textos: list[str] | None = None,
-                      estilo_texto: str = "", ajustes_texto: str = "") -> str:
+                      estilo_texto: str = "", ajustes_texto: str = "", so_slides: list[int] | None = None,
+                      cena_nova: str = "") -> str:
     """Gera DE NOVO as imagens de uma publicação feita com o rosto (imagem/carrossel), com AS MESMAS CENAS
     (o mesmo pedido ao fal.ai) e as regras atuais (sem estrela da Mercedes nem logótipos), para corrigir imagens
     que saíram mal. Opcional: o texto de cada slide por cima, alinhado, no estilo que o David escolheu. Cria um
@@ -1294,6 +1295,9 @@ def refazer_com_rosto(publicacao: int, confirmado: bool = False, tom: str = "", 
             então as frases guardadas da publicação).
         estilo_texto: o estilo ESCOLHIDO pelo David para o texto por cima; vazio = sem texto.
         ajustes_texto: opcional, JSON com campos a mudar.
+        so_slides: opcional, só estes slides (ex.: [2]); os outros ficam iguais (o texto e o estilo da publicação
+            mantêm-se nos refeitos).
+        cena_nova: opcional, a cena EM INGLÊS para os slides refeitos (ex.: sem carros por perto).
     """
     import json as _j
     from ..cli import _scenes_of
@@ -1315,14 +1319,22 @@ def refazer_com_rosto(publicacao: int, confirmado: bool = False, tom: str = "", 
         return f"Não encontrei as cenas com que a #{publicacao} foi gerada: não a consigo refazer igual."
     if not rosto.ready() or not fal.configured():
         return "O rosto/fal.ai não está pronto (⚙ Definições → Voz e rosto)."
-    usd = rosto.image_estimate(len(scenes))
+    only = sorted({int(i) for i in (so_slides or [])})
+    if any(i < 1 or i > len(scenes) for i in only):
+        return f"A #{publicacao} tem {len(scenes)} imagens."
+    if cena_nova:
+        try:
+            rosto.check_request(cena_nova)
+        except rosto.RostoError as exc:
+            return str(exc)
+    usd = rosto.image_estimate(len(only) or len(scenes))
     try:
         fal.check_budget(usd)
     except fal.FalError as exc:
         return str(exc)
     if not confirmado:
         st = fal.status()
-        return (f"Custo estimado: {usd:.2f} USD ({len(scenes)} imagem(ns) com o rosto, as mesmas cenas da "
+        return (f"Custo estimado: {usd:.2f} USD ({len(only) or len(scenes)} imagem(ns) com o rosto da "
                 f"#{publicacao}). Gasto do fal.ai este mês: {st['spent']:.2f} de {st['cap']:.2f} USD. Mostra o custo e "
                 f"pergunta; só com «sim» chama outra vez com confirmado=true.")
     args = ["--post", str(int(publicacao))]
@@ -1332,6 +1344,10 @@ def refazer_com_rosto(publicacao: int, confirmado: bool = False, tom: str = "", 
         args += ["--text-style", _j.dumps(style, ensure_ascii=False)]
     if textos:
         args += ["--texts", _j.dumps(list(textos), ensure_ascii=False)]
+    if only:
+        args += ["--only", ",".join(map(str, only))]
+    if cena_nova:
+        args += ["--scene", cena_nova]
     job = jobs.enqueue("rosto-refazer", args, f"Refazer as imagens da #{publicacao}", user_id=_me().id)
     return (f"Tarefa #{job} (custo estimado {usd:.2f} USD): imagens novas com as mesmas cenas da #{publicacao}"
             f"{', com o texto por cima' if style else ''}. Rascunho novo no cartão desta janela; a original fica igual.")

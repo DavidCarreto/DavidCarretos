@@ -173,3 +173,32 @@ def test_refazer_com_as_mesmas_cenas_e_texto(tmp_path, monkeypatch, capsys):
     sc = json.loads(new["script"])
     assert sc["refeito_de"] == pid and sc["slides"] == ["Um.", "Dois.", "Três."] and new["status"] == "draft"
     assert "debadged" in rosto.prompt_for("standing next to a car in a garage")
+
+
+def test_refazer_so_um_slide_com_cena_nova(tmp_path, monkeypatch, capsys):
+    from carretos_social import cli
+    from carretos_social.db import connect, get_post, media_paths
+    from carretos_social.media import rosto
+    pid, paths = _carousel(tmp_path)
+    with connect() as conn:
+        conn.execute("UPDATE posts SET script=? WHERE id=?", (json.dumps({
+            "slides": ["Um.", "Dois.", "Três."], "cenas": ["a", "b with a car", "c"], "framing": "corpo",
+            "texto_nas_imagens": {"estilo": ts.resolve(None, "sobrio")}}), pid))
+    seen = {}
+
+    def fake_generate(scenes, out_dir, **kw):
+        seen["scenes"] = scenes
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return [_img(out_dir / f"n{i}.jpg", (30, 30, 30)) for i in range(len(scenes))], [], 0.05
+    monkeypatch.setattr(rosto, "generate", fake_generate)
+    args = cli.build_parser().parse_args(["rosto-refazer", "--post", str(pid), "--only", "2",
+                                          "--scene", "empty workshop corridor, no cars"])
+    args.fn(args)
+    out = capsys.readouterr().out
+    new_id = int(out.split("Criada publicação #")[1].split()[0])
+    with connect() as conn:
+        new = get_post(conn, new_id)
+        files = media_paths(conn, json.loads(new["media_ids"]))
+    assert seen["scenes"] == ["empty workshop corridor, no cars"]
+    assert files[0] == str(paths[0]) and files[2] == str(paths[2]) and files[1] != str(paths[1])
+    assert json.loads(new["script"])["cenas"][1] == "empty workshop corridor, no cars"
