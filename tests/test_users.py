@@ -678,7 +678,9 @@ def test_auron_quote_signed_auron(tmp_path):
     out = image_gen.quote_card("Teste", tmp_path / "q.jpg")
     assert Image.open(out).size == (1080, 1350)
     account("ig_davidcarreto")
-    assert brand()["visual"].get("quote_author") == "David Carreto"          # só nas contas pessoais
+    assert brand()["visual"].get("quote_author") == ""      # 16/12/2026: contas pessoais sem assinatura nas imagens
+    account("li_davidcarreto")
+    assert brand()["visual"].get("quote_author") == "David Carreto"          # pessoais fora da regra escura
     account("ig_carretosgroup")
     assert brand()["visual"].get("quote_author") == "" and brand()["visual"]["logo"].endswith("carretos-logo-branco.png")
 
@@ -3132,6 +3134,12 @@ def test_approve_all_button(client, monkeypatch):
     page = client.get("/aprovar").text
     assert "Aprovar todas (4)" in page and "Aprovar todas de" in page
     r = client.post("/aprovar/todas", data={"grupo": "carretos"}, follow_redirects=False)
+    # 16/12/2026: primeiro o resumo (nada é aprovado), com rede, data e o que fica de fora
+    assert r.status_code == 200 and "Confirmar antes de aprovar" in r.text and "Vão ser aprovadas: 2" in r.text
+    assert "Ficam de fora: 1" in r.text and f'name="ids" value="{ok1}"' in r.text and f'value="{bad}"' not in r.text
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM posts WHERE status='approved'").fetchone()[0] == 0
+    r = client.post("/aprovar/todas", data={"confirmado": "1", "ids": [str(ok1), str(ok2)]}, follow_redirects=False)
     assert r.status_code == 303 and "Aprovadas%202" in r.headers["location"]
     with connect() as conn:
         st = {r["id"]: r["status"] for r in conn.execute("SELECT id, status FROM posts")}
@@ -3151,7 +3159,9 @@ def test_approve_selected(client, monkeypatch):
     page = client.get("/aprovar").text
     assert 'form="sel-form"' in page and "Aprovar as selecionadas" in page
     assert "Selecione pelo menos" in client.post("/aprovar/todas", data={"so_selecionadas": "1"}).text
-    client.post("/aprovar/todas", data={"so_selecionadas": "1", "ids": [str(a), str(c)]})
+    r = client.post("/aprovar/todas", data={"so_selecionadas": "1", "ids": [str(a), str(c)]})
+    assert "Vão ser aprovadas: 2" in r.text
+    client.post("/aprovar/todas", data={"confirmado": "1", "ids": [str(a), str(c)]})
     with connect() as conn:
         st = {r["id"]: r["status"] for r in conn.execute("SELECT id, status FROM posts")}
     assert st[a] == st[c] == "approved" and st[b] == "draft"

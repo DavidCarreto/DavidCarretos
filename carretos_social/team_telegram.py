@@ -348,13 +348,13 @@ def check_approve(user, post_id: int, conn) -> tuple[object | None, str]:
 
 def approve(user, post_id: int, stamp: str, conn) -> str:
     from .db import now, update_post
-    from .scheduler import all_problems
+    from .scheduler import approval_problems
     row, why = check_approve(user, post_id, conn)
     if why:
         return "✕ " + why
     if stamp != _stamp(row):
         return "✕ A data mudou entretanto: carregue outra vez em «✓ Aprovar»."
-    problems = all_problems(conn, row)
+    problems = approval_problems(conn, row)
     if problems:
         update_post(conn, post_id, error="; ".join(problems))
         return "✕ Não foi aprovada. Falta resolver: " + "; ".join(problems)

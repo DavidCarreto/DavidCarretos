@@ -82,3 +82,15 @@ pré-visualização na Agenda, aviso nas colaborações. Restantes contas sem al
   calendário da equipa, histórico), não se aprova nem rejeita outra vez e **não apaga ficheiros** (pode apagar-se
   depois com `apagar-publicacoes`, se o David quiser).
 - Diagnóstico na consola (só lê): `carretos manual-lista 11 12 13`.
+
+## 16/12/2026 — Teste operacional do Muse: segurança ao aprovar e regra de imagem
+- «TESTE», «teste interno» e «não publicar» (título, legenda ou texto da story) bloqueiam aprovar e publicar.
+- Data no passado bloqueia APROVAR (as já aprovadas cuja hora chega continuam a sair).
+- «Aprovar todas / as selecionadas» mostra primeiro um resumo (rede, conta, data, o que fica de fora e porquê);
+  só aprova as que lá estavam.
+- Cada cartão de «Pendentes» diz a rede por extenso (ex.: «David Carreto (TikTok pessoal)») e marca 🧪 teste e
+  ⏰ data no passado.
+- «Só texto» avisa as contas que ficaram de fora.
+- Regra de imagem das contas pessoais: ver docs/ESTILO_ESCURO_PREMIUM.md (TikTok pessoal incluído).
+- A equipa é autónoma nas contas da Carretos Group e da AURON; o David pode publicar em todas; o Telegram não serve
+  para aprovar publicações da equipa.

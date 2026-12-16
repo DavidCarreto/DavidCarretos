@@ -158,7 +158,7 @@ async def approve_here(request: Request, pid: int):
     """«✓ Aprovar» do cartão em «Criar com IA»: grava a data escolhida, junta a música (se escolhida) e aprova, ou
     devolve o que falta numa frase — tudo sem sair da janela. Responde em JSON para o cartão."""
     from ..db import get_post, update_post
-    from ..scheduler import all_problems, parse_dt
+    from ..scheduler import approval_problems, parse_dt
     me = request.state.user
     form = await request.form()
     quando = str(form.get("quando") or "").strip()
@@ -183,7 +183,7 @@ async def approve_here(request: Request, pid: int):
             except ValueError:
                 return JSONResponse({"ok": False, "msg": "A data/hora não é válida."})
         row = get_post(conn, pid)
-        problems = all_problems(conn, row)
+        problems = approval_problems(conn, row)
         if problems:
             update_post(conn, pid, error="; ".join(problems))
             return JSONResponse({"ok": False, "msg": "Falta: " + "; ".join(problems)})

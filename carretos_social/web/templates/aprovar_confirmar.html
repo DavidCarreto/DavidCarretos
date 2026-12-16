@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% block body %}
+<p><a class="muted" href="/aprovar">‹ Pendentes</a></p>
+<h1>Confirmar antes de aprovar</h1>
+<p class="muted" style="font-size:13px;margin:-4px 0 12px">Confira as redes e as datas. Só são aprovadas as da primeira lista; saem sozinhas à hora marcada.</p>
+
+{% if ok %}
+<div class="card" style="margin-bottom:12px;border-color:var(--success)">
+ <b>✓ Vão ser aprovadas: {{ ok|length }}</b>
+ <table class="tbl" style="width:100%;margin-top:8px;font-size:13px">
+  <tr><th style="text-align:left">#</th><th style="text-align:left">Rede e conta</th><th style="text-align:left">Sai</th><th style="text-align:left">Publicação</th></tr>
+  {% for r in ok %}<tr><td><a href="/post/{{ r.id }}">#{{ r.id }}</a></td><td>{{ net_icon(r.platform) }} <b>{{ r.conta }}</b></td><td>{{ r.quando }}</td><td>{{ r.titulo }}</td></tr>{% endfor %}
+ </table>
+ <form method="post" action="/aprovar/todas" class="row" style="margin-top:12px;gap:8px">
+  <input type="hidden" name="confirmado" value="1">
+  {% for r in ok %}<input type="hidden" name="ids" value="{{ r.id }}">{% endfor %}
+  <button class="btn gold">✓ Sim, aprovar estas {{ ok|length }}</button>
+  <a class="btn" href="/aprovar">Cancelar</a>
+ </form>
+</div>
+{% else %}
+<div class="card" style="margin-bottom:12px"><b>Nenhuma está pronta para aprovar.</b> <a href="/aprovar">Voltar</a></div>
+{% endif %}
+
+{% if fora %}
+<div class="card" style="border-color:var(--danger)">
+ <b>✕ Ficam de fora: {{ fora|length }}</b>
+ <table class="tbl" style="width:100%;margin-top:8px;font-size:13px">
+  <tr><th style="text-align:left">#</th><th style="text-align:left">Rede e conta</th><th style="text-align:left">Data</th><th style="text-align:left">Motivo</th></tr>
+  {% for r in fora %}<tr><td><a href="/post/{{ r.id }}">#{{ r.id }}</a></td><td>{{ net_icon(r.platform) }} {{ r.conta }}</td><td>{{ r.quando }}</td>
+   <td>{% if r.teste %}🧪 {% endif %}{% if r.atrasada %}⏰ {% endif %}{{ r.problemas|join('; ') }}</td></tr>{% endfor %}
+ </table>
+</div>
+{% endif %}
+{% endblock %}

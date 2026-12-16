@@ -540,8 +540,16 @@ def _maybe_attach(a, paths, cover=False):
             with connect() as conn:
                 ids = [add_media(conn, "image", p) for p in paths]
                 fmt = "carousel" if len(paths) > 1 else "image"
-                pid = add_post(conn, account_id=acc_id, format=fmt, title=(getattr(a, "text", "") or fmt)[:60],
-                               caption=getattr(a, "text", "") or "", media_ids=ids,
+                text = getattr(a, "text", "") or ""
+                # 16/12/2026 (teste do Muse): a legenda deixa de ser a cópia do pedido: a IA escreve-a (curta nas
+                # contas pessoais). Sem IA fica o texto, como antes. Um pedido marcado como teste continua marcado.
+                caption, tags = _ai_caption(account(acc_id), "imagem", f"Imagem com esta frase: {text}") \
+                    if text else ("", [])
+                from .scheduler import test_marker
+                if (mark := test_marker(text)) and not test_marker(caption):
+                    caption = f"[{mark.upper()}] {caption}".strip()
+                pid = add_post(conn, account_id=acc_id, format=fmt, title=(text or fmt)[:60],
+                               caption=caption or text, hashtags=tags, media_ids=ids,
                                scheduled_at=_when(conn, acc_id, None), status="draft")
             print(f"Criada publicação #{pid}")
         return
@@ -636,7 +644,7 @@ def cmd_fit_format(a):
 
 def make_quote_carousel(conn, acc_id: str, frases: list[str], *, title: str = "", caption: str = "",
                         scheduled_at: str | None = None, auto_date: bool = False, use_ai: bool = True,
-                        photos: list[str] | None = None) -> int:
+                        photos: list[str] | None = None, slide_text: str = "") -> int:
     """Uma imagem de frase por linha (estilo da 'Imagem com frase') e UM post do tipo carrossel, 'Para aprovar'.
     No estilo «Escuro premium»: um slide por fotografia (as carregadas ou, em falta, da biblioteca), sem texto."""
     from . import style
@@ -660,12 +668,24 @@ def make_quote_carousel(conn, acc_id: str, frases: list[str], *, title: str = ""
                     used.add(str(found))
                     pics.append(str(found))
         paths = image_gen.carousel([], out, size=size, photos=pics[:mx])
-        ids = [add_media(conn, "image", str(p), None, {"estilo": style.ESCURO}) for p in paths]
+        # 16/12/2026: o «carrossel de frases» é informativo por natureza (as frases são o conteúdo): por omissão cada
+        # slide leva a sua frase em letra branca; «Texto nos slides: não» deixa-os limpos. A capa (1.º) fica limpa
+        # só quando há mais fotos do que frases.
+        with_text = slide_text != "nao"
+        if with_text:
+            from .media import image_text
+            ws = style.white_text_style()
+            paths = [image_text.render(p, f, ws, Path(p).with_name(Path(p).stem + "_txt.jpg")) if f else p
+                     for p, f in zip(paths, frases + [""] * len(paths))]
+        ids = [add_media(conn, "image", str(p), None, {"estilo": style.ESCURO, **({"frase": f} if with_text and f
+                                                                                  else {})})
+               for p, f in zip(paths, frases + [""] * len(paths))]
         when = scheduled_at if scheduled_at is not None else (_next_slot(conn, acc_id) if auto_date else None)
         hashtags: list[str] = []
         if not caption and use_ai:
-            caption, hashtags = _ai_caption(acc, "carrossel", "Carrossel só de fotografias (sem texto nas imagens). "
-                                            "Ideia, numa legenda curta:\n" + "\n".join(frases))
+            caption, hashtags = _ai_caption(acc, "carrossel", ("Carrossel de fotografias com uma frase curta em cada "
+                                            "slide. " if with_text else "Carrossel só de fotografias (sem texto nas "
+                                            "imagens). ") + "Ideia, numa legenda curta:\n" + "\n".join(frases))
         return add_post(conn, account_id=acc_id, format="carousel", title=(title or frases[0])[:80],
                         caption=caption or frases[0], hashtags=hashtags, media_ids=ids, scheduled_at=when,
                         status="draft")
@@ -746,7 +766,8 @@ def cmd_quote_carousel(a):
         frases += Path(a.ficheiro).read_text(encoding="utf-8").splitlines()
     with connect() as conn:
         pid = make_quote_carousel(conn, a.account, frases, caption=a.legenda or "",
-                                  scheduled_at=_aware(a.schedule) if a.schedule else None, photos=a.foto or [])
+                                  scheduled_at=_aware(a.schedule) if a.schedule else None, photos=a.foto or [],
+                                  slide_text=getattr(a, "slide_text", "") or "")
     print(f"Criada publicação #{pid} (carrossel com {len([f for f in frases if f.strip()])} imagens, Para aprovar)")
 
 
@@ -1872,7 +1893,7 @@ def cmd_rosto_refazer(a):
 def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, slides: int = 6, phrase: str = "",
                      schedule: str | None = None, explicit: bool = False, mode: str = "",
                      framing: str = "", movimento: str = "misto", tone: str = "",
-                     text_style: dict | None = None) -> dict:
+                     text_style: dict | None = None, slide_text: str = "") -> dict:
     """Cria um rascunho em «Para aprovar» com o rosto do David: imagem, carrossel ou vídeo (narração/lip-sync).
     tone: «escuro» | «claro» (vazio = o da conta). text_style: imagens/carrossel COM o texto de cada slide por cima,
     no estilo escolhido pelo David (também nas contas «Escuro premium», quando ele pede)."""
@@ -1896,6 +1917,12 @@ def create_face_post(conn, acc, kind: str, topic: str, *, seconds: int = 10, sli
         from .content.ai import face_post_plan
         plan = face_post_plan(acc, topic, kind, slides, framing)
         n = len(plan["slides"])
+        from . import style as _st
+        if kind == "carrossel" and not text_style and _st.is_dark(acc.id) and _st.slide_text_choice(
+                slide_text, topic, *[sl.get("texto") or "" for sl in plan["slides"]]):
+            # 16/12/2026: carrossel informativo nas contas pessoais → letra branca curta em cada slide
+            text_style = _st.white_text_style()
+            print("Texto nos slides: sim (carrossel informativo; letra branca)")
         size = _render_size(acc, "image")
         est = rosto.image_estimate(n, *size)
         print(f"Custo estimado: {est:.3f} USD ({n} imagem(ns) com o rosto)")
@@ -2069,7 +2096,8 @@ def cmd_rosto_criar(a):
                                phrase=a.phrase or "", schedule=None if a.para_equipa else a.schedule,
                                explicit=a.explicit, mode=a.mode or "", framing=a.framing or "",
                                movimento=getattr(a, "movimento", "misto") or "misto",
-                               tone=getattr(a, "tone", "") or "", text_style=text_style)
+                               tone=getattr(a, "tone", "") or "", text_style=text_style,
+                               slide_text=getattr(a, "slide_text", "") or "")
     if a.para_equipa:
         _to_team_publish(res["post_id"], a.topic or a.phrase or "")
 
@@ -2198,7 +2226,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = add("rosto-refazer", cmd_rosto_refazer, "refaz as imagens com o rosto de uma publicação (mesmas cenas)")
     s.add_argument("--post", type=int, required=True)
-    s.add_argument("--tone", choices=["", "escuro", "claro"], default="")
+    s.add_argument("--tone", choices=["", "escuro", "claro", "cor"], default="")
     s.add_argument("--text-style", default=""); s.add_argument("--texts", default="")
     s.add_argument("--only", default="", help="só estes slides (ex.: 2 ou 2,5); os outros ficam iguais")
     s.add_argument("--scene", default="", help="cena nova (em inglês) para os slides refeitos")
@@ -2229,6 +2257,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--ficheiro", help="ficheiro de texto com uma frase por linha")
     s.add_argument("--legenda"); s.add_argument("--schedule")
     s.add_argument("--foto", action="append", help="fotografias dos slides (estilo «Escuro premium»)")
+    s.add_argument("--slide-text", choices=["", "auto", "sim", "nao"], default="",
+                   help="texto nos slides (contas pessoais): auto = decide pelo tema; sim; nao")
     s = add("legenda-ia", cmd_caption_ai, "a IA escreve a legenda de uma publicação"); s.add_argument("post", type=int)
     s = add("adaptar-legenda", cmd_adapt_caption, "a IA adapta a legenda de uma cópia à conta de destino")
     s.add_argument("post", type=int); s.add_argument("--de", default="")
@@ -2292,6 +2322,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("rosto-treinar", cmd_rosto_treinar, "treina o LoRA do rosto do David no fal.ai (15–25 fotos)")
     add("rosto-testar", cmd_rosto_testar, "4 imagens de teste do rosto (oficina, palco, escritório, Mercedes parado)")
     s = add("rosto-criar", cmd_rosto_criar, "rascunho com o rosto do David: imagem, carrossel ou vídeo (fal.ai)")
+    s.add_argument("--slide-text", choices=["", "auto", "sim", "nao"], default="",
+                   help="carrossel nas contas pessoais: texto branco nos slides (auto = decide pelo tema)")
     s.add_argument("--account", required=True); s.add_argument("--kind", choices=["imagem", "carrossel", "video"], required=True)
     s.add_argument("--topic", default=""); s.add_argument("--seconds", type=int, default=10)
     s.add_argument("--slides", type=int, default=6); s.add_argument("--phrase", default="")
@@ -2306,7 +2338,7 @@ def build_parser() -> argparse.ArgumentParser:
     s2.add_argument("--models", nargs="*")
     s.add_argument("--schedule")
     s.add_argument("--explicit", action="store_true", help="contas que não são pessoais do David (só se ele pedir)")
-    s.add_argument("--tone", choices=["", "escuro", "claro"], default="", help="tom das imagens (vazio = o da conta)")
+    s.add_argument("--tone", choices=["", "escuro", "claro", "cor"], default="", help="tom das imagens (vazio = o da conta)")
     s.add_argument("--text-style", default="", help="imagens/carrossel com o texto de cada slide por cima (estilo)")
     s.add_argument("--para-equipa", action="store_true",
                    help="pedido pelo agente do «Publicar»: o resultado vai para o Publicar de quem pediu")

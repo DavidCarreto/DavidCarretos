@@ -1,8 +1,13 @@
 """Perfil de estilo «Escuro premium» (pedido do David a 08/12/2026).
 
 Só nas contas com `style: escuro_premium` em config/accounts.yaml: o Instagram pessoal @davidcarretos
-(ig_davidcarreto) e a Página «David Carreto Especialista Mercedes» (fb_davidpagina), que partilha as publicações.
-A Carretos Group, a AURON e o Carreto Clips ficam como estavam.
+(ig_davidcarreto), a Página «David Carreto Especialista Mercedes» (fb_davidpagina) e, desde 16/12/2026, o TikTok
+pessoal (tt_davidcarreto). A Carretos Group, a AURON e o Carreto Clips ficam como estavam.
+
+Regra de 16/12/2026: base preto/branco/cinzento, letras brancas, sem dourado, sem riscas, sem assinatura nas
+imagens, legendas muito curtas, capas limpas. A cor é uma exceção intencional (tom «cor»), nunca por omissão.
+«Imagem com frase» leva a frase em branco; carrosséis informativos levam texto branco curto (o Studio decide pelo
+tema, o David troca: --slide-text sim|nao).
 
 - Imagem: preto, cinzento escuro, prata e luz branca dirigida. Pouca cor (dessaturado), exposição baixa, contraste
   alto, sombras profundas, mas a cara, o carro e o detalhe técnico têm de se ler: uma imagem demasiado escura é
@@ -62,7 +67,8 @@ GRID_SCENES = {
     "lideranca": "standing alone in an empty dark workshop, thinking, single beam of light",
 }
 LIGHT_PROMPT = ("bright editorial photo, soft natural daylight, light airy tones, clean high-key lighting, "
-                "natural colors, single subject, no text, no logo, no frame")
+                "natural colors, single subject, plain clean background, no stripes, no repeating patterns, "
+                "no text, no logo, no frame")
 
 
 def tone_of(tone: str | None, account_id: str | None = None) -> str:
@@ -72,12 +78,49 @@ def tone_of(tone: str | None, account_id: str | None = None) -> str:
         return "escuro"
     if t in ("claro", "clara", "light"):
         return "claro"
+    if t in ("cor", "cores", "com cor", "colorido", "colorida", "color", "colour"):
+        return "cor"          # 16/12/2026: cor como exceção intencional e elegante (nunca por omissão nas pessoais)
     return "escuro" if is_dark(account_id) else ""
 
 
 DARK_PROMPT = ("dark premium editorial photo, black and charcoal tones with silver highlights, low key lighting, "
                "high contrast, deep shadows, single subject, lots of negative space, muted desaturated colors, "
+               "plain clean background, no stripes, no repeating patterns, no blinds, "
                "no text, no logo, no frame, no saturated colors, no red, no yellow, no gold")
+# 16/12/2026: a cor é uma exceção intencional e elegante (uma cor dominante, controlada), nunca ruído
+COLOR_PROMPT = ("premium editorial photo, one intentional elegant color accent in a controlled palette, natural "
+                "rich but restrained colors, soft directional light, single subject, clean composition, plain clean "
+                "background, no stripes, no repeating patterns, no text, no logo, no frame, no gold")
+
+
+# 16/12/2026: nas contas pessoais as letras são brancas, curtas e sem dourado. Carrosséis INFORMATIVOS (dicas, passos,
+# «3 sinais de…», perguntas) levam texto nos slides por omissão; os de imagem/autoridade ficam limpos. As capas nunca.
+INFORMATIVE = re.compile(
+    r"(\b\d+\s+(dicas?|passos?|sinais?|erros?|raz[õo]es|regras?|coisas|formas|maneiras|sintomas?|mitos?|perguntas?)\b|"
+    r"\b(dicas?|passos?|sinais?|erros?\s+a\s+evitar|como\s+(saber|evitar|fazer|escolher|identificar)|checklist|"
+    r"sintomas?|mitos?|guia|o\s+que\s+(fazer|saber|verificar)|porqu[eê]|quando\s+(trocar|mudar|fazer))\b|\?)", re.I)
+
+
+def informative(*texts: str) -> bool:
+    """O tema/as frases pedem texto nos slides (conteúdo informativo)?"""
+    return any(INFORMATIVE.search(t or "") for t in texts)
+
+
+def slide_text_choice(choice: str | None, *texts: str) -> bool:
+    """«Texto nos slides»: «sim»/«não» do David mandam; «automático» (ou vazio) = o Studio decide pelo tema."""
+    c = str(choice or "").strip().lower()
+    if c in ("sim", "s", "yes", "1", "true", "com"):
+        return True
+    if c in ("nao", "não", "n", "no", "0", "false", "sem"):
+        return False
+    return informative(*texts)
+
+
+def white_text_style() -> dict:
+    """Letra branca, sóbria e curta para as contas pessoais (sem dourado; não muda de cor com o fundo)."""
+    from .media.text_styles import PRESETS
+    return {**PRESETS["sobrio"], "nome": "Branco (contas pessoais)", "cor": "#FFFFFF", "destaque": "#FFFFFF",
+            "adaptar": False, "posicao": "baixo"}
 
 
 class StyleError(ValueError):

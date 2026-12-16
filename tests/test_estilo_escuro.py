@@ -50,7 +50,8 @@ def _last_post(conn, acc):
 def test_style_only_on_david_instagram_and_page():
     from carretos_social import style
     from carretos_social.config import accounts
-    assert set(style.dark_accounts()) == {"ig_davidcarreto", "fb_davidpagina"}
+    # 16/12/2026: o TikTok pessoal entrou na regra das contas pessoais
+    assert set(style.dark_accounts()) == {"ig_davidcarreto", "fb_davidpagina", "tt_davidcarreto"}
     for other in ("ig_carretosgroup", "fb_carretosgroup", "ig_carretoclips", "fb_carretoclips", "fb_davidcarreto"):
         assert other in accounts() and not style.is_dark(other)
     auron = [a for a, o in accounts().items() if o.group == "auron"]

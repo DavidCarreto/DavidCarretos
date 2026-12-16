@@ -90,6 +90,8 @@ def _logo(img: Image.Image, width_ratio: float = 0.18, pos: str = "top-right",
           box: tuple[int, int, int, int] | None = None) -> None:
     """Logótipo (ou assinatura) num canto. `box` = (x0, y0, x1, y1): fica dentro dessa área (ex.: a zona 3:4 da
     capa do reel, que é o que a grelha do perfil mostra)."""
+    if brand().get("no_signature"):       # contas pessoais «Escuro premium» (16/12/2026): sem logótipo nem nome
+        return
     p = _v().get("logo")
     path = (ROOT / p) if p and not Path(p).is_absolute() else Path(p or "")
     W, H = img.size
@@ -243,9 +245,16 @@ def _cover_safe_box(W: int, H: int) -> tuple[int, int, int, int]:
 # ------------------------------------------------------------------ frase / lição
 def quote_card(text: str, out: str | Path, author: str | None = None, size=(1080, 1350),
                photo: str | Path | None = None) -> Path:
-    if _dark():                           # «Escuro premium»: a frase vai na legenda, a imagem fica limpa
+    if _dark():
+        # «Escuro premium» (regra de 16/12/2026): a «Imagem com frase» leva a frase, em letra branca e curta, por cima
+        # da fotografia tratada; sem dourado, sem aspas decorativas e sem assinatura.
         from .. import style
-        return style.photo(photo, out, size)
+        out = Path(out)
+        base = style.photo(photo, out.with_name(out.stem + "_base.jpg"), size)
+        if not (text or "").strip():
+            return base
+        from . import image_text
+        return image_text.render(base, text.strip(), style.white_text_style(), out)
     W, H = size[0] * SS, size[1] * SS
     img = _background(photo, (W, H))
     if photo:

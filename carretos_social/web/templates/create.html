@@ -42,6 +42,12 @@
   <b style="font-size:14px">{{ g.name }}</b> <label style="font-size:12px;margin-left:8px"><input type="checkbox" class="allg" style="width:auto"> todas</label><br>
   {% for a in cs %}<label style="display:inline-block;margin:3px 12px 3px 0;font-size:14px"><input type="checkbox" name="contas" value="{{ a.id }}" {{ 'checked' if a.id in sel }} style="width:auto"> {{ net_name(a.label, a.platform) }}</label>{% endfor %}
  </div>{% endfor %}</div>
+ <div id="txtslides" style="display:none;margin:0 0 8px"><label>Texto nos slides</label>
+  <select name="texto_slides">{% set tv = form.texto_slides or '' %}
+   <option value="" {{ 'selected' if tv == '' }}>Automático (informativo leva texto; de imagem fica limpo)</option>
+   <option value="sim" {{ 'selected' if tv == 'sim' }}>Sim, cada slide com a sua frase</option>
+   <option value="nao" {{ 'selected' if tv == 'nao' }}>Não, slides limpos</option></select>
+  <p class="muted" style="font-size:12px;margin:3px 0 0">Nas contas pessoais: letra branca, curta, sem dourado nem assinatura. A capa fica sempre limpa.</p></div>
  <label id="lt">Tema ou mensagem</label><textarea name="tema" rows="3" placeholder="Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala" data-mic>{{ form.tema or '' }}</textarea>
  <div id="up" style="display:none"><label id="lup">Fotografia(s) — opcional</label><input type="file" name="ficheiros" accept="image/*" multiple>
   {% if carregados %}<details style="margin:6px 0"{{ ' open' if form.existentes }}><summary>Ou escolher fotografias já carregadas ({{ carregados|length }})</summary>
@@ -94,6 +100,7 @@ function upd(){const t=f.tipo.value,ros=t=='rosto',fmt=(f.formato&&f.formato.val
  document.getElementById('rosto-box').style.display=ros?'':'none';
  document.getElementById('lfrase').style.display=ros&&fmt=='video'?'':'none';
  document.getElementById('lslides').style.display=ros&&fmt=='carrossel'?'':'none';
+ document.getElementById('txtslides').style.display=(t=='carrossel'||(ros&&fmt=='carrossel'))?'':'none';
  document.getElementById('lt').textContent=t=='imagem'?'Frase':t=='texto'?'Texto da publicação (LinkedIn ou Facebook; links e #hashtags incluídos)':t=='carrossel'?'Frases (2 a 10, uma por linha: cada linha dá uma imagem)':ros?'Tema ou cenário (ex.: eu na oficina a falar de disciplina)':'Tema ou mensagem';
  const ta=f.tema;ta.rows=(t=='carrossel'||t=='texto')?7:3;ta.placeholder=t=='carrossel'?'Uma frase por linha. Ex.:\nA consistência vence o talento.\nNão vendemos peças. Vendemos confiança.':'Ex.: uma lição sobre falhar e voltar a tentar — ou toca no 🎤 e fala';
  document.getElementById('dur').style.display=(t=='imagem'||t=='carrossel'||t=='texto'||(ros&&fmt!='video'))?'none':'';

@@ -38,3 +38,17 @@ A IA recebe estas regras e, nos rascunhos novos, o Studio corta o que passar (`s
 Numa publicação de Instagram de outra conta (ex.: Carretos Group), «Convidar @davidcarretos como colaborador» guarda o
 convite (vai na publicação; o David aceita na app). Se a imagem não segue o estilo (clara, saturada, fora de 4:5 ou com
 ar de cartaz), aparece o aviso. Não bloqueia nem aprova nada.
+
+## Regra de imagem das contas pessoais (16/12/2026, decisão do David depois do teste do Muse)
+
+- Contas: Instagram @davidcarretos, Página «David Carreto Especialista Mercedes» e TikTok pessoal.
+- Base preto, branco e cinzento; letras brancas; sem dourado; sem riscas nem padrões; sem assinatura nem nome nas
+  imagens; legendas muito curtas; capas limpas; carros sem estrela nem logótipos; factos só da base de conhecimento.
+- A cor não é proibida: é uma exceção intencional e elegante (tom «cor» no agente e em `--tone cor`), nunca ruído e
+  nunca por omissão. Tom «claro» só a pedido.
+- «Imagem com frase»: a frase vai na imagem, em letra branca. «Carrossel de frases»: cada slide com a sua frase
+  (por omissão; «Texto nos slides: não» deixa-os limpos). Carrosséis com o rosto: o Studio decide pelo tema
+  (informativo = texto; imagem/autoridade = limpo) e o David troca no formulário ou ao agente (`texto_slides`).
+- Carretos Group e AURON: mais liberdade visual, sempre premium, claro e sem logótipos indevidos nos carros.
+- Código: `config.brand()` (destaque branco, sem assinatura/logótipo), `image_gen._logo`, `style.DARK_PROMPT` /
+  `COLOR_PROMPT`, `style.slide_text_choice`, `style.white_text_style`.

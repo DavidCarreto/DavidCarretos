@@ -151,12 +151,12 @@ def aprovar(id: int) -> str:
     Args:
         id: número da publicação.
     """
-    from ..scheduler import all_problems
+    from ..scheduler import approval_problems
     with connect() as conn:
         row = get_post(conn, id)
         if (err := _deny(row["account_id"], "aprovar")):
             return err
-        problems = all_problems(conn, row)
+        problems = approval_problems(conn, row)
         if problems:
             return f"Não aprovada: {', '.join(problems)}"
         update_post(conn, id, _by=_me().id, status="approved", error=None, approved_by=_me().id)
@@ -321,7 +321,8 @@ def analisar_conta(conta: str, dias: int = 90) -> str:
 
 @beta_tool
 def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = False, confirmado: bool = False,
-                    tom: str = "", com_texto: bool = False, estilo_texto: str = "", ajustes_texto: str = "") -> str:
+                    tom: str = "", com_texto: bool = False, estilo_texto: str = "", ajustes_texto: str = "",
+                    texto_slides: str = "") -> str:
     """Cria um carrossel de 5–7 slides em rascunho. Sem rosto: slides de texto com a identidade visual da conta
     (sem custo do fal.ai). Com rosto: fotos geradas do David (fal.ai, custo por imagem): só depois de mostrares o
     custo e o David confirmar (confirmado=true).
@@ -332,10 +333,12 @@ def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = Fa
         slides: número de slides (5 a 7).
         com_rosto: true para fotos do David geradas por IA (fal.ai).
         confirmado: true só depois de o David aceitar o custo estimado.
-        tom: com rosto: escuro | claro (vazio = o da conta; «Escuro premium» = escuro).
+        tom: com rosto: escuro | claro | cor (vazio = o da conta; «Escuro premium» = escuro; «cor» só quando o David pede ou o tema pede uma cor intencional).
         com_texto: com rosto: cada slide leva a sua frase POR CIMA (só se o David pedir; precisa de estilo_texto).
         estilo_texto: o estilo ESCOLHIDO pelo David (estilos_texto).
         ajustes_texto: opcional, JSON com campos a mudar.
+        texto_slides: contas pessoais: sim | nao | vazio (= automático: informativo leva letra branca, de imagem fica
+            limpo).
     """
     if conta not in accounts():
         return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
@@ -344,7 +347,8 @@ def criar_carrossel(conta: str, tema: str, slides: int = 6, com_rosto: bool = Fa
     slides = max(5, min(7, int(slides or 6)))
     if com_rosto:
         return rosto_request(conta, "carrossel", tema, slides=slides, confirmado=confirmado, tom=tom,
-                             com_texto=com_texto, estilo_texto=estilo_texto, ajustes_texto=ajustes_texto)
+                             com_texto=com_texto, estilo_texto=estilo_texto, ajustes_texto=ajustes_texto,
+                             texto_slides=texto_slides)
     job = jobs.enqueue("carrossel-tema", ["--account", conta, "--topic", tema, "--slides", str(slides)],
                        f"Carrossel: {tema[:60]}", user_id=_me().id)
     return f"Tarefa #{job} criada: o carrossel de {slides} slides aparece no cartão desta janela (e em «Pendentes») dentro de 1–2 minutos."
@@ -420,8 +424,9 @@ def rosto_quote(conta: str, tipo: str, tema: str = "", segundos: int = 20, slide
         args += ["--framing", "americano" if (modo in ("lipsync", "falar") and enquadramento == "corpo")
                  else enquadramento]
     if tipo in ("imagem", "carrossel"):
-        t = (tom or "").strip().lower()
-        if t in ("escuro", "claro"):
+        from .. import style as _st
+        t = _st.tone_of(tom) if (tom or "").strip() else ""
+        if t in ("escuro", "claro", "cor"):
             args += ["--tone", t]
         if estilo_json:
             args += ["--text-style", estilo_json]
@@ -434,7 +439,7 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, sli
                   modo: str = "", frase: str = "", confirmado: bool = False,
                   outra_conta_pedida: bool = False, enquadramento: str = "", movimento: str = "misto",
                   para_equipa: bool = False, tom: str = "", com_texto: bool = False, estilo_texto: str = "",
-                  ajustes_texto: str = "") -> str:
+                  ajustes_texto: str = "", texto_slides: str = "") -> str:
     """Lógica de criar_com_rosto (também usada por criar_carrossel e pelo agente da equipa)."""
     if conta not in accounts():
         return f"Conta desconhecida. Opções: {', '.join(_me().creatable_accounts)}"
@@ -458,7 +463,9 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, sli
         return (f"Custo estimado: {q['usd']:.2f} USD ({q['desc']}). Gasto do fal.ai este mês: {q['spent']:.2f} de "
                 f"{q['cap']:.2f} USD. Mostra o custo e pergunta se confirma; só com «sim» chama outra vez com "
                 f"confirmado=true.")
-    job = jobs.enqueue("rosto-criar", q["args"] + (["--para-equipa"] if para_equipa else []), q["label"],
+    ts_ = (texto_slides or "").strip().lower().replace("não", "nao")
+    extra_args = ["--slide-text", ts_] if tipo == "carrossel" and ts_ in ("sim", "nao") else []
+    job = jobs.enqueue("rosto-criar", q["args"] + extra_args + (["--para-equipa"] if para_equipa else []), q["label"],
                        user_id=_me().id)
     where = ("fica no bloco 1 do «Publicar» de quem pediu quando acabar" if para_equipa else
              "aparece no cartão desta janela (e em «Pendentes») com o custo real")
@@ -471,7 +478,8 @@ def rosto_request(conta: str, tipo: str, tema: str = "", segundos: int = 20, sli
 def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 20, slides: int = 6,
                     modo: str = "", frase: str = "", confirmado: bool = False,
                     outra_conta_pedida: bool = False, enquadramento: str = "", movimento: str = "misto",
-                    tom: str = "", com_texto: bool = False, estilo_texto: str = "", ajustes_texto: str = "") -> str:
+                    tom: str = "", com_texto: bool = False, estilo_texto: str = "", ajustes_texto: str = "",
+                    texto_slides: str = "") -> str:
     """Imagem, carrossel ou vídeo com o ROSTO do David gerado no fal.ai (pago). Primeiro chama SEM confirmado para
     obter o custo estimado e mostra-o ao David; só com «sim» chama com confirmado=true.
 
@@ -490,15 +498,16 @@ def criar_com_rosto(conta: str, tipo: str, tema: str = "", segundos: int = 20, s
         outra_conta_pedida: true só se o David pediu explicitamente uma conta que não é pessoal.
         enquadramento: corpo | americano (por omissão a falar) | meio | rosto. A falar, corpo passa a americano.
         movimento: no modo falar: misto (planos parado e a caminhar alternados, por omissão) | parado | a caminhar.
-        tom: imagem/carrossel: escuro | claro (vazio = o da conta; «Escuro premium» = escuro por omissão).
+        tom: imagem/carrossel: escuro | claro | cor (vazio = o da conta; «Escuro premium» = escuro por omissão; «cor» = uma cor intencional e elegante).
         com_texto: imagem/carrossel: cada imagem leva a sua frase POR CIMA (só se o David pedir; precisa de
             estilo_texto escolhido por ele).
         estilo_texto: o estilo ESCOLHIDO pelo David (estilos_texto); vazio com com_texto = devolve a pergunta.
         ajustes_texto: opcional, JSON com campos a mudar.
+        texto_slides: carrossel nas contas pessoais: sim | nao | vazio (= automático: informativo leva letra branca).
     """
     return rosto_request(conta, tipo, tema, segundos, slides, modo, frase, confirmado, outra_conta_pedida,
                          enquadramento, movimento, tom=tom, com_texto=com_texto, estilo_texto=estilo_texto,
-                         ajustes_texto=ajustes_texto)
+                         ajustes_texto=ajustes_texto, texto_slides=texto_slides)
 
 
 @beta_tool
@@ -1290,7 +1299,7 @@ def refazer_com_rosto(publicacao: int, confirmado: bool = False, tom: str = "", 
     Args:
         publicacao: número da publicação a refazer (ex.: 145).
         confirmado: true só depois de o David aceitar o custo.
-        tom: escuro | claro (vazio = o da conta).
+        tom: escuro | claro | cor (vazio = o da conta).
         textos: o texto de cada imagem, pela ordem (vazio = sem texto por cima, salvo se houver estilo_texto:
             então as frases guardadas da publicação).
         estilo_texto: o estilo ESCOLHIDO pelo David para o texto por cima; vazio = sem texto.
@@ -1338,8 +1347,9 @@ def refazer_com_rosto(publicacao: int, confirmado: bool = False, tom: str = "", 
                 f"#{publicacao}). Gasto do fal.ai este mês: {st['spent']:.2f} de {st['cap']:.2f} USD. Mostra o custo e "
                 f"pergunta; só com «sim» chama outra vez com confirmado=true.")
     args = ["--post", str(int(publicacao))]
-    if (tom or "").strip().lower() in ("escuro", "claro"):
-        args += ["--tone", tom.strip().lower()]
+    from .. import style as _st
+    if (tom or "").strip() and _st.tone_of(tom) in ("escuro", "claro", "cor"):
+        args += ["--tone", _st.tone_of(tom)]
     if style:
         args += ["--text-style", _j.dumps(style, ensure_ascii=False)]
     if textos:
@@ -1439,8 +1449,10 @@ O que fazes e quanto custa (aproximado):
 - REFAZER IMAGENS COM O ROSTO que saíram mal (ex.: estrela da Mercedes visível): refazer_com_rosto — mesmas
   cenas, regras atuais, tom e texto por cima opcionais, rascunho novo; pago (mostra o custo e espera por «sim»).
 - CARROSSÉIS/IMAGENS NOVOS COM O ROSTO: «com texto» (criar_com_rosto / criar_carrossel com com_texto=true e o
-  estilo escolhido) põe a frase de cada slide por cima; tom=escuro|claro escolhe as imagens escuras ou claras
-  (nas contas «Escuro premium» escuro por omissão; claro só se ele pedir). Pergunta o estilo antes, como abaixo.
+  estilo escolhido) põe a frase de cada slide por cima; tom=escuro|claro|cor escolhe as imagens (nas contas
+  pessoais escuro por omissão). Nas contas pessoais, sem com_texto, os carrosséis informativos já saem com letra
+  branca (regra; não precisa de estilo) — texto_slides=nao se ele os quiser limpos. Noutros estilos de texto,
+  pergunta o estilo antes, como abaixo.
 - TEXTO POR CIMA DE UM VÍDEO QUE JÁ EXISTE (ex.: «põe esta frase por cima da #139»): texto_em_video. Rascunho
   NOVO (a original não muda), o texto EXATO que o David disser, no vídeo todo ou só entre os segundos que ele
   indicar (inicio/fim), fora das zonas tapadas do 9:16, som original (voz e música) intacto. Sem custo externo.
@@ -1466,18 +1478,22 @@ O que fazes e quanto custa (aproximado):
   caixa_opacidade, posicao, palavras, linhas, animacao, maiusculas); um nome errado dá erro, corrige e repete.
 - Planos semanais ou de 4–5 semanas (vídeos, imagens e carrosséis), legendas, análise de métricas (top por
   visualizações e por envolvimento), relatórios.
-ESTILO «ESCURO PREMIUM» (só no Instagram pessoal @davidcarretos e na Página «David Carreto Especialista Mercedes»):
-  imagens e vídeos escuros (preto, cinzento, prata, luz branca dirigida), um só tema, SEM texto por cima no FEED
-  por omissão (exceções: as STORIES levam texto, em letra branca/prata, sóbria, fundo escuro, sem logótipos nem
-  molduras; e quando o DAVID PEDIR texto ou legendas num Reel/vídeo, numa imagem ou nos slides de um carrossel,
-  podes pô-los com texto_em_video / legendas_em_video / editar_video_gravado / texto_em_imagens /
-  por_texto_em_imagem como=feed / com_texto ao criar, no estilo que ELE escolher — nunca por iniciativa tua;
-  e se ele pedir imagens CLARAS, tom=claro), sem molduras nem logótipos; fotos/carrosséis 4:5, vídeos 9:16; capa do reel = fotograma escuro sem título. Nestas
-  contas não há imagens nem carrosséis só com texto: pede uma fotografia (ou propõe «🧑 O meu rosto»). Legendas de
-  1–2 linhas, ≤150 caracteres, sem venda nem preços, ≤3 hashtags (#Continue quando fizer sentido), ≤1 emoji;
-  modelos: «Sem atalhos. Só precisão.», «O problema raramente está onde parece.», «Ninguém chega longe sozinho.».
-  Planos alternam automóvel → retrato → detalhe técnico → oficina → equipa → liderança; a Agenda mostra a grelha
-  (próximas 3 + últimas 9). Carretos Group, AURON e Carreto Clips ficam com o estilo de sempre.
+ESTILO «ESCURO PREMIUM» = REGRA DAS CONTAS PESSOAIS (16/12/2026: Instagram @davidcarretos, Página «David Carreto
+  Especialista Mercedes» e TikTok pessoal): autoridade escura premium, inspirada no Constantin Buschmann sem copiar.
+  Base preto, branco e cinzento; letras SEMPRE brancas; SEM dourado, SEM riscas/padrões, SEM assinatura nem nome nas
+  imagens; legendas muito curtas; CAPAS LIMPAS (capa do reel = fotograma sem título); carros sem estrela nem
+  logótipos; factos só da base de conhecimento. NÃO quer dizer que tudo seja cinzento: a COR é uma exceção
+  intencional e elegante (tom=cor), nunca ruído e nunca por omissão; tom=claro só se ele pedir.
+  Texto nas imagens: «Imagem com frase» leva a frase em letra branca; CARROSSÉIS INFORMATIVOS (dicas, passos,
+  «3 sinais de…», perguntas) levam texto branco curto em cada slide por omissão, os de imagem/autoridade ficam
+  limpos — o Studio decide pelo tema e o David troca (criar_com_rosto/criar_carrossel: texto_slides=sim|nao;
+  vazio = automático). As stories levam texto (branco). Texto por cima de vídeos/legendas só quando ele pedir.
+  Fotos/carrosséis 4:5, vídeos 9:16. Legendas de 1–2 linhas, ≤150 caracteres, sem venda nem preços, ≤3 hashtags
+  (#Continue quando fizer sentido), ≤1 emoji; modelos: «Sem atalhos. Só precisão.», «O problema raramente está
+  onde parece.», «Ninguém chega longe sozinho.». Planos alternam automóvel → retrato → detalhe técnico → oficina →
+  equipa → liderança; a Agenda mostra a grelha (próximas 3 + últimas 9).
+  Carretos Group e AURON: mais liberdade visual (cor, fundos, texto), sempre premium, claro e com carros sem
+  logótipos indevidos. Carreto Clips fica com o estilo de sempre.
 Regras do rosto/vídeo IA: nunca velocidade nem condução perigosa; nada de outras pessoas reais, celebridades ou
 logótipos de terceiros — nem a estrela da Mercedes-Benz, em lado nenhum (decisão do David); nunca o som gerado pelos modelos de vídeo; marcar «Conteúdo gerado com IA».
 Quando o David pedir um vídeo com a voz dele, oferece as duas opções: «gravas tu com a tua voz real» (depois

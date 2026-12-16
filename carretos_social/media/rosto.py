@@ -229,7 +229,8 @@ def prompt_for(scene: str, framing: str | None = None, tone: str = "") -> str:
     from .. import style
     # tom à escolha do David (15/12/2026): «escuro», «claro» ou, sem pedido, o da conta («Escuro premium» = escuro)
     t = style.tone_of(tone)
-    look = f", {style.DARK_PROMPT}" if t == "escuro" else (f", {style.LIGHT_PROMPT}" if t == "claro" else "")
+    look = {"escuro": f", {style.DARK_PROMPT}", "claro": f", {style.LIGHT_PROMPT}",
+            "cor": f", {style.COLOR_PROMPT}"}.get(t, "")
     # carros na cena: reforço logo a seguir à cena (o FLUX ignorava às vezes o «sem estrela» do fim do pedido)
     cars = ""
     no_cars = re.search(r"\b(no|without)\s+(cars?|vehicles?)\b|sem\s+carros", scene, re.I)

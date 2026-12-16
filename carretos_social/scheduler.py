@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import traceback
 from datetime import datetime, timedelta
@@ -29,8 +30,39 @@ def caption_with_tags(row) -> str:
     return caption + ("\n\n" + " ".join(missing) if missing else "")
 
 
+# Marcadores de teste (16/12/2026, teste do Muse): uma publicação marcada como teste nunca é aprovada nem publicada.
+# «TESTE» só em maiúsculas (não apanha «testes de diagnóstico»); «teste interno» e «não publicar» em qualquer caixa.
+TEST_MARK = re.compile(r"\bteste\s+interno\b|\bn[ãa]o\s+publicar\b|\bTESTE\b", re.IGNORECASE)
+_TESTE_UPPER = re.compile(r"\bTESTE\b")
+
+
+def test_marker(*texts: str) -> str:
+    """O marcador de teste encontrado (ex.: «NÃO PUBLICAR»), ou ""."""
+    for t in texts:
+        t = t or ""
+        m = TEST_MARK.search(t)
+        while m:
+            if m.group(0).lower() != "teste" or _TESTE_UPPER.match(m.group(0)):
+                return m.group(0)
+            m = TEST_MARK.search(t, m.end())
+    return ""
+
+
+def _story_text(row) -> str:
+    try:
+        return ((json.loads(row["script"] or "{}") or {}).get("story") or {}).get("texto") or ""
+    except (ValueError, AttributeError, TypeError):
+        return ""
+
+
 def ready_problems(row) -> list[str]:
     problems = []
+    keys = row.keys() if hasattr(row, "keys") else []
+    mark = test_marker(row["title"] if "title" in keys else "", row["caption"] or "", _story_text(row))
+    if mark:
+        problems.append(f"marcada como teste («{mark}»): nunca se aprova nem publica")
+    if "title" in keys and "[PREENCHER" in (row["title"] or "") or "[PREENCHER" in _story_text(row):
+        problems.append("título ou texto da story por preencher ([PREENCHER…])")
     if not row["scheduled_at"]:
         problems.append("sem data/hora")
     if not row["caption"] and row["format"] != "story":     # a story não leva legenda (o texto vai na imagem)
@@ -69,6 +101,33 @@ def all_problems(conn, row) -> list[str]:
     problems = ready_problems(row)
     if "sem vídeo/imagem associado" not in problems:
         problems += [f"formato: {p}" for p in format_report(conn, row).blocking()]
+    return problems
+
+
+PAST_GRACE_MIN = 5     # a hora do «⚡ Publicar agora» (ou a escolhida há pouco) não conta como passada
+
+
+def past_date(row, now: datetime | None = None) -> str:
+    """«data no passado (…)» se a hora marcada já passou há mais de 5 minutos; senão "". Só para APROVAR: uma
+    publicação aprovada cuja hora chegou continua a sair normalmente."""
+    when = row["scheduled_at"] if row else None
+    if not when:
+        return ""
+    try:
+        dt = parse_dt(when)
+    except ValueError:
+        return "data/hora inválida"
+    now = now or datetime.now(_tz())
+    if dt < now - timedelta(minutes=PAST_GRACE_MIN):
+        return f"data no passado ({dt.astimezone(_tz()).strftime('%d/%m %H:%M')}): escolha uma data futura"
+    return ""
+
+
+def approval_problems(conn, row) -> list[str]:
+    """O que impede APROVAR: tudo o que impede publicar + data no passado."""
+    problems = all_problems(conn, row)
+    if (p := past_date(row)):
+        problems.append(p)
     return problems
 
 

@@ -245,6 +245,14 @@ def brand() -> dict:
         if ident.get("accent"):                                    # cor de destaque escolhida em ⚙ Configurar
             merged["visual"]["colors"] = {**merged["visual"]["colors"], "accent": ident["accent"]}
         merged["theme_id"] = _ACTIVE_THEME
+    if _ACTIVE_STYLE == "escuro_premium":
+        # Regra de 16/12/2026 (contas pessoais): só preto, branco e cinzento; letras brancas; sem dourado e sem
+        # assinatura/nome nas imagens. O destaque passa a branco.
+        merged["visual"] = {**merged["visual"], "logo": "", "quote_author": "",
+                            "colors": {**merged["visual"]["colors"], "accent": "#FFFFFF", "text": "#FFFFFF",
+                                       "secondary": "#BDBDBD"}}
+        merged["signature"] = ""
+        merged["no_signature"] = True
     return merged
 
 

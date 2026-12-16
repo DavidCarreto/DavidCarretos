@@ -107,6 +107,7 @@ accounts:
     voice: pessoal
     narrator: david_elevenlabs  # a tua voz (ElevenLabs); sem chave/Voice ID configurados sai sem narração
     theme: pessoal          # identidade: pessoal (preto e dourado, "DAVID CARRETO") | carretos (azul)
+    style: escuro_premium     # 16/12/2026: mesma regra do Instagram pessoal (sem dourado, sem assinatura, capas limpas)
     publish_mode: auto
     auto_approve: false
     credentials:

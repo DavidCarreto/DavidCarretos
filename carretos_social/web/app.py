@@ -689,8 +689,11 @@ def approve_page(request: Request):
     with connect() as conn:
         rows = [_post_view(conn, r) for r in conn.execute(
             f"SELECT * FROM posts WHERE status='draft' AND {where} ORDER BY scheduled_at IS NULL, scheduled_at", params)]
+        from ..scheduler import _story_text, past_date, test_marker
         for r in rows:                       # sem data: hora sugerida (público ativo + envolvimento) já no campo
             r.update(_suggestion(conn, r))
+            r["teste"] = test_marker(r.get("title") or "", r.get("caption") or "", _story_text(r))
+            r["atrasada"] = past_date(r)
     return _render(request, "approve.html", {"posts": rows, "post_groups": _group_posts(rows), "page": "approve",
                                              "can_delete": _can_delete(me), "music_opts": _music_opts(rows),
                                              "n_sem_musica": sum(1 for r in rows if r["sem_musica"]),
@@ -731,7 +734,7 @@ async def approve_all(request: Request):
     """Aprova de uma vez as publicações «Para aprovar» (de um grupo/marca, ou todas) que a pessoa pode aprovar e
     que estão prontas. As que têm problemas (formato, [PREENCHER], palavras proibidas…) ficam e são indicadas."""
     from urllib.parse import quote
-    from ..scheduler import all_problems
+    from ..scheduler import approval_problems
     me = request.state.user
     form = await request.form()
     grupo = str(form.get("grupo", ""))
@@ -741,13 +744,22 @@ async def approve_all(request: Request):
         return RedirectResponse("/aprovar?msg=" + _q("Selecione pelo menos uma publicação (as caixas ☐)."), 303)
     where, params = _visible_clause(me)
     done, blocked = [], []
+    confirmado = str(form.get("confirmado", "")) == "1"
     with connect() as conn:
         rows = conn.execute(f"SELECT * FROM posts WHERE status='draft' AND {where}", params).fetchall()
+        chosen = []
         for r in rows:
             acc = accounts().get(r["account_id"])
             if not acc or not me.can_approve(acc.id) or (grupo and acc.group != grupo) or (ids and r["id"] not in ids):
                 continue
-            problems = all_problems(conn, r)
+            chosen.append((r, acc, approval_problems(conn, r)))
+        if not confirmado:
+            # 16/12/2026 (teste do Muse): antes de aprovar em bloco, um resumo com rede, data e o que fica de fora
+            return _render(request, "aprovar_confirmar.html", {
+                "page": "approve", "grupo": grupo, "ids": sorted(ids), "so_selecionadas": bool(form.get("so_selecionadas")),
+                "ok": [_confirm_row(r, a, []) for r, a, p in chosen if not p],
+                "fora": [_confirm_row(r, a, p) for r, a, p in chosen if p]})
+        for r, acc, problems in chosen:
             if problems:
                 update_post(conn, r["id"], error="; ".join(problems))
                 blocked.append(r["id"])
@@ -759,6 +771,20 @@ async def approve_all(request: Request):
         f" Ficaram {len(blocked)} por aprovar porque têm problemas a corrigir: " + ", ".join(f"#{i}" for i in blocked)
         if blocked else "")
     return RedirectResponse("/aprovar?msg=" + quote(msg), 303)
+
+
+def _confirm_row(r, acc, problems: list[str]) -> dict:
+    """Uma linha do resumo de «Aprovar todas»: número, rede/conta, data, título e motivos para ficar de fora."""
+    from ..scheduler import parse_dt
+    when = ""
+    if r["scheduled_at"]:
+        try:
+            when = parse_dt(r["scheduled_at"]).strftime("%d/%m %H:%M")
+        except ValueError:
+            when = r["scheduled_at"][:16]
+    return {"id": r["id"], "conta": acc.name, "platform": acc.platform, "quando": when or "sem data",
+            "titulo": (r["title"] or r["caption"] or "")[:70], "problemas": problems,
+            "teste": any("teste" in p for p in problems), "atrasada": any(p.startswith("data no passado") for p in problems)}
 
 
 def _can_delete(me) -> bool:
@@ -1259,7 +1285,7 @@ def post_action(request: Request, pid: int, action: str = Form(...), caption: st
                 dir: int = Form(0), img: str = Form(""), sem_data: str = Form(""), musica: str = Form(""),
                 musica_segundos: int = Form(15)):
     from ..media.formats import format_for, kind_of, kinds_for
-    from ..scheduler import all_problems, parse_dt
+    from ..scheduler import all_problems, approval_problems, parse_dt
     me = request.state.user
     if action == "aprovar_agora":                    # «⚡ Publicar agora»: hora = já, e aprova (sai no minuto seguinte)
         quando, action = _now_local(), "aprovar"
@@ -1340,7 +1366,7 @@ def post_action(request: Request, pid: int, action: str = Form(...), caption: st
         if action == "aprovar" and musica.strip() and musica.strip().lower() not in _ml.NONE_WORDS:
             from ..post_music import without_music
             if without_music(conn, get_post(conn, pid)):     # «🎵 Música» escolhida: junta e aprova no fim
-                problems = all_problems(conn, get_post(conn, pid))
+                problems = approval_problems(conn, get_post(conn, pid))
                 if problems:                                  # o que falta (ex.: data) corrige-se antes
                     update_post(conn, pid, error="; ".join(problems))
                     return RedirectResponse(f"/post/{pid}?erro=aprovar", 303)
@@ -1351,7 +1377,7 @@ def post_action(request: Request, pid: int, action: str = Form(...), caption: st
                 return RedirectResponse("/aprovar?msg=" + _q(f"🎵 A juntar a música à #{pid}: fica aprovada quando "
                                                              "estiver pronta (cerca de 1 minuto)."), 303)
         if action == "aprovar":
-            problems = all_problems(conn, get_post(conn, pid))
+            problems = approval_problems(conn, get_post(conn, pid))
             if problems:   # fica (ou vai) para a página da publicação, com o erro em cima
                 update_post(conn, pid, error="; ".join(problems))
                 return RedirectResponse(f"/post/{pid}?erro=aprovar" + (f"#img={img}" if img.isdigit() else ""), 303)
@@ -3132,7 +3158,7 @@ def create_best_times(request: Request, contas: str = "", dia: str = ""):
 
 
 def _inner_args(tipo: str, conta: str, tema: str, segundos: int, texto: str, paths: list[str],
-                som: str = "musica", musica: str = "") -> tuple[str, list[str], str]:
+                som: str = "musica", musica: str = "", texto_slides: str = "") -> tuple[str, list[str], str]:
     """(comando, argumentos, nome da tarefa) para criar numa conta."""
     from ..media.montage_mixed import is_image
     if tipo == "zero":
@@ -3150,7 +3176,8 @@ def _inner_args(tipo: str, conta: str, tema: str, segundos: int, texto: str, pat
     if tipo == "carrossel":
         frases = [x.strip() for x in (texto or tema).splitlines() if x.strip()]
         return "carrossel-frases", ["--account", conta, *sum((["--frase", x] for x in frases), []),
-                                    *sum((["--foto", f] for f in fotos), [])], f"Carrossel de {len(frases)} frases"
+                                    *sum((["--foto", f] for f in fotos), []),
+                                    *(["--slide-text", texto_slides] if texto_slides else [])], f"Carrossel de {len(frases)} frases"
     return ("image", ["quote", "--account", conta, "--text", texto or tema, *(["--photo", fotos[0]] if fotos else [])],
             "Imagem com frase")
 
@@ -3170,6 +3197,7 @@ async def create(request: Request):
     contas = [str(c) for c in form.getlist("contas")] or ([str(form.get("conta"))] if form.get("conta") else [])
     contas = [c for c in dict.fromkeys(contas) if c in accounts()]
     keep = {"tipo": tipo, "contas": contas, "tema": texto or tema, "segundos": segundos, "som": str(form.get("som") or "musica"),
+            "texto_slides": _slide_text(form),
             "musica": str(form.get("musica") or "")}
     if not contas:
         return create_page(request, "Escolha pelo menos uma conta.", keep)
@@ -3200,6 +3228,12 @@ async def create(request: Request):
             ids = [add_post(conn, account_id=c, format="text", caption=txt[:3000], status="draft",
                             title=txt.splitlines()[0][:60], scheduled_at=parse_dt(when[c]).isoformat() if when[c] else None)
                    for c in ok]
+        out = [accounts()[c].name for c in contas if c not in ok]
+        if out:     # 16/12/2026: nunca deixar contas de fora sem avisar
+            from urllib.parse import quote as _q
+            return RedirectResponse("/aprovar?msg=" + _q(
+                f"Criadas {len(ids)} publicação(ões) só de texto. ⚠ Ficaram de fora (não aceitam publicações só de "
+                f"texto): {', '.join(out)}. Para essas, use uma imagem ou um vídeo."), 303)
         return RedirectResponse(f"/post/{ids[0]}" if len(ids) == 1 else "/aprovar", 303)
     paths = []
     if tipo in ("editar", "montagem", "mista"):
@@ -3233,7 +3267,7 @@ async def create(request: Request):
     for grupo in multi.groups_of(contas):                    # cada marca à parte (nunca mistura factos)
         kind, args, label = _inner_args(tipo, grupo[0], tema, segundos, texto, paths,
                                         "voz" if str(form.get("som")) == "voz" else "musica",
-                                        str(form.get("musica") or "").strip())
+                                        str(form.get("musica") or "").strip(), _slide_text(form))
         if kind == "plano-cortes":                           # o plano vê-se antes; as contas e horas seguem com ele
             jobs.enqueue(kind, [*args, "--accounts", ",".join(grupo), "--when",
                                 _json.dumps({c: when[c] for c in grupo})], label, user_id=me.id)
@@ -3250,13 +3284,19 @@ async def create(request: Request):
     return RedirectResponse("/criar#progresso", 303)
 
 
+def _slide_text(form) -> str:
+    """«Texto nos slides» do formulário: auto | sim | nao (vazio = auto)."""
+    v = str(form.get("texto_slides") or "").strip().lower()
+    return v if v in ("sim", "nao") else ""
+
+
 def _create_face(request: Request, me, form, contas: list[str], keep: dict):
     """«Com o meu rosto» (fal.ai, pago): 1.º envio mostra o custo; só com «Confirmar» entra na fila."""
     from .assistant import RostoRecusa, rosto_quote
     if not me.is_admin:
         return _forbidden("Criar com o rosto do David é só para o administrador.")
     formato = str(form.get("formato") or "video")
-    keep.update(formato=formato, outra_conta=str(form.get("outra_conta") or ""),
+    keep.update(formato=formato, outra_conta=str(form.get("outra_conta") or ""), texto_slides=_slide_text(form),
                 slides=str(form.get("slides") or "6"), frase=str(form.get("frase") or ""))
     if len(contas) != 1:
         return create_page(request, "Com o meu rosto: escolha uma só conta (cada criação tem o seu custo).", keep)
@@ -3274,7 +3314,8 @@ def _create_face(request: Request, me, form, contas: list[str], keep: dict):
         return create_page(request, str(exc), keep)
     if form.get("confirmado") != "1":
         return create_page(request, "", keep, custo=q)
-    jobs.enqueue("rosto-criar", q["args"], q["label"], user_id=me.id)
+    args = q["args"] + (["--slide-text", _slide_text(form)] if formato == "carrossel" and _slide_text(form) else [])
+    jobs.enqueue("rosto-criar", args, q["label"], user_id=me.id)
     return RedirectResponse("/criar#progresso", 303)
 
 
