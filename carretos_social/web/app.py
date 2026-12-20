@@ -259,7 +259,33 @@ async def auth(request: Request, call_next):
         return RedirectResponse("/login", 303)
     if user and user.must_change and not request.url.path.startswith(("/conta", "/sair", "/static")):
         return RedirectResponse("/conta?primeira=1", 303)   # palavra-passe temporária: tem de a mudar
-    return await call_next(request)
+    return await _maybe_english(request, await call_next(request))
+
+
+async def _maybe_english(request: Request, response):
+    """Modo inglês (só para gravar a revisão da app na Meta): traduz as páginas HTML deste navegador."""
+    if request.cookies.get("ui_lang") != "en" or "text/html" not in response.headers.get("content-type", ""):
+        return response
+    from .i18n_en import translate
+    body = b"".join([chunk async for chunk in response.body_iterator])
+    html = translate(body.decode("utf-8", errors="replace"))
+    headers = {k: v for k, v in response.headers.items() if k.lower() not in ("content-length", "content-encoding")}
+    return HTMLResponse(html, status_code=response.status_code, headers=headers)
+
+
+@app.get("/idioma")
+def ui_language(request: Request, l: str = "pt"):
+    """/idioma?l=en liga o modo inglês neste navegador (para gravar os vídeos da Meta); /idioma?l=pt desliga."""
+    back = request.headers.get("referer") or "/mensagens"
+    if not back.startswith(_base_url(request)) and not back.startswith("/"):
+        back = "/mensagens"
+    r = RedirectResponse(back, 303)
+    if l == "en":
+        r.set_cookie("ui_lang", "en", max_age=7 * 86400, samesite="lax",
+                     secure=os.environ.get("DASHBOARD_HTTPS", "") == "1")
+    else:
+        r.delete_cookie("ui_lang")
+    return r
 
 
 # Limite de pedidos tratados ao mesmo tempo (02/12/2026: ~110 pedidos simultâneos deixaram o dashboard sem
