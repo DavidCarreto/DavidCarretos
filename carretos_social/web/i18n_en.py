@@ -71,6 +71,15 @@ EN: dict[str, str] = {
     "Guardar ligações (Facebook/Instagram)": "Save connections (Facebook/Instagram)",
     "Só liga as contas onde escolheu uma Página/Instagram.": "Only connects the accounts where you chose a Page/Instagram.",
     "Associar": "Link",
+    "✓ Já respondi": "✓ Already replied",
+    ">Abrir<": ">Open<",
+    "LinkedIn · mensagens": "LinkedIn · messages",
+    "perfil do David": "David's profile",
+    "Direct do Instagram": "Instagram Direct",
+    "· alterado": "· changed",
+    "Página de Facebook": "Facebook Page",
+    "comentário": "comment",
+    "mensagem": "message",
     "Guardar": "Save",
     # mensagens
     "Mensagens e comentários": "Messages and comments",
@@ -103,9 +112,9 @@ EN: dict[str, str] = {
     "comentário de": "comment by",
     "mensagem privada de": "private message from",
     "por responder": "waiting for reply",
-    "respondido": "replied",
-    "respondida": "replied",
-    "ignorado": "ignored",
+    ">respondido<": ">replied<",
+    ">respondida<": ">replied<",
+    ">ignorado<": ">ignored<",
     "Aprovar / Editar / Ignorar": "Approve / Edit / Ignore",
     "↳ proposta:": "↳ proposed reply:",
     "↳ resposta:": "↳ reply:",
@@ -146,16 +155,18 @@ EN: dict[str, str] = {
 }
 
 _KEYS = sorted(EN, key=len, reverse=True)
+# os espaços do texto podem ter quebras de linha no HTML: casa qualquer sequência de espaços
+_RX = re.compile("|".join(re.escape(k).replace(r"\ ", r"\s+") for k in _KEYS))
+_NORM = {" ".join(k.split()): v for k, v in EN.items()}
 _SCRIPT = re.compile(r"(<script\b.*?</script>|<style\b.*?</style>)", re.S | re.I)
+# Na gravação só interessa o essencial: os parágrafos de ajuda (em português) ficam escondidos.
+_HIDE_HELP = "<style>p.muted,.help-pt{display:none!important}</style>"
 
 
 def translate(html: str) -> str:
     """Troca os textos conhecidos por inglês, fora de <script>/<style>, e marca a página como inglesa."""
     parts = _SCRIPT.split(html)
     for i in range(0, len(parts), 2):                # as partes ímpares são <script>/<style>: ficam iguais
-        s = parts[i]
-        for k in _KEYS:
-            if k in s:
-                s = s.replace(k, EN[k])
-        parts[i] = s
-    return "".join(parts).replace('<html lang="pt-PT">', '<html lang="en">', 1)
+        parts[i] = _RX.sub(lambda m: _NORM.get(" ".join(m.group(0).split()), m.group(0)), parts[i])
+    out = "".join(parts).replace('<html lang="pt-PT">', '<html lang="en">', 1)
+    return out.replace("</head>", _HIDE_HELP + "</head>", 1)
